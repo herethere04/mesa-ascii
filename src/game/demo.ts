@@ -30,6 +30,7 @@ function prop(s: SceneData, kind: PropKind, x: number, y: number, rand: () => nu
 
 function outdoor(): SceneData {
   const s = makeScene('clareira', 'Clareira dos Ciprestes', 40, 34, 'g', 'night');
+  s.mapPos = { x: 0.3, y: 0.42 };
   const r = seeded(7);
   const arr = s.tiles.split('') as TileCode[];
   const set = (x: number, y: number, t: TileCode) => { if (x >= 0 && y >= 0 && x < s.w && y < s.h) arr[y * s.w + x] = t; };
@@ -105,6 +106,7 @@ function outdoor(): SceneData {
 
 function dungeon(): SceneData {
   const s = makeScene('templo', 'Templo Submerso', 36, 30, ' ', 'dungeon');
+  s.mapPos = { x: 0.68, y: 0.62 };
   const r = seeded(42);
   const arr = s.tiles.split('') as TileCode[];
   const set = (x: number, y: number, t: TileCode) => { if (x >= 0 && y >= 0 && x < s.w && y < s.h) arr[y * s.w + x] = t; };
@@ -207,6 +209,7 @@ export function newBlankCampaign(name: string): GameState {
   const st = newDemoCampaign(name);
   const sc = makeScene('inicio', 'Novo Cenário', 30, 24, 'g', 'night');
   sc.spawn = { x: 15, y: 12 };
+  sc.mapPos = { x: 0.5, y: 0.5 };
   st.scenes = { [sc.id]: sc };
   st.activeSceneId = sc.id;
   st.creatures = {};

@@ -126,6 +126,8 @@ export interface SceneData {
   ambient: 'night' | 'dusk' | 'day' | 'dungeon';
   weather: 'clear' | 'rain';
   spawn: { x: number; y: number };
+  /** Posição do lugar no mapa da campanha (0..1); se faltar, o menu distribui sozinho. */
+  mapPos?: { x: number; y: number };
 }
 
 export interface Combatant {

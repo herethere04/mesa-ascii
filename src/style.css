@@ -74,6 +74,61 @@ h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.15em; color: var(--gold
 .classes button span { color: var(--dim); font-size: 10px; line-height: 1.25; }
 .primary { margin-top: 12px; padding: 8px; font-size: 13px; letter-spacing: 0.1em; }
 .foot { margin-top: 14px; font-size: 11px; }
+.menu-panel.wide { width: min(640px, 94vw); }
+
+/* escolha de papel (início) */
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.role { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px 14px; text-align: left; min-height: 150px; }
+.role .glyph { font-size: 28px; color: var(--gold); line-height: 1; text-shadow: 0 0 10px rgba(230, 192, 104, 0.35); }
+.role b { font-family: var(--serif); font-size: 17px; letter-spacing: 0.25em; color: var(--gold); font-weight: normal; }
+.role span:last-child { color: var(--dim); font-size: 11px; line-height: 1.4; }
+.role:hover .glyph { color: #fff; }
+
+.crumbs { font-size: 11px; margin-bottom: 6px; }
+.crumbs .link { padding: 0; }
+.crumbs .sep { color: var(--line2); }
+.crumbs .gold { font-family: var(--serif); font-size: 14px; }
+.card { border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); padding: 8px 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.card label { color: var(--dim); font-size: 11px; margin-top: 4px; }
+.card input { width: 100%; }
+.card .row input { width: auto; flex: 1; }
+.list.tall { max-height: 260px; }
+input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercase; }
+
+/* mapa da campanha */
+.cmap { position: relative; border: 1px solid var(--line2); background: #0a0807; overflow: hidden; user-select: none; touch-action: none; }
+.cmap-land { margin: 0; font-size: 12px; line-height: 1.08; white-space: pre; opacity: 0.85; width: 100%; overflow: hidden; }
+.cmap-roads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cmap-roads line { stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.55; }
+.cmap-pin {
+  position: absolute; transform: translate(-50%, -50%); border: none; background: transparent; padding: 2px 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 0; cursor: grab; touch-action: none;
+}
+.cmap-pin:active { cursor: grabbing; }
+.cmap-pin .ic { color: var(--gold); font-size: 16px; line-height: 1; text-shadow: 0 0 6px #000, 0 0 10px rgba(230, 192, 104, 0.5); }
+.cmap-pin .nm { font-family: var(--serif); font-size: 12px; color: var(--text); white-space: nowrap; background: rgba(0, 0, 0, 0.75); padding: 0 5px; border: 1px solid transparent; }
+.cmap-pin .party { color: var(--red); }
+.cmap-pin, .cmap-pin:hover, .cmap-pin.on { background: transparent; border: none; }
+.cmap-pin:hover .nm { border-color: var(--line2); color: #fff; }
+.cmap-pin.on .ic { color: #fff; font-size: 19px; }
+.cmap-pin.on .nm { border-color: var(--gold); color: var(--gold); }
+.place-name { font-family: var(--serif); font-size: 16px; color: var(--gold); background: transparent !important; border-color: transparent !important; padding: 0 !important; }
+.place-name:hover, .place-name:focus { border-color: var(--line2) !important; }
+.place-map { margin: 4px 0; font-size: 10px; line-height: 1.05; background: #050404; padding: 6px; border: 1px solid var(--line); overflow: hidden; }
+.foe { color: #d0503e; }
+.pcs { color: var(--blue); }
+
+/* personagens do jogador */
+.chars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.char { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line2); cursor: pointer; text-align: left; min-height: 62px; }
+.char:hover { border-color: var(--gold); background: rgba(230, 192, 104, 0.06); }
+.char.on { border-color: var(--gold); background: rgba(230, 192, 104, 0.1); }
+.char b { font-family: var(--serif); font-size: 14px; color: var(--gold); font-weight: normal; }
+.char span { font-size: 11px; }
+.char .x { position: absolute; top: 4px; right: 4px; border: none; color: var(--dim); padding: 0 4px; }
+.char .x:hover { color: var(--red); background: transparent; }
+.char.new { border-style: dashed; justify-content: center; }
+.char.new span { color: var(--dim); }
 
 /* ---------------------------------------------------------------- jogo */
 .game { position: relative; height: 100%; }

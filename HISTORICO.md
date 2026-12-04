@@ -36,7 +36,12 @@ npm run build      # checagem de tipos + build de produção em dist/
   (PeerJS, servidor de sinalização público).
 
 ## Funcionalidades (estado atual)
-- Menu com campanhas: demonstração (clareira + masmorra), em branco, saves e importação `.json`.
+- Menu inicial só com **Mestre** e **Jogador**.
+  - Mestre: suas campanhas (criar demonstração/em branco, importar, exportar, apagar) → mapa da
+    campanha (mapa-múndi ASCII com os lugares; arrastar reorganiza; criar lugar) → lugar (detalhes
+    e planta baixa ASCII, renomear) → abrir a mesa (código da sala, Local/Online).
+  - Jogador: seu nome, seus personagens (biblioteca no navegador), criar personagem (nome + classe
+    por enquanto), entrar numa mesa com o personagem escolhido e o código da sala.
 - Cenas múltiplas, troca de cena pelo mestre; editor de mapa (pintar terreno, pôr props).
 - Grade de D&D desenhada no chão (quadrados de 1,5 m), alcance, caminho e alvo destacados.
 - Movimento controlado pelo mestre (liberar/travar quem anda); Shift = teleporte do mestre.
@@ -75,6 +80,9 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-03 | Câmera: setas/WASD movem na direção da tela | Antes estavam invertidas. |
 | 2026-12-03 | Repositório público no GitHub + hooks de sincronia | Dono trabalha em vários PCs. |
 | 2026-12-04 | Commit/push só quando o dono pedir ou encerrar a sessão ("vamos encerrar por hoje") | Evita commits a cada ajuste e republicar o site no meio do trabalho. Hook `UserPromptSubmit` detecta a frase; o hook `Stop` que cobrava push foi removido. |
+| 2026-12-04 | Menu dividido em Mestre (campanha > mapa > lugar > mesa) e Jogador (personagens > entrar) | Pedido do dono: cada papel vê só o que é dele. |
+| 2026-12-04 | Lugares (cenas) têm posição no mapa da campanha (`SceneData.mapPos`, opcional) | Mapa visual da campanha; saves antigos ganham posição automática. |
+| 2026-12-04 | Personagens do jogador numa biblioteca local (`src/net/characters.ts`) | Primeiro passo para personagem persistente; o criador de ficha completo virá depois. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -98,6 +106,17 @@ transmite o novo `GameState` → todos re-renderizam.
   hook `Stop` que cobrava push; criado `UserPromptSubmit` (`end-of-day.mjs`) que reconhece
   frases como "vamos encerrar por hoje"; o hook de abertura agora avisa se ficou algo sem enviar.
 
+### 2026-12-04: novo menu inicial (Mestre / Jogador)
+- Menu refeito: início com dois papéis. Mestre navega campanhas → mapa da campanha (gerado em
+  ASCII a partir do id da campanha, lugares como marcadores arrastáveis) → lugar (inimigos, NPCs,
+  baús, planta baixa ASCII) → abrir a mesa; o fundo 3D mostra o lugar escolhido.
+- Jogador: biblioteca de personagens no navegador, criar personagem, entrar numa mesa.
+- Testado no navegador (Playwright): criar campanha, criar lugar, arrastar marcador, abrir a mesa
+  no Templo e jogador entrar por outra aba com a ficha criada; sem erros no console.
+- Conversado e adiado: modelos 3D do Tripo (GLB com auto-rig, trocar materiais por `lit()`),
+  persistência (IndexedDB, migrações, cópias automáticas, ficha separada da peça na mesa) e
+  save na nuvem com Neon (Data API + Neon Auth, sem senha no site).
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -112,4 +131,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Magias (espaços de magia, áreas de efeito na grade) e condições (caído, envenenado...).
 - [ ] Linha de visão / névoa de guerra por personagem.
 - [ ] Sons ambientes e de dados.
-- [ ] Editor de NPC/itens personalizados pela UI.
+- [ ] Editor de NPC/itens personalizados pela UI (bestiário do mestre).
+- [ ] Criador de ficha completo (raça, atributos, antecedente) no menu do jogador.
+- [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
+      aprovação do mestre na entrada e código do personagem para trocar de PC.
+- [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).
+- [ ] Piloto de modelos do Tripo: um objeto de cenário e um monstro animado (GLB).
