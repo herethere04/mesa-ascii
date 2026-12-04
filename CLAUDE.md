@@ -16,7 +16,8 @@ O dono trabalha neste projeto em **vários PCs**: o GitHub é a fonte da verdade
    - registre decisões novas em **Decisões**;
    - mova o que foi feito para fora de **Próximos passos** e acrescente o que surgiu.
 3. Commit em português, mensagem curta no imperativo, terminando com a linha de coautoria.
-4. `git push`. O hook `Stop` bloqueia o encerramento uma vez se houver mudança sem commit
+4. `git push`. Cada push na `main` republica o site https://herethere04.github.io/mesa-ascii/
+   (confira com `gh run list -L 1`). Não quebre a `main`: os amigos jogam por esse link. O hook `Stop` bloqueia o encerramento uma vez se houver mudança sem commit
    ou commit sem push. Se o push não for possível (gh sem login, sem rede), avise o usuário.
 
 Nunca commite: `node_modules/`, `dist/`, `.env*`, `.claude/settings.local.json`, nem os vídeos

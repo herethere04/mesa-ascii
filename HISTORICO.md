@@ -8,6 +8,16 @@ Uma mesa de RPG para jogar D&D com os amigos pelo navegador. Visual inspirado em
 com clima **dark fantasy**. Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
 mexer; os **jogadores** controlam seus personagens. Sem servidor: conexão P2P.
 
+## Onde jogar
+**https://herethere04.github.io/mesa-ascii/**: o site oficial, que todo mundo abre.
+Publicado pelo GitHub Pages; cada `git push` na `main` republica sozinho em ~1 min
+(workflow `.github/workflows/deploy.yml`).
+
+Para jogar com os amigos: o mestre abre a mesa em modo **Online** e manda o código da sala;
+os jogadores clicam em "Jogador: entrar", colocam o código e o nome do personagem, também
+em modo Online. A mesa só existe enquanto o navegador do mestre estiver aberto, e o save
+fica no navegador do mestre (use exportar/importar `.json` para trocar de PC).
+
 ## Repositório
 https://github.com/herethere04/mesa-ascii (público, branch `main`)
 
@@ -63,6 +73,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-03 | Criaturas com flag 128 no gInfo | O passe ASCII dá halo/contorno e as destaca do chão. |
 | 2026-12-03 | Câmera: setas/WASD movem na direção da tela | Antes estavam invertidas. |
 | 2026-12-03 | Repositório público no GitHub + hooks de sincronia | Dono trabalha em vários PCs. |
+| 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
 ### 2026-12-03: fase 1 + polimento visual
@@ -77,16 +88,23 @@ transmite o novo `GameState` → todos re-renderizam.
 - Setas do mapa corrigidas; UI dark fantasy (tipografia serifada, painéis, botões vermelho-sangue).
 - Criados `HISTORICO.md`, `CLAUDE.md` e hooks em `.claude/` (pull ao abrir, lembrete de commit/push).
 
+### 2026-12-04: publicação no GitHub Pages
+- `vite.config.ts` usa `base: '/mesa-ascii/'` no build; workflow publica a cada push.
+- Testado no site publicado: menu carrega sem erros; mestre abriu sala Online e um jogador
+  entrou por outra aba (PeerJS funcionando).
+
 ## Ainda não testado
-- Modo Online (PeerJS) entre PCs diferentes.
+- Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
+  Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
 - Chuva, editor de mapa e formulário de regras da casa após o polimento visual.
 - Close de cada modelo novo no ASCII.
 
 ## Próximos passos
 - [ ] Testar o modo Online com amigos e tratar reconexão/queda do host.
+- [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
+- [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
 - [ ] Revisar de perto cada modelo no ASCII e ajustar proporções.
 - [ ] Magias (espaços de magia, áreas de efeito na grade) e condições (caído, envenenado...).
 - [ ] Linha de visão / névoa de guerra por personagem.
 - [ ] Sons ambientes e de dados.
 - [ ] Editor de NPC/itens personalizados pela UI.
-- [ ] Deploy estático (GitHub Pages) para os amigos não precisarem rodar `npm run dev`.
