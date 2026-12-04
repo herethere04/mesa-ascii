@@ -3,13 +3,14 @@ import { ui, useStore } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
-import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, skillBonus } from '../game/templates';
+import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, saveBonus, skillBonus } from '../game/templates';
 import { attackInfo, stealableItems } from '../game/engine';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { RULE_FIELDS, getPath, setPath } from '../game/rules';
 import { controllable } from './controller';
 import { SLOTS, type ItemDef, type ItemInstance, type Rules, type Skill, type TileCode } from '../game/types';
+import { SPELL } from '../game/dnd/dados';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
@@ -62,7 +63,7 @@ export function SheetModal() {
           {isDm ? (
             <input className="nameedit" value={c.name} onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { name: e.target.value } })} />
           ) : <h2>{c.name}</h2>}
-          <div className="dim">{c.className} · nível {c.level} · {c.kind === 'pc' ? 'jogador' : c.hostile ? 'hostil' : 'neutro'}{c.boss ? ' · CHEFE' : ''}</div>
+          <div className="dim">{c.raceName ? `${c.raceName} · ` : ''}{c.className} · nível {c.level} · {c.kind === 'pc' ? 'jogador' : c.hostile ? 'hostil' : 'neutro'}{c.boss ? ' · CHEFE' : ''}</div>
           <div className="bigstats">
             <div><b>{c.hp}</b>/{c.maxHp}<span>PV</span></div>
             <div><b>{armorClass(c)}</b><span>CA</span></div>
@@ -81,11 +82,41 @@ export function SheetModal() {
             ))}
           </div>
           <div className="attack">Ataque: <b>{atk.name}</b> {fmtMod(atk.toHit)} · {atk.damage}{fmtMod(atk.dmgMod)} {atk.damageType}</div>
+          {canSee && c.saves && (
+            <div className="small saves">
+              Resistência:{' '}
+              {(Object.keys(ABILITY_LABEL) as (keyof typeof ABILITY_LABEL)[]).map((a) => (
+                <span key={a} className={c.saves!.includes(a) ? 'gold' : 'dim'} title="clique para rolar"
+                  onClick={() => ctrl && send({ t: 'roll', expr: `1d20${fmtMod(saveBonus(c, a))}`, label: `Resistência de ${ABILITY_LABEL[a]} (${c.name})` })}>
+                  {ABILITY_LABEL[a]} {fmtMod(saveBonus(c, a))}{' '}
+                </span>
+              ))}
+            </div>
+          )}
+          {canSee && c.spellcasting && (
+            <div className="small spells">
+              {(c.spellcasting.sources && c.spellcasting.sources.length > 1
+                ? c.spellcasting.sources.map((x) => <div key={x.className}>{x.className}: CD <b>{x.dc}</b> · ataque <b>{fmtMod(x.attack)}</b></div>)
+                : [<div key="m">Magia: CD <b>{c.spellcasting.dc}</b> · ataque <b>{fmtMod(c.spellcasting.attack)}</b></div>])}
+              {c.spellcasting.slots.some(Boolean) && (
+                <div>Espaços{' '}
+                  {c.spellcasting.slots.map((n, i) => (n ? <span key={i}>{i + 1}º {'◆'.repeat(Math.max(0, n - (c.spellcasting!.used[i] ?? 0)))}{'◇'.repeat(c.spellcasting!.used[i] ?? 0)} </span> : null))}
+                </div>
+              )}
+              {c.spellcasting.pactSlots && (
+                <div>Pacto{' '}
+                  {c.spellcasting.pactSlots.map((n, i) => (n ? <span key={i}>{i + 1}º {'◆'.repeat(Math.max(0, n - (c.spellcasting!.pactUsed?.[i] ?? 0)))}{'◇'.repeat(c.spellcasting!.pactUsed?.[i] ?? 0)} </span> : null))}
+                </div>
+              )}
+              {c.spellcasting.cantrips.length > 0 && <div><span className="dim">Truques:</span> {c.spellcasting.cantrips.map((id) => SPELL[id]?.name ?? id).join(', ')}</div>}
+              {c.spellcasting.spells.length > 0 && <div><span className="dim">Magias:</span> {c.spellcasting.spells.map((id) => SPELL[id]?.name ?? id).join(', ')}</div>}
+            </div>
+          )}
           {canSee && (
             <div className="skills">
               {(Object.keys(SKILL_LABEL) as Skill[]).map((s) => (
                 <div key={s} className={c.skills.includes(s) ? 'prof' : ''} onClick={() => ctrl && send({ t: 'roll', expr: `1d20${fmtMod(skillBonus(c, s))}`, label: `${SKILL_LABEL[s]} (${c.name})` })} title="clique para rolar">
-                  <span>{c.skills.includes(s) ? '●' : '○'} {SKILL_LABEL[s]} <span className="dim">({ABILITY_LABEL[SKILL_ABILITY[s]]})</span></span>
+                  <span>{c.expertise?.includes(s) ? '◉' : c.skills.includes(s) ? '●' : '○'} {SKILL_LABEL[s]} <span className="dim">({ABILITY_LABEL[SKILL_ABILITY[s]]})</span></span>
                   <b>{fmtMod(skillBonus(c, s))}</b>
                 </div>
               ))}

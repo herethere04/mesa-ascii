@@ -19,3 +19,7 @@ Thumbs.db
 
 # saves exportados para teste (os saves reais ficam no localStorage do navegador)
 saves/
+
+# livros de regras (D&D 5e, material com direitos autorais): ficam só no PC, nunca no repositório público
+/LDJ.md
+/GM.md

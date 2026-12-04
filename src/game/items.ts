@@ -1,4 +1,5 @@
 import type { ItemDef, ItemInstance } from './types';
+import { ITEMS_PHB } from './dnd/itens';
 
 // Catálogo de itens baseado no SRD 5.2 (CC-BY-4.0) + alguns itens próprios.
 // O mestre pode dar qualquer um destes a um personagem, NPC ou baú.
@@ -72,6 +73,9 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries(
     W({ id: 'bone_dice', name: 'Dados de Osso', type: 'misc', icon: ':', weight: 0, value: 0.1, desc: 'Viciados? Talvez.' }),
   ].map((d) => [d.id, d]),
 );
+
+// Armas, armaduras e equipamento do Livro do Jogador que ainda não existiam no catálogo acima.
+for (const d of ITEMS_PHB) if (!ITEMS[d.id]) ITEMS[d.id] = d;
 
 let uidCounter = 0;
 export function newUid(prefix = 'i'): string {

@@ -1,5 +1,7 @@
+import { migrateSheet, type CharacterSheet } from '../game/dnd/ficha';
+
 // Personagens do jogador, guardados no navegador dele (biblioteca local).
-// Por enquanto a ficha é simples (nome + classe); o criador completo de ficha virá depois.
+// Cada entrada guarda a ficha completa de D&D 5e (Livro do Jogador 2014).
 
 export interface CharEntry {
   id: string;
@@ -8,6 +10,8 @@ export interface CharEntry {
   createdAt: number;
   lastPlayedAt?: number;
   lastRoom?: string;
+  /** Ficha completa. Entradas antigas (menu anterior) podem não ter. */
+  sheet?: CharacterSheet;
 }
 
 const KEY = 'mesa-chars';
@@ -15,11 +19,12 @@ const KEY = 'mesa-chars';
 export function listChars(): CharEntry[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? 'null') as CharEntry[] | null;
-    if (list) return list;
+    // fichas antigas (v1, uma classe só) são convertidas na leitura
+    if (list) return list.map((c) => (c.sheet ? { ...c, sheet: migrateSheet(c.sheet) } : c));
   } catch { /* save corrompido: começa vazio */ }
   // migração do menu antigo: o último personagem usado vira o primeiro da biblioteca
   const old = localStorage.getItem('mesa-char');
-  const seed: CharEntry[] = old ? [{ id: newCharId(), name: old, classId: 'rogue', createdAt: Date.now() }] : [];
+  const seed: CharEntry[] = old ? [{ id: 'ch-' + crypto.randomUUID().slice(0, 12), name: old, classId: 'rogue', createdAt: Date.now() }] : [];
   localStorage.setItem(KEY, JSON.stringify(seed));
   return seed;
 }
@@ -28,14 +33,13 @@ function write(list: CharEntry[]) {
   localStorage.setItem(KEY, JSON.stringify(list));
 }
 
-function newCharId() {
-  return 'ch-' + crypto.randomUUID().slice(0, 12);
-}
-
-export function createChar(name: string, classId: string): CharEntry {
-  const c: CharEntry = { id: newCharId(), name: name.trim().slice(0, 32), classId, createdAt: Date.now() };
-  write([c, ...listChars()]);
-  return c;
+/** Cria ou atualiza a entrada de uma ficha. */
+export function saveSheet(sheet: CharacterSheet): CharEntry {
+  const list = listChars();
+  const old = list.find((c) => c.id === sheet.id);
+  const entry: CharEntry = { ...old, id: sheet.id, name: sheet.name, classId: sheet.classId, createdAt: old?.createdAt ?? sheet.createdAt, sheet };
+  write(old ? list.map((c) => (c.id === sheet.id ? entry : c)) : [entry, ...list]);
+  return entry;
 }
 
 export function updateChar(id: string, patch: Partial<CharEntry>) {

@@ -40,8 +40,13 @@ npm run build      # checagem de tipos + build de produção em dist/
   - Mestre: suas campanhas (criar demonstração/em branco, importar, exportar, apagar) → mapa da
     campanha (mapa-múndi ASCII com os lugares; arrastar reorganiza; criar lugar) → lugar (detalhes
     e planta baixa ASCII, renomear) → abrir a mesa (código da sala, Local/Online).
-  - Jogador: seu nome, seus personagens (biblioteca no navegador), criar personagem (nome + classe
-    por enquanto), entrar numa mesa com o personagem escolhido e o código da sala.
+  - Jogador: seu nome, seus personagens (biblioteca no navegador), criar personagem pelo Livro do
+    Jogador (ficha completa), ver/editar a ficha, entrar numa mesa com o personagem e o código da sala.
+- Criador de personagem D&D 5e (2014): raça e sub-raça, classe com nível inicial 1–20 e multiclasse,
+  subclasse, atributos (arranjo padrão, compra de pontos, 4d6), incrementos/talentos, antecedente,
+  perícias e especialização, escolhas de classe (invocações, estilos...), equipamento inicial,
+  truques e magias por classe, Arcana Mística; ficha completa e fluxograma de progressão 1–20.
+  Dados em `src/game/dnd/` (12 classes, 9 raças, 13 antecedentes, 42 talentos, 361 magias).
 - Cenas múltiplas, troca de cena pelo mestre; editor de mapa (pintar terreno, pôr props).
 - Grade de D&D desenhada no chão (quadrados de 1,5 m), alcance, caminho e alvo destacados.
 - Movimento controlado pelo mestre (liberar/travar quem anda); Shift = teleporte do mestre.
@@ -83,6 +88,10 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-04 | Menu dividido em Mestre (campanha > mapa > lugar > mesa) e Jogador (personagens > entrar) | Pedido do dono: cada papel vê só o que é dele. |
 | 2026-12-04 | Lugares (cenas) têm posição no mapa da campanha (`SceneData.mapPos`, opcional) | Mapa visual da campanha; saves antigos ganham posição automática. |
 | 2026-12-04 | Personagens do jogador numa biblioteca local (`src/net/characters.ts`) | Primeiro passo para personagem persistente; o criador de ficha completo virá depois. |
+| 2026-12-04 | Regras de criação de personagem pelo Livro do Jogador 2014 em PT-BR (`LDJ.md`, `GM.md` na raiz) | Pedido do dono. Os livros têm direitos autorais: ficam no `.gitignore`, e os dados do jogo usam resumos próprios. |
+| 2026-12-04 | Ficha (`CharacterSheet` v2) separada da peça na mesa; `sheetToCreature` converte ao entrar | A ficha é persistente e editável; a peça é só o estado da partida. Fichas v1 migram sozinhas. |
+| 2026-12-04 | Nível inicial e multiclasse no criador; subir de nível em jogo é decisão do mestre | O grupo já tem mesa em andamento no 3º nível; o mestre decide quem sobe no fim da sessão. |
+| 2026-12-04 | Pré-requisitos de multiclasse viram pendência, com opção "ignorar (regra da casa)" | Segue o livro, mas o mestre pode liberar. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -117,6 +126,19 @@ transmite o novo `GameState` → todos re-renderizam.
   persistência (IndexedDB, migrações, cópias automáticas, ficha separada da peça na mesa) e
   save na nuvem com Neon (Data API + Neon Auth, sem senha no site).
 
+### 2026-12-04: criador de personagem pelo Livro do Jogador
+- `LDJ.md` e `GM.md` (D&D 5e 2014, PT-BR) na raiz como base de regras, fora do repositório.
+- Dados em `src/game/dnd/`: classes com características 1–20, subclasses, conjuração, raças, antecedentes,
+  talentos, magias e itens do livro (resumos próprios).
+- `ficha.ts`: atributos finais, PV, proficiência, perícias, espaços de magia (inclusive tabela de
+  multiclasse e Magia de Pacto separada), CD/ataque por classe, equipamento e conversão em criatura.
+- Criador em etapas com pendências por etapa; ficha completa; fluxograma de progressão por classe.
+- Nível inicial (−/+, XP pelo nível) e multiclasse (pré-requisitos, proficiências parciais, PV com dado
+  cheio só no 1º nível da classe inicial, magias por classe, incrementos/talentos por nível).
+- Ficha no jogo mostra raça, testes de resistência, CD/ataque de cada classe, espaços e pacto.
+- Testado no navegador: Mago Alto Elfo 1, Guerreiro 2 / Mago 1, Clérigo 3, Bruxo 11 (Arcana Mística,
+  Robusto), todas as raças e classes, entrar na mesa com a ficha; sem erros no console.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -132,7 +154,10 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Linha de visão / névoa de guerra por personagem.
 - [ ] Sons ambientes e de dados.
 - [ ] Editor de NPC/itens personalizados pela UI (bestiário do mestre).
-- [ ] Criador de ficha completo (raça, atributos, antecedente) no menu do jogador.
+- [ ] Subir de nível em jogo: o mestre escolhe no fim da sessão quem sobe; o jogador faz as escolhas
+      do nível novo (PV, incremento, magias) na ficha.
+- [ ] Conjurar magias em combate (gastar espaços, áreas na grade, testes de resistência).
+- [ ] Efeitos mecânicos de talentos e características (Alerta, Ataque Extra, Fúria...) além do texto.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.
 - [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).

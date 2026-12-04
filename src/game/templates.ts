@@ -190,6 +190,7 @@ export function armorClass(c: Creature): number {
   let ac = 10 + dex;
   const a = chest ? ITEMS_ARMOR(chest.itemId) : undefined;
   if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax));
+  else if (c.unarmored) ac = 10 + dex + mod(c.abilities[c.unarmored]);
   else if (c.className === 'Bárbaro') ac = 10 + dex + mod(c.abilities.con);
   if (c.naturalAc && (!a || c.naturalAc > ac)) ac = c.naturalAc;
   const s = off ? ITEMS_ARMOR(off.itemId) : undefined;
@@ -201,7 +202,12 @@ import { ITEMS } from './items';
 const ITEMS_ARMOR = (id: string) => ITEMS[id]?.armor;
 
 export function skillBonus(c: Creature, s: Skill): number {
-  return mod(c.abilities[SKILL_ABILITY[s]]) + (c.skills.includes(s) ? c.prof : 0);
+  const p = c.expertise?.includes(s) ? c.prof * 2 : c.skills.includes(s) ? c.prof : 0;
+  return mod(c.abilities[SKILL_ABILITY[s]]) + p;
+}
+
+export function saveBonus(c: Creature, a: keyof Abilities): number {
+  return mod(c.abilities[a]) + (c.saves?.includes(a) ? c.prof : 0);
 }
 
 export function passivePerception(c: Creature): number {

@@ -28,8 +28,16 @@ intenção do usuário, não só as palavras. Nesse momento:
    (confira com `gh run list -L 1`): os amigos jogam por esse link.
 5. Responda com um resumo curto do que foi enviado. Se o push falhar (gh sem login, sem rede), avise.
 
-Nunca commite: `node_modules/`, `dist/`, `.env*`, `.claude/settings.local.json`, nem os vídeos
+Nunca commite: `node_modules/`, `dist/`, `.env*`, `.claude/settings.local.json`, `LDJ.md`, `GM.md`, nem os vídeos
 de referência que ficam na pasta-mãe (`../*.mp4`): são de terceiros e não entram no repositório.
+
+## Livros de regras (D&D 5e 2014, em português)
+- `LDJ.md` (Livro do Jogador) e `GM.md` (Guia do Mestre) ficam na raiz e são a **base das regras** do jogo:
+  criação de personagem, raças, classes, magias, PV, dano, combate. Consulte-os (com grep/trechos) antes de
+  implementar ou corrigir qualquer regra.
+- São material com direitos autorais: estão no `.gitignore` e **nunca** vão para o repositório público.
+  Em cada PC, copie os dois arquivos para a raiz do projeto.
+- Nos dados do jogo (`src/game/dnd/`), os textos são resumos próprios; não copie frases dos livros.
 
 ## Convenções do código
 - `src/game/`: regras puras, sem DOM nem Three. O **host é autoritativo**: toda ação vira um

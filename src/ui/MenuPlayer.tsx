@@ -1,30 +1,27 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { app, useStore } from '../store';
-import { CLASSES, CLASS_BY_ID } from '../game/templates';
 import { joinGame } from '../net/session';
-import { createChar, deleteChar, listChars, updateChar, type CharEntry } from '../net/characters';
+import { deleteChar, listChars, saveSheet, updateChar, type CharEntry } from '../net/characters';
+import { DND_CLASS } from '../game/dnd/dados';
+import { classLabel, raceOf, type CharacterSheet } from '../game/dnd/ficha';
+import { CharacterCreator } from './criador/CharacterCreator';
+import { FichaView } from './criador/FichaView';
+import { Progressao } from './criador/Progressao';
 import { Crumbs, Mode } from './menuParts';
 
-// Menu do jogador: seus personagens, criar personagem (ficha) e entrar na mesa de um mestre.
+// Menu do jogador: seus personagens (fichas), criar personagem e entrar na mesa de um mestre.
 
 export function MenuPlayer({ onBack }: { onBack: () => void }) {
   const connecting = useStore(app, (s) => s.connecting);
   const [chars, setChars] = useState(listChars());
   const [sel, setSel] = useState<string | null>(chars[0]?.id ?? null);
-  const [creating, setCreating] = useState(chars.length === 0);
+  const [editing, setEditing] = useState<CharacterSheet | 'new' | null>(chars.length === 0 ? 'new' : null);
+  const [viewing, setViewing] = useState<CharacterSheet | null>(null);
   const [name, setName] = useState(localStorage.getItem('mesa-name') ?? '');
   const [room, setRoom] = useState(localStorage.getItem('mesa-last-room') ?? '');
   const [online, setOnline] = useState(false);
   const char = chars.find((c) => c.id === sel) ?? null;
-
-  if (creating) {
-    return (
-      <CreateChar
-        onBack={chars.length ? () => setCreating(false) : onBack}
-        onCreate={(c) => { setChars(listChars()); setSel(c.id); setCreating(false); }}
-      />
-    );
-  }
 
   const join = () => {
     if (!char) { app.set({ error: 'Escolha um personagem.' }); return; }
@@ -33,7 +30,7 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
     localStorage.setItem('mesa-name', name.trim());
     localStorage.setItem('mesa-last-room', code);
     updateChar(char.id, { lastPlayedAt: Date.now(), lastRoom: code });
-    joinGame(code, name.trim() || char.name, char.name, char.classId, online);
+    joinGame(code, name.trim() || char.name, char.name, char.classId, online, char.sheet);
   };
 
   return (
@@ -45,24 +42,27 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
       <h4 style={{ marginTop: 12 }}>Seus personagens</h4>
       <div className="chars">
         {chars.map((c) => (
-          <CharCard key={c.id} c={c} on={c.id === sel} onClick={() => setSel(c.id)} onDelete={() => {
-            if (!confirm(`Apagar a ficha de ${c.name}? Não dá para desfazer.`)) return;
-            deleteChar(c.id);
-            const left = listChars();
-            setChars(left);
-            if (sel === c.id) setSel(left[0]?.id ?? null);
-          }} />
+          <CharCard key={c.id} c={c} on={c.id === sel} onClick={() => setSel(c.id)}
+            onView={c.sheet ? () => setViewing(c.sheet!) : undefined}
+            onEdit={c.sheet ? () => setEditing(c.sheet!) : undefined}
+            onDelete={() => {
+              if (!confirm(`Apagar a ficha de ${c.name}? Não dá para desfazer.`)) return;
+              deleteChar(c.id);
+              const left = listChars();
+              setChars(left);
+              if (sel === c.id) setSel(left[0]?.id ?? null);
+            }} />
         ))}
-        <button className="char new" onClick={() => setCreating(true)}>
+        <button className="char new" onClick={() => setEditing('new')}>
           <b>+ Criar personagem</b>
-          <span>nova ficha</span>
+          <span>nova ficha (Livro do Jogador)</span>
         </button>
       </div>
 
       <div className="card" style={{ marginTop: 10 }}>
         <h4>Entrar numa mesa</h4>
         <div className="small">
-          {char ? <>Com: <span className="gold">{char.name}</span>, {CLASS_BY_ID[char.classId]?.name ?? char.classId}</> : <span className="dim">Escolha um personagem acima.</span>}
+          {char ? <>Com: <span className="gold">{char.name}</span>{char.sheet ? '' : <span className="dim"> (ficha antiga, sem raça/atributos)</span>}</> : <span className="dim">Escolha um personagem acima.</span>}
         </div>
         <label>Código da sala (o mestre te passa)</label>
         <input className="code" value={room} onChange={(e) => setRoom(e.target.value.toUpperCase())} placeholder="EX: K7Q2M" maxLength={12}
@@ -70,53 +70,70 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
         <Mode online={online} setOnline={setOnline} />
         <button className="primary" disabled={connecting || !char} onClick={join}>{connecting ? 'conectando...' : '>> ENTRAR NA MESA'}</button>
       </div>
+
+      {editing && createPortal(
+        <div className="overlay">
+          <CharacterCreator
+            initial={editing === 'new' ? undefined : editing}
+            onCancel={() => setEditing(null)}
+            onSave={(sheet) => {
+              if (listChars().some((c) => c.id !== sheet.id && c.name.trim().toLowerCase() === sheet.name.toLowerCase())) {
+                alert('Você já tem um personagem com esse nome.');
+                return;
+              }
+              saveSheet(sheet);
+              setChars(listChars());
+              setSel(sheet.id);
+              setEditing(null);
+              app.set({ error: null });
+            }}
+          />
+        </div>,
+        document.body,
+      )}
+
+      {viewing && createPortal(
+        <div className="overlay" onClick={() => setViewing(null)}>
+          <div className="creator view" onClick={(e) => e.stopPropagation()}>
+            <div className="cr-head">
+              <span className="gold serif">Ficha</span>
+              <span className="grow" />
+              <button className="link" onClick={() => setViewing(null)}>fechar</button>
+            </div>
+            <div className="cr-body solo">
+              <FichaView s={viewing} />
+              {viewing.classes.map((e) => DND_CLASS[e.classId] && (
+                <div key={e.classId}>
+                  <h4 style={{ marginTop: 16 }}>Progressão do {DND_CLASS[e.classId].name} (1º ao 20º nível)</h4>
+                  <Progressao cl={DND_CLASS[e.classId]} subclass={e.subclass} current={e.level} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
 
-function CharCard({ c, on, onClick, onDelete }: { c: CharEntry; on: boolean; onClick: () => void; onDelete: () => void }) {
-  const cl = CLASS_BY_ID[c.classId];
+function CharCard({ c, on, onClick, onDelete, onView, onEdit }: {
+  c: CharEntry; on: boolean; onClick: () => void; onDelete: () => void; onView?: () => void; onEdit?: () => void;
+}) {
+  const s = c.sheet;
+  const cl = DND_CLASS[s?.classId ?? c.classId];
+  const { race } = s ? raceOf(s) : { race: undefined };
   return (
     <div className={'char' + (on ? ' on' : '')} onClick={onClick} role="button" tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && onClick()}>
       <b>{c.name}</b>
-      <span>{cl?.name ?? c.classId}</span>
+      <span>{[race?.name, s ? classLabel(s) : cl?.name ?? c.classId].filter(Boolean).join(' · ')}{s && s.classes.length > 1 ? ` · nível ${s.level}` : ''}</span>
       <span className="dim">{c.lastPlayedAt ? `jogou em ${new Date(c.lastPlayedAt).toLocaleDateString('pt-BR')}` : 'ainda não jogou'}</span>
+      <span className="char-actions">
+        {onView && <button className="link" onClick={(e) => { e.stopPropagation(); onView(); }}>ficha</button>}
+        {onEdit && <button className="link" onClick={(e) => { e.stopPropagation(); onEdit(); }}>editar</button>}
+      </span>
       <button className="x" title="Apagar ficha" onClick={(e) => { e.stopPropagation(); onDelete(); }}>x</button>
-    </div>
-  );
-}
-
-function CreateChar({ onBack, onCreate }: { onBack: () => void; onCreate: (c: CharEntry) => void }) {
-  const [name, setName] = useState('');
-  const [classId, setClassId] = useState('rogue');
-  const create = () => {
-    if (!name.trim()) { app.set({ error: 'Dê um nome ao seu personagem.' }); return; }
-    if (listChars().some((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase())) {
-      app.set({ error: 'Você já tem um personagem com esse nome.' });
-      return;
-    }
-    app.set({ error: null });
-    onCreate(createChar(name, classId));
-  };
-  return (
-    <div className="form">
-      <Crumbs items={[['‹ voltar', onBack], ['Jogador', null], ['Novo personagem', null]]} />
-      <h4>Criar personagem</h4>
-      <label>Nome do personagem</label>
-      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Lia Mão-Leve" maxLength={32}
-        onKeyDown={(e) => e.key === 'Enter' && create()} />
-      <label>Classe</label>
-      <div className="classes">
-        {CLASSES.map((c) => (
-          <button key={c.id} className={classId === c.id ? 'on' : ''} onClick={() => setClassId(c.id)} title={c.desc}>
-            <b>{c.name}</b>
-            <span>{c.desc}</span>
-          </button>
-        ))}
-      </div>
-      <div className="hint">Por enquanto a ficha tem nome e classe; raça, atributos e antecedente entram no criador de ficha completo.</div>
-      <button className="primary" onClick={create}>&gt;&gt; CRIAR FICHA</button>
     </div>
   );
 }

@@ -85,6 +85,31 @@ export interface Creature {
   dead?: boolean;
   conditions: string[];
   notes?: string;
+  // ---- vindos da ficha de personagem (D&D 5e) ----
+  /** Perícias com proficiência dobrada (Especialização). */
+  expertise?: Skill[];
+  /** Testes de resistência com proficiência. */
+  saves?: Ability[];
+  /** Defesa sem armadura: CA = 10 + Des + este atributo (bárbaro: con, monge: wis). */
+  unarmored?: Ability;
+  /** Ficha de origem (biblioteca do jogador). */
+  sheetId?: string;
+  raceName?: string;
+  spellcasting?: {
+    ability: Ability;
+    dc: number;
+    attack: number;
+    /** Espaços por nível de magia (índice 0 = 1º nível). */
+    slots: number[];
+    used: number[];
+    /** Magia de Pacto do bruxo: espaços separados, recuperados em descanso curto. */
+    pactSlots?: number[];
+    pactUsed?: number[];
+    /** CD e ataque de cada classe conjuradora (multiclasse). */
+    sources?: { className: string; ability: Ability; dc: number; attack: number }[];
+    cantrips: string[];
+    spells: string[];
+  };
 }
 
 export type TileCode = 'g' | 'd' | 's' | 'w' | '#' | 'b' | ' ';

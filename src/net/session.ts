@@ -1,6 +1,7 @@
 import type { GameState, Intent } from '../game/types';
 import { applyIntent, type GameEvent } from '../game/engine';
 import { createPc } from '../game/templates';
+import { migrateSheet, sheetToCreature, type CharacterSheet } from '../game/dnd/ficha';
 import { blockGrid } from '../game/grid';
 import { app, events, ui } from '../store';
 import { makeLocalTransport, makePeerTransport, type Msg, type Transport } from './transport';
@@ -113,9 +114,12 @@ function onHostMessage(msg: Msg, from: string) {
     peerToKey.set(from, key);
     g.players[key] = { key, name, online: true };
     const owned = Object.values(g.creatures).some((c) => c.ownerKey === key);
-    if (!owned && msg.classId) {
+    const sheet = migrateSheet(msg.sheet);
+    if (!owned && (msg.classId || sheet)) {
       const spot = freeSpot(g);
-      const pc = createPc(String(msg.charName || name).slice(0, 32), String(msg.classId), key, g.activeSceneId, spot.x, spot.y);
+      const pc = sheet
+        ? sheetToCreature(sheet, key, g.activeSceneId, spot.x, spot.y)
+        : createPc(String(msg.charName || name).slice(0, 32), String(msg.classId), key, g.activeSceneId, spot.x, spot.y);
       g.creatures[pc.id] = pc;
       g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${pc.name}, ${pc.className}, entrou na aventura.` });
     } else {
@@ -164,7 +168,7 @@ export async function hostGame(state: GameState, room: string, online: boolean) 
 
 // ------------------------------------------------------------------ jogador
 
-export async function joinGame(room: string, name: string, charName: string, classId: string, online: boolean) {
+export async function joinGame(room: string, name: string, charName: string, classId: string, online: boolean, sheet?: CharacterSheet) {
   app.set({ connecting: true, error: null });
   // A chave do jogador inclui o nome do personagem: reabrir com o mesmo nome recupera o personagem,
   // e abas com nomes diferentes viram jogadores diferentes (útil para testar).
@@ -188,7 +192,7 @@ export async function joinGame(room: string, name: string, charName: string, cla
       events.emit({ k: 'toast', to: 'all', text: 'O mestre saiu da mesa.', tone: 'bad' });
     });
     app.set({ role: 'player', roomCode: room, online });
-    transport.send({ type: 'hello', playerKey: app.get().playerKey, name, charName, classId });
+    transport.send({ type: 'hello', playerKey: app.get().playerKey, name, charName, classId, sheet });
     setTimeout(() => {
       if (!welcomed) app.set({ connecting: false, error: 'O mestre não respondeu. Confira o código da sala e se o mestre está com a mesa aberta.' });
     }, online ? 12000 : 2500);
