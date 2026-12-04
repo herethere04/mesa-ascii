@@ -8,6 +8,12 @@ Uma mesa de RPG para jogar D&D com os amigos pelo navegador. Visual inspirado em
 com clima **dark fantasy**. Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
 mexer; os **jogadores** controlam seus personagens. Sem servidor: conexão P2P.
 
+## Repositório
+https://github.com/herethere04/mesa-ascii (público, branch `main`)
+
+Em outro PC: `gh auth login --web`, depois `gh repo clone herethere04/mesa-ascii`, entrar na
+pasta e abrir no Claude. Os hooks de `.claude/` fazem o pull ao abrir e cobram commit/push ao final.
+
 ## Como rodar
 ```powershell
 npm install
