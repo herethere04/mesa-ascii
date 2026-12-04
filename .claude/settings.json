@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/session-sync.mjs",
+            "timeout": 30,
+            "statusMessage": "Sincronizando com o GitHub..."
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/sync-check.mjs",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

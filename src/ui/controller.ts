@@ -1,0 +1,170 @@
+import type { Renderer, PointerInfo } from '../render/Renderer';
+import type { GameState, PropKind, TileCode } from '../game/types';
+import { app, events, ui } from '../store';
+import { send } from '../net/session';
+import { currentCombatant } from '../game/engine';
+import { dist, pathTo, reachable, type Reach } from '../game/grid';
+
+// Liga o mouse/teclado às ações do jogo e calcula o que o chão deve destacar.
+
+let reachCache: { key: string; reach: Reach } | null = null;
+let painting = false;
+let lastPaint = '';
+
+export function creatureAt(g: GameState, x: number, y: number) {
+  const list = Object.values(g.creatures).filter((c) => c.sceneId === g.activeSceneId && c.x === x && c.y === y);
+  return list.find((c) => !c.dead) ?? list[0];
+}
+
+export function containerAt(g: GameState, x: number, y: number) {
+  return Object.values(g.containers).find((b) => b.sceneId === g.activeSceneId && b.x === x && b.y === y);
+}
+
+export function controllable(g: GameState, id: string) {
+  const a = app.get();
+  const c = g.creatures[id];
+  return !!c && (a.role === 'dm' || (!!c.ownerKey && c.ownerKey === a.playerKey));
+}
+
+export function myCreatures(g: GameState) {
+  const k = app.get().playerKey;
+  return Object.values(g.creatures).filter((c) => c.ownerKey === k);
+}
+
+/** Quanto o personagem selecionado ainda pode andar (pés) e se pode andar agora. */
+export function moveBudget(g: GameState, id: string): { can: boolean; feet: number; why?: string } {
+  const c = g.creatures[id];
+  const isDm = app.get().role === 'dm';
+  if (!c || c.dead) return { can: false, feet: 0 };
+  if (g.combat && g.combat.order.some((o) => o.creatureId === id)) {
+    const cur = currentCombatant(g);
+    if (cur?.id !== id) return { can: isDm, feet: isDm ? 9999 : 0, why: 'Aguarde seu turno' };
+    return { can: true, feet: c.speed - g.combat.movedSquares };
+  }
+  if (isDm || g.rules.freeMoveOutOfCombat || g.canMove[id]) return { can: true, feet: 9999 };
+  return { can: false, feet: 0, why: 'Aguardando o mestre liberar o movimento' };
+}
+
+function getReach(g: GameState, id: string, feet: number): Reach {
+  const c = g.creatures[id];
+  const key = `${g.rev}|${id}|${feet}|${c.x},${c.y}`;
+  if (reachCache?.key === key) return reachCache.reach;
+  const reach = reachable(g, c.sceneId, c.x, c.y, feet, g.rules, c.id);
+  reachCache = { key, reach };
+  return reach;
+}
+
+export function updateView(r: Renderer) {
+  const g = app.get().game;
+  if (!g) return;
+  const u = ui.get();
+  const v = r.view;
+  v.isDm = app.get().role === 'dm';
+  v.selectedId = u.selectedId;
+  v.currentTurnId = currentCombatant(g)?.id ?? null;
+  v.showHp = v.isDm;
+  v.hover = u.hoverCell;
+  v.reach = null;
+  v.path = null;
+  v.targetCell = null;
+  const sel = u.selectedId ? g.creatures[u.selectedId] : null;
+  if (sel && sel.sceneId === g.activeSceneId && controllable(g, sel.id) && u.tool === 'select') {
+    const b = moveBudget(g, sel.id);
+    if (b.can) {
+      const inCombat = !!g.combat && b.feet < 9999;
+      const reach = getReach(g, sel.id, inCombat ? b.feet : 400);
+      if (inCombat) { v.reach = reach.cost; v.reachMax = b.feet; }
+      if (u.hoverCell) {
+        const other = creatureAt(g, u.hoverCell.x, u.hoverCell.y);
+        if (other && other.id !== sel.id && !other.dead) v.targetCell = u.hoverCell;
+        else v.path = pathTo(reach, u.hoverCell.x, u.hoverCell.y);
+      }
+    }
+  }
+  r.setOverlay();
+}
+
+const brushCells = (x: number, y: number, n: number) => {
+  const out: { x: number; y: number }[] = [];
+  const rr = n - 1;
+  for (let dy = -rr; dy <= rr; dy++) for (let dx = -rr; dx <= rr; dx++) if (dx * dx + dy * dy <= rr * rr + rr) out.push({ x: x + dx, y: y + dy });
+  return out;
+};
+
+export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') {
+  const g = app.get().game;
+  if (!g) return;
+  const u = ui.get();
+  const isDm = app.get().role === 'dm';
+
+  if (kind === 'move') {
+    const h = u.hoverCell;
+    if ((h?.x ?? -1) !== (p.cell?.x ?? -1) || (h?.y ?? -1) !== (p.cell?.y ?? -1)) {
+      ui.set({ hoverCell: p.cell });
+      updateView(r);
+    }
+    if (painting && p.cell && isDm && u.tool === 'paint') paintAt(p.cell.x, p.cell.y);
+    return;
+  }
+
+  if (kind === 'context') {
+    if (p.cell) ui.set({ contextMenu: { x: p.clientX, y: p.clientY, cell: p.cell } });
+    return;
+  }
+
+  if (kind === 'down') {
+    ui.set({ contextMenu: null });
+    if (isDm && u.tool === 'paint' && p.cell) { painting = true; lastPaint = ''; paintAt(p.cell.x, p.cell.y); }
+    return;
+  }
+
+  // up (clique esquerdo)
+  if (painting) { painting = false; return; }
+  if (!p.cell) return;
+  const { x, y } = p.cell;
+
+  if (isDm && u.tool !== 'select') {
+    if (u.tool === 'prop') send({ t: 'dm.placeProp', kind: u.propKind as PropKind, x, y });
+    else if (u.tool === 'npc') send({ t: 'dm.spawn', templateId: u.npcTemplate, x, y });
+    else if (u.tool === 'chest') send({ t: 'dm.placeChest', x, y });
+    else if (u.tool === 'erase') send({ t: 'dm.removeAt', x, y });
+    return;
+  }
+
+  const c = creatureAt(g, x, y);
+  const box = containerAt(g, x, y);
+  const sel = u.selectedId ? g.creatures[u.selectedId] : null;
+
+  if (c && controllable(g, c.id) && !c.dead && (!sel || sel.id !== c.id || isDm)) {
+    if (!sel || sel.id !== c.id) { ui.set({ selectedId: c.id }); updateView(r); return; }
+  }
+  if (c && sel && c.id !== sel.id) {
+    // clicar num alvo abre o menu de ações
+    ui.set({ contextMenu: { x: p.clientX, y: p.clientY, cell: p.cell } });
+    return;
+  }
+  if (box && sel && controllable(g, sel.id)) {
+    if (dist(sel.x, sel.y, x, y) > 1 && !isDm) {
+      events.emit({ k: 'toast', to: 'all', text: 'Chegue ao lado para abrir.', tone: 'info' });
+      return;
+    }
+    send({ t: 'openContainer', id: sel.id, container: box.id });
+    return;
+  }
+  if (sel && controllable(g, sel.id) && !c) {
+    const b = moveBudget(g, sel.id);
+    if (!b.can) {
+      events.emit({ k: 'toast', to: 'all', text: b.why ?? 'Você não pode se mover agora.', tone: 'info' });
+      return;
+    }
+    send({ t: 'move', id: sel.id, x, y, force: isDm && p.shift });
+  }
+}
+
+function paintAt(x: number, y: number) {
+  const u = ui.get();
+  const key = `${x},${y},${u.paintTile},${u.brush}`;
+  if (key === lastPaint) return;
+  lastPaint = key;
+  send({ t: 'dm.paint', cells: brushCells(x, y, u.brush), tile: u.paintTile as TileCode });
+}

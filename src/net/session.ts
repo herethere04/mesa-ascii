@@ -1,0 +1,220 @@
+import type { GameState, Intent } from '../game/types';
+import { applyIntent, type GameEvent } from '../game/engine';
+import { createPc } from '../game/templates';
+import { blockGrid } from '../game/grid';
+import { app, events, ui } from '../store';
+import { makeLocalTransport, makePeerTransport, type Msg, type Transport } from './transport';
+
+// Sessão de rede. O mestre é o anfitrião e dono do estado ("autoridade").
+// Jogadores mandam intenções; o mestre valida com as regras e devolve o estado novo.
+
+let transport: Transport | null = null;
+const peerToKey = new Map<string, string>();
+
+// ------------------------------------------------------------------ saves
+
+export interface SaveMeta { id: string; name: string; updatedAt: number }
+const SAVE_INDEX = 'mesa-saves';
+
+export function listSaves(): SaveMeta[] {
+  try { return JSON.parse(localStorage.getItem(SAVE_INDEX) ?? '[]'); } catch { return []; }
+}
+
+export function saveGame(s: GameState) {
+  s.campaign.updatedAt = Date.now();
+  localStorage.setItem('mesa-save-' + s.campaign.id, JSON.stringify(s));
+  const idx = listSaves().filter((m) => m.id !== s.campaign.id);
+  idx.unshift({ id: s.campaign.id, name: s.campaign.name, updatedAt: s.campaign.updatedAt });
+  localStorage.setItem(SAVE_INDEX, JSON.stringify(idx));
+}
+
+export function loadSave(id: string): GameState | null {
+  const raw = localStorage.getItem('mesa-save-' + id);
+  return raw ? (JSON.parse(raw) as GameState) : null;
+}
+
+export function deleteSave(id: string) {
+  localStorage.removeItem('mesa-save-' + id);
+  localStorage.setItem(SAVE_INDEX, JSON.stringify(listSaves().filter((m) => m.id !== id)));
+}
+
+export function exportSave(s: GameState) {
+  const blob = new Blob([JSON.stringify(s, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${s.campaign.name.replace(/[^\w\- ]+/g, '_')}.mesa.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+let saveTimer: number | undefined;
+function autosave() {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    const g = app.get().game;
+    if (g && app.get().role === 'dm') saveGame(g);
+  }, 800);
+}
+
+// ------------------------------------------------------------------ anfitrião (mestre)
+
+function routeEvents(evs: GameEvent[]) {
+  const me = app.get();
+  for (const e of evs) {
+    const to = 'to' in e ? e.to : 'all';
+    // mestre vê tudo que é 'all' ou 'dm'
+    if (to === 'all' || to === 'dm') events.emit(e);
+    if (!transport) continue;
+    for (const [peer, key] of peerToKey) {
+      if (to === 'all' || to === key) transport.send({ type: 'event', event: e }, peer);
+    }
+    if (to === me.playerKey && to !== 'dm' && to !== 'all') events.emit(e);
+  }
+}
+
+function broadcastState() {
+  const g = app.get().game;
+  if (!g || !transport) return;
+  transport.send({ type: 'state', state: g });
+}
+
+function hostApply(intent: Intent, isDm: boolean, playerKey: string): { ok: boolean; error?: string } {
+  const g = app.get().game;
+  if (!g) return { ok: false, error: 'sem jogo' };
+  const r = applyIntent(g, intent, { isDm, playerKey });
+  if (r.ok) {
+    g.rev++;
+    app.set({ game: g });
+    broadcastState();
+    routeEvents(r.events);
+    autosave();
+  }
+  return r;
+}
+
+function freeSpot(g: GameState): { x: number; y: number } {
+  const sc = g.scenes[g.activeSceneId];
+  const block = blockGrid(g, sc.id);
+  for (let r = 0; r < 8; r++)
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        const x = sc.spawn.x + dx, y = sc.spawn.y + dy;
+        if (x >= 0 && y >= 0 && x < sc.w && y < sc.h && !block[y * sc.w + x]) return { x, y };
+      }
+  return sc.spawn;
+}
+
+function onHostMessage(msg: Msg, from: string) {
+  const g = app.get().game;
+  if (!g) return;
+  if (msg.type === 'hello') {
+    const key = String(msg.playerKey);
+    const name = String(msg.name || 'Aventureiro').slice(0, 32);
+    peerToKey.set(from, key);
+    g.players[key] = { key, name, online: true };
+    const owned = Object.values(g.creatures).some((c) => c.ownerKey === key);
+    if (!owned && msg.classId) {
+      const spot = freeSpot(g);
+      const pc = createPc(String(msg.charName || name).slice(0, 32), String(msg.classId), key, g.activeSceneId, spot.x, spot.y);
+      g.creatures[pc.id] = pc;
+      g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${pc.name}, ${pc.className}, entrou na aventura.` });
+    } else {
+      g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${name} entrou na mesa.` });
+    }
+    g.rev++;
+    app.set({ game: g });
+    transport?.send({ type: 'welcome', state: g }, from);
+    broadcastState();
+    events.emit({ k: 'toast', to: 'dm', text: `${name} entrou na mesa`, tone: 'info' });
+    autosave();
+    return;
+  }
+  if (msg.type === 'intent') {
+    const key = peerToKey.get(from);
+    if (!key) return;
+    const r = hostApply(msg.intent as Intent, false, key);
+    if (!r.ok) transport?.send({ type: 'error', error: r.error }, from);
+  }
+}
+
+export async function hostGame(state: GameState, room: string, online: boolean) {
+  app.set({ connecting: true, error: null });
+  try {
+    transport?.close();
+    transport = online ? await makePeerTransport(room, true) : await makeLocalTransport(room, true);
+    transport.onMessage(onHostMessage);
+    transport.onPeerLeave((peer) => {
+      const key = peerToKey.get(peer);
+      peerToKey.delete(peer);
+      const g = app.get().game;
+      if (g && key && g.players[key]) {
+        g.players[key].online = false;
+        g.rev++;
+        app.set({ game: g });
+        broadcastState();
+      }
+    });
+    for (const p of Object.values(state.players)) p.online = false;
+    app.set({ game: state, role: 'dm', roomCode: room, online, screen: 'game', connecting: false });
+    saveGame(state);
+  } catch (e) {
+    app.set({ connecting: false, error: (e as Error).message });
+  }
+}
+
+// ------------------------------------------------------------------ jogador
+
+export async function joinGame(room: string, name: string, charName: string, classId: string, online: boolean) {
+  app.set({ connecting: true, error: null });
+  // A chave do jogador inclui o nome do personagem: reabrir com o mesmo nome recupera o personagem,
+  // e abas com nomes diferentes viram jogadores diferentes (útil para testar).
+  const base = localStorage.getItem('mesa-player-key') ?? 'pk';
+  app.set({ playerKey: `${base}:${charName.trim().toLowerCase()}` });
+  try {
+    transport?.close();
+    transport = online ? await makePeerTransport(room, false) : await makeLocalTransport(room, false);
+    let welcomed = false;
+    transport.onMessage((msg) => {
+      if (msg.type === 'welcome' || msg.type === 'state') {
+        app.set({ game: msg.state as GameState, ...(msg.type === 'welcome' ? { screen: 'game' as const, connecting: false } : {}) });
+        welcomed = true;
+      } else if (msg.type === 'event') {
+        events.emit(msg.event as GameEvent);
+      } else if (msg.type === 'error') {
+        events.emit({ k: 'toast', to: 'all', text: String(msg.error), tone: 'bad' });
+      }
+    });
+    transport.onPeerLeave(() => {
+      events.emit({ k: 'toast', to: 'all', text: 'O mestre saiu da mesa.', tone: 'bad' });
+    });
+    app.set({ role: 'player', roomCode: room, online });
+    transport.send({ type: 'hello', playerKey: app.get().playerKey, name, charName, classId });
+    setTimeout(() => {
+      if (!welcomed) app.set({ connecting: false, error: 'O mestre não respondeu. Confira o código da sala e se o mestre está com a mesa aberta.' });
+    }, online ? 12000 : 2500);
+  } catch (e) {
+    app.set({ connecting: false, error: (e as Error).message });
+  }
+}
+
+// ------------------------------------------------------------------ enviar ação
+
+export function send(intent: Intent) {
+  const a = app.get();
+  if (a.role === 'dm') {
+    const r = hostApply(intent, true, a.playerKey);
+    if (!r.ok && r.error) events.emit({ k: 'toast', to: 'all', text: r.error, tone: 'bad' });
+  } else {
+    transport?.send({ type: 'intent', intent });
+  }
+}
+
+export function leaveGame() {
+  const g = app.get().game;
+  if (g && app.get().role === 'dm') saveGame(g);
+  transport?.close();
+  transport = null;
+  peerToKey.clear();
+  app.set({ screen: 'menu', game: null, role: null });
+  ui.set({ selectedId: null, panel: 'none', sheetId: null, lootId: null });
+}

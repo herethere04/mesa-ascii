@@ -1,0 +1,86 @@
+# Mesa ASCII: histórico, decisões e próximos passos
+
+> Memória viva do projeto. Atualize a cada mudança (veja `CLAUDE.md`).
+
+## O que é
+Uma mesa de RPG para jogar D&D com os amigos pelo navegador. Visual inspirado em cenas
+3D renderizadas como arte ASCII (vídeos de referência na pasta-mãe, fora do repositório),
+com clima **dark fantasy**. Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
+mexer; os **jogadores** controlam seus personagens. Sem servidor: conexão P2P.
+
+## Como rodar
+```powershell
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # checagem de tipos + build de produção em dist/
+```
+- **Local**: abra a mesa como Mestre em modo Local e entre como Jogador em outra aba do mesmo PC.
+- **Online**: Mestre abre em modo Online e passa o código da sala; jogadores entram pelo código
+  (PeerJS, servidor de sinalização público).
+
+## Funcionalidades (estado atual)
+- Menu com campanhas: demonstração (clareira + masmorra), em branco, saves e importação `.json`.
+- Cenas múltiplas, troca de cena pelo mestre; editor de mapa (pintar terreno, pôr props).
+- Grade de D&D desenhada no chão (quadrados de 1,5 m), alcance, caminho e alvo destacados.
+- Movimento controlado pelo mestre (liberar/travar quem anda); Shift = teleporte do mestre.
+- Iniciativa rolada automaticamente, ordem de turno, "SUA VEZ", movimento e ação por turno.
+- Ataques com rolagem, dano, morte, remoção da ordem de iniciativa, cadáver saqueável.
+- Ficha/inventário: itens com descrição, equipar armas/armaduras, comer/usar, ouro.
+- Baús e sacos com loot; NPCs a partir de modelos (aleatórios, monstros, chefes) com equipamento.
+- Roubo com Prestidigitação (Sleight of Hand): sucesso transfere o item; falha é percebida e o
+  mestre decide a reação (atacar, rolar iniciativa para quem quiser, etc.).
+- Motor de regras SRD 5.2 + **regras da casa** configuráveis.
+- Clima: dia, crepúsculo, noite, masmorra; chuva.
+
+## Arquitetura
+```
+src/game/    regras puras: types, engine (applyIntent), rules, dice, grid, items, templates, demo
+src/net/     transport (BroadcastChannel | PeerJS) e session (host/join, saves)
+src/render/  Renderer (Three.js, câmera, animação), builders (modelos procedurais),
+             materials (MRT: cor + gInfo), ascii (pós-processo), glyphs
+src/ui/      React: Menu, GameScreen, Hud, Modals, controller, hooks
+src/store.ts estado da aplicação (pequeno store com useSyncExternalStore)
+```
+Fluxo: cliente gera `Intent` → envia ao host → `applyIntent` valida pelas regras → host
+transmite o novo `GameState` → todos re-renderizam.
+
+## Decisões
+| Data | Decisão | Por quê |
+|---|---|---|
+| 2026-12-03 | Vite + React + TypeScript + Three.js + PeerJS | Roda no navegador, sem instalar nada; P2P dispensa servidor pago. |
+| 2026-12-03 | Host autoritativo | Evita trapaça e conflito de estado: só o mestre aplica regras. |
+| 2026-12-03 | ASCII como pós-processo sobre 3D real (MRT) | Cada material escreve normal + id + flags; o shader escolhe o "alfabeto" por superfície, como nos vídeos. |
+| 2026-12-03 | Modelos 100% procedurais (lathe, extrude, tube) | Sem assets de terceiros, leve, e combina com a estilização ASCII. |
+| 2026-12-03 | Regras SRD 5.2 + regras da casa | SRD é licença aberta; regras da casa permitem o jeito do grupo. |
+| 2026-12-03 | Roubo decidido pelo mestre na falha | Mantém o mestre no controle da narrativa. |
+| 2026-12-03 | Paleta dark fantasy (pretos quentes, ouro velho, vermelho sangue, serifa) | Pedido do dono: tudo em dark fantasy. |
+| 2026-12-03 | Criaturas com flag 128 no gInfo | O passe ASCII dá halo/contorno e as destaca do chão. |
+| 2026-12-03 | Câmera: setas/WASD movem na direção da tela | Antes estavam invertidas. |
+| 2026-12-03 | Repositório público no GitHub + hooks de sincronia | Dono trabalha em vários PCs. |
+
+## Diário
+### 2026-12-03: fase 1 + polimento visual
+- Criada a base: menu, saves, cenas, grade, iniciativa, inventário, baús, NPCs, roubo, regras da casa.
+- Testado no navegador: turnos, ataque/erro, morte de NPC e saque, equipar/comer, troca de cena.
+- Corrigido: dano do mestre (−PV) não matava NPC (agora usa `damage()`); turno avança se o
+  combatente atual morre.
+- Modelos refeitos: humanoides com armaduras por tipo (tecido, cota, placas, couro), capas,
+  elmos/capuzes, armas e escudos detalhados; lobo e aranha novos; props novos (árvore morta,
+  lápide, ossada, estandarte, braseiro, torre, ruína).
+- Iluminação e cores dark fantasy; vinheta; criaturas destacadas no ASCII.
+- Setas do mapa corrigidas; UI dark fantasy (tipografia serifada, painéis, botões vermelho-sangue).
+- Criados `HISTORICO.md`, `CLAUDE.md` e hooks em `.claude/` (pull ao abrir, lembrete de commit/push).
+
+## Ainda não testado
+- Modo Online (PeerJS) entre PCs diferentes.
+- Chuva, editor de mapa e formulário de regras da casa após o polimento visual.
+- Close de cada modelo novo no ASCII.
+
+## Próximos passos
+- [ ] Testar o modo Online com amigos e tratar reconexão/queda do host.
+- [ ] Revisar de perto cada modelo no ASCII e ajustar proporções.
+- [ ] Magias (espaços de magia, áreas de efeito na grade) e condições (caído, envenenado...).
+- [ ] Linha de visão / névoa de guerra por personagem.
+- [ ] Sons ambientes e de dados.
+- [ ] Editor de NPC/itens personalizados pela UI.
+- [ ] Deploy estático (GitHub Pages) para os amigos não precisarem rodar `npm run dev`.

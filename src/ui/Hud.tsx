@@ -1,0 +1,418 @@
+import { useEffect, useRef, useState } from 'react';
+import { app, events, ui, useStore, type Tool } from '../store';
+import { useGame, useIsDm } from './hooks';
+import { leaveGame, exportSave, saveGame, send } from '../net/session';
+import { currentCombatant, attackInfo, visibleLog, type GameEvent } from '../game/engine';
+import { armorClass, TEMPLATES } from '../game/templates';
+import { fmtMod } from '../game/dice';
+import { dist } from '../game/grid';
+import { containerAt, controllable, creatureAt, moveBudget } from './controller';
+import type { Renderer } from '../render/Renderer';
+import type { Creature, GameState } from '../game/types';
+
+// ------------------------------------------------------------------ barra superior
+
+export function TopBar({ renderer }: { renderer: Renderer }) {
+  const g = useGame();
+  const isDm = useIsDm();
+  const room = useStore(app, (s) => s.roomCode);
+  const online = useStore(app, (s) => s.online);
+  const view = useStore(ui, (s) => s.view);
+  const [density, setDensity] = useState(8);
+  if (!g) return null;
+  const sc = g.scenes[g.activeSceneId];
+  const players = Object.values(g.players);
+  return (
+    <div className="topbar">
+      <span className="brand">MESA·ASCII</span>
+      <span className="sep">|</span>
+      <span title="Campanha">{g.campaign.name}</span>
+      <span className="sep">/</span>
+      <span className="gold">{sc.name}</span>
+      <span className="sep">|</span>
+      <span title="Passe este código aos jogadores" className="room" onClick={() => navigator.clipboard?.writeText(room)}>
+        sala <b>{room}</b> <span className="dim">({online ? 'online' : 'local'})</span>
+      </span>
+      <span className="sep">|</span>
+      <span className="dim">{isDm ? 'MESTRE' : 'JOGADOR'}</span>
+      {players.length > 0 && (
+        <span className="players">
+          {players.map((p) => <span key={p.key} className={p.online ? 'on' : 'off'} title={p.online ? 'online' : 'offline'}>{p.online ? '●' : '○'} {p.name}</span>)}
+        </span>
+      )}
+      <span className="grow" />
+      <label className="dim" title="Tamanho dos caracteres">
+        densidade
+        <input type="range" min={5} max={14} value={density} onChange={(e) => { setDensity(+e.target.value); renderer.setDensity(+e.target.value); }} />
+      </label>
+      <button onClick={() => ui.set({ view: view === 'ascii' ? 'raw' : 'ascii' })} title="Tab">{view === 'ascii' ? 'ver 3D' : 'ver ASCII'}</button>
+      {isDm && <button onClick={() => { saveGame(g); events.emit({ k: 'toast', to: 'all', text: 'Jogo salvo.', tone: 'good' }); }}>salvar</button>}
+      {isDm && <button onClick={() => exportSave(g)}>exportar</button>}
+      <button onClick={() => { if (confirm(isDm ? 'Fechar a mesa? O jogo é salvo automaticamente.' : 'Sair da mesa?')) leaveGame(); }}>sair</button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ painel do mestre
+
+const TILES: [string, string, string][] = [['g', 'Grama', '"'], ['d', 'Terra', '.'], ['s', 'Piso de pedra', '#'], ['w', 'Água', '~'], ['b', 'Ponte/madeira', '='], ['#', 'Parede', '@'], [' ', 'Vazio', ' ']];
+const PROPS: [string, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
+
+export function DmPanel() {
+  const g = useGame();
+  const tool = useStore(ui, (s) => s.tool);
+  const paintTile = useStore(ui, (s) => s.paintTile);
+  const propKind = useStore(ui, (s) => s.propKind);
+  const npcTemplate = useStore(ui, (s) => s.npcTemplate);
+  const brush = useStore(ui, (s) => s.brush);
+  const [open, setOpen] = useState(true);
+  if (!g) return null;
+  const sc = g.scenes[g.activeSceneId];
+  const pcs = Object.values(g.creatures).filter((c) => c.kind === 'pc');
+  const T = (t: Tool, label: string, key: string) => (
+    <button className={tool === t ? 'on' : ''} onClick={() => ui.set({ tool: t })} title={key}>{label}</button>
+  );
+  return (
+    <div className={`dmpanel ${open ? '' : 'closed'}`}>
+      <div className="phead" onClick={() => setOpen(!open)}>MESTRE {open ? '[-]' : '[+]'}</div>
+      {open && (
+        <div className="pbody">
+          <section>
+            <h4>Ferramentas</h4>
+            <div className="grid2">
+              {T('select', '> Selecionar', '')}
+              {T('paint', '# Terreno', '')}
+              {T('prop', '* Objetos', '')}
+              {T('npc', '@ Criaturas', '')}
+              {T('chest', '$ Baú', '')}
+              {T('erase', 'x Apagar', '')}
+            </div>
+            {tool === 'paint' && (
+              <>
+                <div className="grid2">
+                  {TILES.map(([k, n, ic]) => <button key={k} className={paintTile === k ? 'on' : ''} onClick={() => ui.set({ paintTile: k })}><span className="ic">{ic}</span> {n}</button>)}
+                </div>
+                <label className="dim">pincel {brush}<input type="range" min={1} max={5} value={brush} onChange={(e) => ui.set({ brush: +e.target.value })} /></label>
+                <div className="hint">clique e arraste no mapa</div>
+              </>
+            )}
+            {tool === 'prop' && <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={propKind === k ? 'on' : ''} onClick={() => ui.set({ propKind: k })}>{n}</button>)}</div>}
+            {tool === 'npc' && (
+              <div className="tlist">
+                <button className={npcTemplate === 'random' ? 'on' : ''} onClick={() => ui.set({ npcTemplate: 'random' })}>? NPC aleatório</button>
+                {(['Pessoas', 'Monstros', 'Chefes'] as const).map((grp) => (
+                  <div key={grp}>
+                    <div className="dim small">{grp}</div>
+                    {TEMPLATES.filter((t) => t.group === grp).map((t) => (
+                      <button key={t.id} className={`${npcTemplate === t.id ? 'on' : ''} ${t.hostile ? 'hostile' : ''}`} onClick={() => ui.set({ npcTemplate: t.id })}>
+                        {t.boss ? '☠ ' : t.hostile ? '! ' : '· '}{t.name}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+                <div className="hint">clique no mapa para colocar</div>
+              </div>
+            )}
+            {tool === 'chest' && <div className="hint">clique para colocar um baú com loot aleatório</div>}
+            {tool === 'erase' && <div className="hint">clique para remover objetos/baús</div>}
+          </section>
+
+          <section>
+            <h4>Movimento dos jogadores</h4>
+            <div className="row">
+              <button onClick={() => send({ t: 'dm.setCanMoveAll', allowed: true })}>liberar todos</button>
+              <button onClick={() => send({ t: 'dm.setCanMoveAll', allowed: false })}>travar todos</button>
+            </div>
+            {pcs.length === 0 && <div className="hint">nenhum jogador ainda</div>}
+            {pcs.map((c) => (
+              <div key={c.id} className="pcrow">
+                <span className={g.players[c.ownerKey ?? '']?.online ? '' : 'dim'}>{c.name}</span>
+                <button className={g.canMove[c.id] ? 'on' : ''} onClick={() => send({ t: 'dm.setCanMove', id: c.id, allowed: !g.canMove[c.id] })}>
+                  {g.canMove[c.id] ? 'pode andar' : 'travado'}
+                </button>
+              </div>
+            ))}
+          </section>
+
+          <section>
+            <h4>Combate</h4>
+            {!g.combat ? (
+              <button className="danger wide" onClick={() => ui.set({ panel: 'combatStart', combatPreselect: [] })}>⚔ Iniciar combate</button>
+            ) : (
+              <div className="row">
+                <button onClick={() => send({ t: 'dm.nextTurn' })}>próximo turno</button>
+                <button className="danger" onClick={() => send({ t: 'dm.endCombat' })}>encerrar</button>
+              </div>
+            )}
+          </section>
+
+          <section>
+            <h4>Cena</h4>
+            <select value={g.activeSceneId} onChange={(e) => { if (confirm('Trocar de cena e levar os jogadores junto?')) send({ t: 'dm.setScene', sceneId: e.target.value, movePlayers: true }); }}>
+              {Object.values(g.scenes).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <div className="row">
+              <select value={sc.ambient} onChange={(e) => send({ t: 'dm.setAmbient', ambient: e.target.value as typeof sc.ambient })}>
+                <option value="night">noite</option>
+                <option value="dusk">entardecer</option>
+                <option value="day">dia</option>
+                <option value="dungeon">masmorra</option>
+              </select>
+              <button className={sc.weather === 'rain' ? 'on' : ''} onClick={() => send({ t: 'dm.setWeather', weather: sc.weather === 'rain' ? 'clear' : 'rain' })}>chuva</button>
+            </div>
+            <div className="row">
+              <button onClick={() => ui.set({ panel: 'scenes' })}>+ nova cena</button>
+              <button onClick={() => ui.set({ panel: 'rules' })}>regras da casa</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ registro / chat
+
+export function LogPanel() {
+  const g = useGame();
+  const isDm = useIsDm();
+  const key = useStore(app, (s) => s.playerKey);
+  const [text, setText] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(true);
+  const entries = g ? visibleLog(g, isDm, key).slice(-120) : [];
+  useEffect(() => { box.current?.scrollTo(0, 1e9); }, [entries.length, open]);
+  const submit = () => {
+    const t = text.trim();
+    if (!t) return;
+    const m = t.match(/^\/(r|rs|roll)\s+(.+)$/i);
+    if (m) send({ t: 'roll', expr: m[2], secret: m[1].toLowerCase() === 'rs' });
+    else send({ t: 'chat', text: t });
+    setText('');
+  };
+  return (
+    <div className={`logpanel ${open ? '' : 'closed'}`}>
+      <div className="phead" onClick={() => setOpen(!open)}>REGISTRO {open ? '[-]' : '[+]'}</div>
+      {open && (
+        <>
+          <div className="log" ref={box}>
+            {entries.map((l) => (
+              <div key={l.id} className={`le ${l.kind}`}>
+                {l.who && l.kind === 'chat' && <b>{l.who}: </b>}
+                {l.text}
+              </div>
+            ))}
+          </div>
+          <div className="dicebar">
+            {['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'].map((d) => <button key={d} onClick={() => send({ t: 'roll', expr: '1' + d })}>{d}</button>)}
+          </div>
+          <input className="chat" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} placeholder="mensagem · /r 2d6+3 · /rs (secreto)" />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ iniciativa
+
+export function InitiativeBar() {
+  const g = useGame();
+  const isDm = useIsDm();
+  if (!g?.combat) return null;
+  const cur = currentCombatant(g);
+  const mine = cur && controllable(g, cur.id);
+  return (
+    <div className="initbar">
+      <div className="round">RODADA {g.combat.round}</div>
+      <div className="order">
+        {g.combat.order.map((o, i) => {
+          const c = g.creatures[o.creatureId];
+          if (!c) return null;
+          return (
+            <div key={o.creatureId} className={`ini ${i === g.combat!.turn ? 'cur' : ''} ${c.hostile ? 'hostile' : c.kind === 'pc' ? 'pc' : ''}`} onClick={() => { ui.set({ selectedId: c.id }); (window as unknown as { __r: Renderer }).__r?.focus(c.x, c.y); }}>
+              <span className="n">{o.initiative}</span>
+              <span className="nm">{c.name}</span>
+              <span className="hp"><span style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></span>
+            </div>
+          );
+        })}
+      </div>
+      {(mine || isDm) && cur && (
+        <div className="turnctl">
+          {mine && !isDm ? <b className="yourturn">SUA VEZ</b> : <span>{cur.name}</span>}
+          <span className="dim">mov {Math.max(0, cur.speed - g.combat.movedSquares) / 5} · ação {g.combat.actionUsed ? 'usada' : 'livre'}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ barra de ação do personagem selecionado
+
+export function ActionBar({ renderer }: { renderer: Renderer }) {
+  const g = useGame();
+  const selectedId = useStore(ui, (s) => s.selectedId);
+  if (!g || !selectedId) return null;
+  const c = g.creatures[selectedId];
+  if (!c) return null;
+  const ctrl = controllable(g, c.id);
+  const atk = attackInfo(c);
+  const budget = moveBudget(g, c.id);
+  return (
+    <div className="actionbar">
+      <div className="who" onClick={() => renderer.focus(c.x, c.y)}>
+        <div className="nm">{c.name} <span className="dim">{c.className} {c.kind === 'pc' ? `nv ${c.level}` : ''}</span></div>
+        <div className="hpline">
+          <div className="hpbar big"><div style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></div>
+          <span>{c.hp}/{c.maxHp} PV</span>
+          <span>CA {armorClass(c)}</span>
+          <span>{atk.name} {fmtMod(atk.toHit)} · {atk.damage}{fmtMod(atk.dmgMod)}</span>
+          {c.conditions.length > 0 && <span className="cond">{c.conditions.join(', ')}</span>}
+        </div>
+        {ctrl && <div className="dim small">{budget.can ? (g.combat && budget.feet < 9999 ? `pode andar ${budget.feet / 5} quadrados` : 'clique no chão para andar') : budget.why}</div>}
+      </div>
+      <div className="btns">
+        <button onClick={() => ui.set({ panel: 'sheet', sheetId: c.id })}>ficha [I]</button>
+        {ctrl && g.combat && currentCombatant(g)?.id === c.id && <button className="primary" onClick={() => send({ t: 'endTurn', id: c.id })}>fim do turno</button>}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ decisões do mestre (furto percebido etc.)
+
+export function Decisions() {
+  const g = useGame();
+  if (!g || !g.decisions.length) return null;
+  return (
+    <div className="decisions">
+      {g.decisions.map((d) => (
+        <div key={d.id} className="decision">
+          <div className="dt">! {d.text}</div>
+          <div className="dim small">Como {g.creatures[d.victimId]?.name ?? 'o alvo'} reage?</div>
+          <div className="row">
+            <button className="danger" onClick={() => send({ t: 'dm.resolveDecision', id: d.id, action: 'combat' })}>⚔ atacar (combate)</button>
+            <button onClick={() => send({ t: 'dm.resolveDecision', id: d.id, action: 'ignore' })}>deixar passar</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ menu de contexto
+
+export function ContextMenu() {
+  const g = useGame();
+  const cm = useStore(ui, (s) => s.contextMenu);
+  const selectedId = useStore(ui, (s) => s.selectedId);
+  const isDm = useIsDm();
+  if (!g || !cm) return null;
+  const t = creatureAt(g, cm.cell.x, cm.cell.y);
+  const box = containerAt(g, cm.cell.x, cm.cell.y);
+  const sel = selectedId ? g.creatures[selectedId] : null;
+  const actor = sel && controllable(g, sel.id) ? sel : null;
+  const close = () => ui.set({ contextMenu: null });
+  const items: [string, () => void, string?][] = [];
+  if (t && actor && t.id !== actor.id) {
+    const d = dist(actor.x, actor.y, t.x, t.y);
+    if (!t.dead) {
+      const info = attackInfo(actor);
+      items.push([`⚔ Atacar com ${info.name} (${d > info.longRange ? 'fora de alcance' : `${fmtMod(info.toHit)}`})`, () => send({ t: 'attack', id: actor.id, target: t.id })]);
+      items.push([`✋ Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
+    } else items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
+  }
+  if (box && actor) items.push([`$ Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id })]);
+  if (t && (isDm || controllable(g, t.id))) items.push(['≡ Ver ficha', () => ui.set({ panel: 'sheet', sheetId: t.id })]);
+  if (t && isDm) {
+    if (!t.dead && sel?.id !== t.id) items.push(['> Selecionar / controlar', () => ui.set({ selectedId: t.id })]);
+    if (g.combat && !g.combat.order.some((o) => o.creatureId === t.id) && !t.dead) items.push(['+ Colocar no combate', () => send({ t: 'dm.addToCombat', id: t.id })]);
+    items.push(['− 5 PV', () => send({ t: 'dm.heal', id: t.id, amount: -5 }), 'small']);
+    items.push(['+ 5 PV', () => send({ t: 'dm.heal', id: t.id, amount: 5 }), 'small']);
+    items.push([t.hostile ? '☮ Tornar neutro' : '! Tornar hostil', () => send({ t: 'dm.updateCreature', id: t.id, patch: { hostile: !t.hostile } })]);
+    items.push(['x Remover criatura', () => { if (confirm(`Remover ${t.name}?`)) send({ t: 'dm.removeCreature', id: t.id }); }, 'danger']);
+  }
+  if (isDm && box) items.push(['x Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger']);
+  if (!items.length) {
+    if (!actor) items.push(['Selecione um personagem seu primeiro.', () => {}]);
+    else return null;
+  }
+  return (
+    <div className="ctxmenu" style={{ left: cm.x, top: cm.y }} onMouseLeave={close}>
+      {t && <div className="ctitle">{t.name}{t.dead ? ' (morto)' : ''} <span className="dim">{t.className}</span></div>}
+      {!t && box && <div className="ctitle">{box.name}</div>}
+      {items.map(([label, fn, cls], i) => <button key={i} className={cls ?? ''} onClick={() => { fn(); close(); }}>{label}</button>)}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ avisos e dados
+
+interface ToastItem { id: number; text: string; tone?: string; dice?: { who: string; label: string; value: number; detail: string } }
+let tid = 0;
+
+export function Toasts() {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  const key = useStore(app, (s) => s.playerKey);
+  const role = useStore(app, (s) => s.role);
+  useEffect(() => events.on((e: GameEvent) => {
+    if (e.k !== 'toast' && e.k !== 'dice') return;
+    // no anfitrião, eventos 'dm' são do mestre; no cliente só chegam os nossos
+    if (role !== 'dm' && e.to === 'dm') return;
+    const id = ++tid;
+    const it: ToastItem = e.k === 'toast' ? { id, text: e.text, tone: e.tone } : { id, text: '', tone: e.tone, dice: { who: e.who, label: e.label, value: e.value, detail: e.detail } };
+    setItems((s) => [...s.slice(-5), it]);
+    setTimeout(() => setItems((s) => s.filter((x) => x.id !== id)), e.k === 'dice' ? 4200 : 3200);
+  }), [key, role]);
+  return (
+    <div className="toasts">
+      {items.map((t) => t.dice ? <DiceCard key={t.id} {...t.dice} tone={t.tone} /> : <div key={t.id} className={`toast ${t.tone ?? ''}`}>{t.text}</div>)}
+    </div>
+  );
+}
+
+function DiceCard({ who, label, value, detail, tone }: { who: string; label: string; value: number; detail: string; tone?: string }) {
+  const [shown, setShown] = useState(Math.ceil(Math.random() * 20));
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    let n = 0;
+    const iv = setInterval(() => {
+      n++;
+      if (n > 9) { setShown(value); setDone(true); clearInterval(iv); }
+      else setShown(Math.ceil(Math.random() * Math.max(20, value + 5)));
+    }, 45);
+    return () => clearInterval(iv);
+  }, [value]);
+  return (
+    <div className={`dicecard ${tone ?? ''} ${done ? 'done' : ''}`}>
+      <div className="dv">{shown}</div>
+      <div>
+        <div className="dl"><b>{who}</b> · {label}</div>
+        <div className="dd dim">{detail}</div>
+      </div>
+    </div>
+  );
+}
+
+export function HelpOverlay() {
+  const [show, setShow] = useState(() => !localStorage.getItem('mesa-help-seen'));
+  if (!show) return <button className="helpbtn" onClick={() => setShow(true)}>?</button>;
+  return (
+    <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
+      <pre>{`CONTROLES
+  clique esquerdo ........ selecionar / andar / agir
+  clique direito ......... ações no alvo (atacar, furtar, saquear)
+  arrastar c/ direito .... girar câmera
+  roda do mouse .......... zoom
+  WASD / setas ........... mover câmera     Q / E ..... girar
+  I ...................... ficha e inventário
+  F ...................... focar no selecionado
+  Tab .................... alternar ASCII / 3D
+  /r 1d20+5 no chat ...... rolar dados
+
+(clique para fechar)`}</pre>
+    </div>
+  );
+}
+
+export type { Creature, GameState };

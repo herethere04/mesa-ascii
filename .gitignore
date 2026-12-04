@@ -1,0 +1,21 @@
+# dependências e build
+node_modules/
+dist/
+*.tsbuildinfo
+
+# local / segredos
+.env
+.env.*
+*.local
+.claude/settings.local.json
+
+# logs e lixo do sistema
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# saves exportados para teste (os saves reais ficam no localStorage do navegador)
+saves/

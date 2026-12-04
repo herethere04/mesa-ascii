@@ -1,0 +1,244 @@
+// Tipos centrais do estado do jogo. Tudo aqui é serializável em JSON:
+// o "save" é literalmente este objeto gravado em disco.
+
+export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
+export type Abilities = Record<Ability, number>;
+
+export type Skill =
+  | 'acrobatics' | 'animal' | 'arcana' | 'athletics' | 'deception' | 'history'
+  | 'insight' | 'intimidation' | 'investigation' | 'medicine' | 'nature'
+  | 'perception' | 'performance' | 'persuasion' | 'religion' | 'sleight'
+  | 'stealth' | 'survival';
+
+export type Slot = 'head' | 'chest' | 'hands' | 'legs' | 'feet' | 'mainHand' | 'offHand' | 'neck';
+export const SLOTS: Slot[] = ['head', 'neck', 'chest', 'hands', 'legs', 'feet', 'mainHand', 'offHand'];
+
+/** Material visual: decide quais caracteres ASCII desenham a peça. */
+export type LookMaterial =
+  | 'cloth' | 'leather' | 'chain' | 'plate' | 'bone' | 'wood' | 'gold' | 'fur' | 'skin' | 'fire' | 'steel';
+
+export type ItemType = 'weapon' | 'armor' | 'shield' | 'helm' | 'gloves' | 'boots' | 'amulet'
+  | 'food' | 'potion' | 'treasure' | 'misc' | 'ammo';
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  type: ItemType;
+  slot?: Slot;
+  desc: string;
+  weight: number; // libras
+  value: number;  // peças de ouro
+  icon: string;   // glifo de roguelike
+  // armas
+  damage?: string;
+  damageType?: string;
+  props?: ('finesse' | 'light' | 'heavy' | 'twoHanded' | 'ranged' | 'thrown' | 'reach' | 'versatile')[];
+  range?: number; // em quadrados (alcance normal)
+  // armaduras
+  armor?: { base: number; dexMax: number | null; kind: 'light' | 'medium' | 'heavy' | 'shield' };
+  // consumíveis
+  heal?: string;
+  // visual
+  look?: { material: LookMaterial; color: string; shape?: string };
+}
+
+export interface ItemInstance {
+  uid: string;
+  itemId: string;
+  qty: number;
+}
+
+export type BodyKind = 'human' | 'elf' | 'dwarf' | 'goblin' | 'orc' | 'skeleton' | 'spider' | 'wolf';
+
+export interface Look {
+  body: BodyKind;
+  skin: string;
+  hair: string;
+  scale: number;
+}
+
+export interface Creature {
+  id: string;
+  name: string;
+  kind: 'pc' | 'npc';
+  ownerKey?: string; // chave do jogador dono (PCs)
+  className?: string;
+  templateId?: string;
+  level: number;
+  look: Look;
+  abilities: Abilities;
+  prof: number; // bônus de proficiência
+  skills: Skill[];
+  hp: number;
+  maxHp: number;
+  naturalAc?: number; // monstros
+  speed: number; // em pés (30 = 6 quadrados)
+  equipment: Partial<Record<Slot, ItemInstance | null>>;
+  inventory: ItemInstance[];
+  gold: number;
+  sceneId: string;
+  x: number;
+  y: number;
+  facing: number; // radianos
+  hostile: boolean;
+  boss?: boolean;
+  dead?: boolean;
+  conditions: string[];
+  notes?: string;
+}
+
+export type TileCode = 'g' | 'd' | 's' | 'w' | '#' | 'b' | ' ';
+// g grama, d terra, s piso de pedra, w água, # parede, b ponte/madeira, ' ' vazio
+
+export type PropKind = 'tree' | 'cypress' | 'rock' | 'torch' | 'pillar' | 'tower' | 'ruin' | 'brazier' | 'stairs'
+  | 'deadtree' | 'grave' | 'bones' | 'banner';
+
+export interface Prop {
+  id: string;
+  kind: PropKind;
+  x: number;
+  y: number;
+  rot: number;
+  scale?: number;
+}
+
+export interface Container {
+  id: string;
+  name: string;
+  kind: 'chest' | 'corpse' | 'sack';
+  sceneId: string;
+  x: number;
+  y: number;
+  rot: number;
+  items: ItemInstance[];
+  gold: number;
+  open: boolean;
+  locked?: boolean;
+}
+
+export interface SceneData {
+  id: string;
+  name: string;
+  w: number;
+  h: number;
+  tiles: string; // w*h caracteres TileCode
+  props: Prop[];
+  ambient: 'night' | 'dusk' | 'day' | 'dungeon';
+  weather: 'clear' | 'rain';
+  spawn: { x: number; y: number };
+}
+
+export interface Combatant {
+  creatureId: string;
+  initiative: number;
+  roll: number;
+}
+
+export interface CombatState {
+  round: number;
+  turn: number; // índice em order
+  order: Combatant[];
+  movedSquares: number; // gasto pelo combatente atual (em pés)
+  actionUsed: boolean;
+  bonusUsed: boolean;
+}
+
+export interface Rules {
+  diagonal: '5-5-5' | '5-10-5';
+  crit: 'doubleDice' | 'maxPlusRoll';
+  initiativeTies: 'dex' | 'random';
+  groupNpcInitiative: boolean;
+  npcDieAtZero: boolean;
+  corpsesLootable: boolean;
+  steal: {
+    dc: 'passivePerception' | 'contest';
+    maxWeight: number;
+    allowEquipped: boolean;
+    equippedDisadvantage: boolean;
+    quietFailMargin: number; // falhou por até N: alvo NÃO percebe
+    thiefKnowsIfNoticed: boolean;
+    costsActionInCombat: boolean;
+  };
+  freeMoveOutOfCombat: boolean; // se true, jogadores andam livremente fora de combate
+  foodHeals: boolean;
+}
+
+export interface LogEntry {
+  id: number;
+  t: number;
+  kind: 'chat' | 'roll' | 'system' | 'combat' | 'dm' | 'secret';
+  text: string;
+  who?: string;
+  to?: 'dm' | string; // se definido, só o mestre ou um jogador vê
+}
+
+export interface Decision {
+  id: string;
+  kind: 'theftNoticed';
+  text: string;
+  thiefId: string;
+  victimId: string;
+}
+
+export interface PlayerInfo {
+  key: string;
+  name: string;
+  online: boolean;
+}
+
+export interface GameState {
+  version: 1;
+  rev: number;
+  campaign: { id: string; name: string; createdAt: number; updatedAt: number };
+  rules: Rules;
+  scenes: Record<string, SceneData>;
+  activeSceneId: string;
+  creatures: Record<string, Creature>;
+  containers: Record<string, Container>;
+  players: Record<string, PlayerInfo>;
+  /** Movimento liberado pelo mestre fora de combate, por criatura. */
+  canMove: Record<string, boolean>;
+  combat: CombatState | null;
+  log: LogEntry[];
+  decisions: Decision[];
+  nextLogId: number;
+}
+
+/** Ações que jogadores e mestre pedem ao anfitrião (o mestre). */
+export type Intent =
+  | { t: 'move'; id: string; x: number; y: number; force?: boolean }
+  | { t: 'attack'; id: string; target: string; weapon?: 'main' | 'off' }
+  | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
+  | { t: 'openContainer'; id: string; container: string }
+  | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }
+  | { t: 'equip'; id: string; itemUid: string }
+  | { t: 'unequip'; id: string; slot: Slot }
+  | { t: 'useItem'; id: string; itemUid: string }
+  | { t: 'dropItem'; id: string; itemUid: string }
+  | { t: 'endTurn'; id: string }
+  | { t: 'chat'; text: string }
+  | { t: 'roll'; expr: string; label?: string; secret?: boolean }
+  // somente mestre
+  | { t: 'dm.setCanMove'; id: string; allowed: boolean }
+  | { t: 'dm.setCanMoveAll'; allowed: boolean }
+  | { t: 'dm.startCombat'; ids: string[] }
+  | { t: 'dm.addToCombat'; id: string }
+  | { t: 'dm.nextTurn' }
+  | { t: 'dm.endCombat' }
+  | { t: 'dm.spawn'; templateId: string; x: number; y: number; sceneId?: string }
+  | { t: 'dm.updateCreature'; id: string; patch: Partial<Creature> }
+  | { t: 'dm.removeCreature'; id: string }
+  | { t: 'dm.giveItem'; id: string; itemId: string; qty?: number }
+  | { t: 'dm.paint'; cells: { x: number; y: number }[]; tile: TileCode }
+  | { t: 'dm.placeProp'; kind: PropKind; x: number; y: number }
+  | { t: 'dm.removeAt'; x: number; y: number }
+  | { t: 'dm.placeChest'; x: number; y: number }
+  | { t: 'dm.addItemToContainer'; container: string; itemId: string }
+  | { t: 'dm.setScene'; sceneId: string; movePlayers: boolean }
+  | { t: 'dm.newScene'; name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] }
+  | { t: 'dm.setWeather'; weather: SceneData['weather'] }
+  | { t: 'dm.setAmbient'; ambient: SceneData['ambient'] }
+  | { t: 'dm.setRules'; rules: Rules }
+  | { t: 'dm.resolveDecision'; id: string; action: 'combat' | 'ignore' }
+  | { t: 'dm.heal'; id: string; amount: number }
+  | { t: 'dm.assign'; id: string; ownerKey: string | null };

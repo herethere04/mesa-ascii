@@ -1,0 +1,61 @@
+import type { Rules } from './types';
+
+// Regras padrão (SRD 5.2). O mestre pode trocar qualquer uma no painel "Regras da casa".
+export const DEFAULT_RULES: Rules = {
+  diagonal: '5-5-5',
+  crit: 'doubleDice',
+  initiativeTies: 'dex',
+  groupNpcInitiative: false,
+  npcDieAtZero: true,
+  corpsesLootable: true,
+  steal: {
+    dc: 'passivePerception',
+    maxWeight: 5,
+    allowEquipped: false,
+    equippedDisadvantage: true,
+    quietFailMargin: 0,
+    thiefKnowsIfNoticed: true,
+    costsActionInCombat: true,
+  },
+  freeMoveOutOfCombat: false,
+  foodHeals: true,
+};
+
+export interface RuleField {
+  path: string;
+  label: string;
+  help: string;
+  type: 'bool' | 'number' | 'select';
+  options?: [string, string][];
+}
+
+export const RULE_FIELDS: RuleField[] = [
+  { path: 'diagonal', label: 'Movimento diagonal', help: '5-5-5: toda diagonal custa 1,5 m. 5-10-5: a cada duas diagonais, a segunda custa o dobro.', type: 'select', options: [['5-5-5', '5-5-5 (padrão 5e)'], ['5-10-5', '5-10-5 (alternado)']] },
+  { path: 'crit', label: 'Acerto crítico', help: 'Como o dano do 20 natural é calculado.', type: 'select', options: [['doubleDice', 'Rola os dados em dobro (padrão)'], ['maxPlusRoll', 'Dano máximo + rolagem']] },
+  { path: 'initiativeTies', label: 'Empate na iniciativa', help: 'Quem age primeiro quando a iniciativa empata.', type: 'select', options: [['dex', 'Maior Destreza'], ['random', 'Aleatório']] },
+  { path: 'groupNpcInitiative', label: 'Iniciativa em grupo p/ NPCs iguais', help: 'NPCs do mesmo tipo (ex.: 4 goblins) rolam uma iniciativa só.', type: 'bool' },
+  { path: 'npcDieAtZero', label: 'NPC morre com 0 PV', help: 'Se desligado, o NPC fica inconsciente.', type: 'bool' },
+  { path: 'corpsesLootable', label: 'Saquear corpos', help: 'Jogadores podem pegar itens de NPCs mortos.', type: 'bool' },
+  { path: 'freeMoveOutOfCombat', label: 'Movimento livre fora de combate', help: 'Se ligado, jogadores andam sem esperar o mestre liberar.', type: 'bool' },
+  { path: 'foodHeals', label: 'Comida recupera PV', help: 'Comidas com cura (pão, ensopado) recuperam PV.', type: 'bool' },
+  { path: 'steal.dc', label: 'Furto: CD', help: 'Percepção passiva do alvo (10 + bônus) ou disputa (alvo rola Percepção).', type: 'select', options: [['passivePerception', 'Percepção passiva'], ['contest', 'Disputa (alvo rola)']] },
+  { path: 'steal.maxWeight', label: 'Furto: peso máximo (lb)', help: 'Itens mais pesados que isto não podem ser furtados.', type: 'number' },
+  { path: 'steal.allowEquipped', label: 'Furto: itens equipados', help: 'Permite furtar amuletos e armas leves equipadas.', type: 'bool' },
+  { path: 'steal.equippedDisadvantage', label: 'Furto: desvantagem em equipados', help: 'Furtar item equipado rola com desvantagem.', type: 'bool' },
+  { path: 'steal.quietFailMargin', label: 'Furto: falha silenciosa até', help: 'Se errar por até este valor, o alvo NÃO percebe. 0 = qualquer falha é percebida.', type: 'number' },
+  { path: 'steal.thiefKnowsIfNoticed', label: 'Furto: ladrão sabe se foi visto', help: 'Se desligado, o ladrão só sabe que falhou.', type: 'bool' },
+  { path: 'steal.costsActionInCombat', label: 'Furto: gasta ação em combate', help: 'Furtar durante o combate consome a ação do turno.', type: 'bool' },
+];
+
+export function getPath(obj: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], obj);
+}
+
+export function setPath<T>(obj: T, path: string, value: unknown): T {
+  const copy = structuredClone(obj) as Record<string, unknown>;
+  const keys = path.split('.');
+  let o = copy;
+  for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]] as Record<string, unknown>;
+  o[keys[keys.length - 1]] = value;
+  return copy as T;
+}

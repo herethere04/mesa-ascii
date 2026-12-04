@@ -1,0 +1,612 @@
+import * as THREE from 'three';
+import type { Creature, GameState, SceneData } from '../game/types';
+import { buildAtlas } from './glyphs';
+import { makeAsciiMaterial } from './ascii';
+import { groundMaterial, lit, TILE_INDEX, type GroundUniforms } from './materials';
+import { MAT } from './glyphs';
+import { buildContainer, buildCreature, buildProp, lookKey, type Figure } from './builders';
+
+// Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> passe ASCII na tela.
+
+interface CreatureView {
+  id: string;
+  key: string;
+  fig: Figure;
+  pos: THREE.Vector3;
+  queue: THREE.Vector3[];
+  last: { x: number; y: number; sceneId: string };
+  label: HTMLDivElement;
+  hpBar: HTMLDivElement;
+  carry: THREE.PointLight | null;
+  walkT: number;
+  facing: number;
+  lunge: number;
+  flash: number;
+  shake: number;
+}
+
+export interface PointerInfo {
+  cell: { x: number; y: number } | null;
+  button: number;
+  clientX: number;
+  clientY: number;
+  shift: boolean;
+}
+
+export interface LocalView {
+  selectedId: string | null;
+  currentTurnId: string | null;
+  isDm: boolean;
+  myIds: Set<string>;
+  reach: Float32Array | null; // custos em pés (overlay de alcance)
+  reachMax: number;
+  path: { x: number; y: number }[] | null;
+  targetCell: { x: number; y: number } | null;
+  hover: { x: number; y: number } | null;
+  showHp: boolean;
+}
+
+export class Renderer {
+  readonly canvas: HTMLCanvasElement;
+  private gl: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  camera: THREE.PerspectiveCamera;
+  private rt: THREE.WebGLRenderTarget;
+  private ascii: THREE.ShaderMaterial;
+  private postScene = new THREE.Scene();
+  private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private hemi = new THREE.HemisphereLight('#3a4e78', '#0d120a', 0.9);
+  private moon = new THREE.DirectionalLight('#9fb4ff', 1.4);
+  private world = new THREE.Group();
+  private propGroup = new THREE.Group();
+  private boxGroup = new THREE.Group();
+  private creatureGroup = new THREE.Group();
+  private ground: THREE.Mesh | null = null;
+  private groundU: GroundUniforms;
+  private walls: THREE.InstancedMesh | null = null;
+  private flames: THREE.Object3D[] = [];
+  private flickerLights: { l: THREE.PointLight; base: number; seed: number }[] = [];
+  private views = new Map<string, CreatureView>();
+  private boxes = new Map<string, { obj: THREE.Group; lid: THREE.Object3D | null; open: boolean; key: string }>();
+  private sceneKey = '';
+  private propsKey = '';
+  private tilesKey = '';
+  private sceneData: SceneData | null = null;
+  private labelLayer: HTMLDivElement;
+  private floatLayer: HTMLDivElement;
+  private clock = new THREE.Clock();
+  private raycaster = new THREE.Raycaster();
+  private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private disposed = false;
+  // câmera
+  target = new THREE.Vector3(10, 0, 10);
+  private tTarget = new THREE.Vector3(10, 0, 10);
+  private az = 0.6;
+  private tAz = 0.6;
+  private pitch = 0.95;
+  private tPitch = 0.95;
+  private dist = 12;
+  private tDist = 12;
+  private keys = new Set<string>();
+  private drag: { mode: 'rotate' | 'pan'; x: number; y: number } | null = null;
+  private cellSize = new THREE.Vector2(8, 12);
+  onPointer: (p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') => void = () => {};
+  view: LocalView = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false };
+
+  constructor(private container: HTMLElement) {
+    this.gl = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.gl.shadowMap.enabled = true;
+    this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.canvas = this.gl.domElement;
+    container.appendChild(this.canvas);
+
+    this.labelLayer = document.createElement('div');
+    this.labelLayer.className = 'labels';
+    this.floatLayer = document.createElement('div');
+    this.floatLayer.className = 'floaters';
+    container.append(this.labelLayer, this.floatLayer);
+
+    this.camera = new THREE.PerspectiveCamera(36, 1, 0.3, 220);
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { count: 2, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(4, 4) });
+    this.rt.textures[1].minFilter = THREE.NearestFilter;
+    this.rt.textures[1].magFilter = THREE.NearestFilter;
+    const atlas = buildAtlas();
+    this.ascii = makeAsciiMaterial(atlas);
+    this.ascii.uniforms.tColor.value = this.rt.textures[0];
+    this.ascii.uniforms.tInfo.value = this.rt.textures[1];
+    this.ascii.uniforms.tDepth.value = this.rt.depthTexture;
+    this.postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ascii));
+
+    this.groundU = {
+      tTiles: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
+      tOverlay: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
+      uMapSize: { value: new THREE.Vector2(1, 1) },
+      uTime: { value: 0 },
+      uDungeon: { value: 0 },
+    };
+
+    this.scene.background = new THREE.Color('#000');
+    this.scene.fog = new THREE.FogExp2('#000000', 0.018);
+    this.moon.position.set(-12, 30, 8);
+    this.moon.castShadow = true;
+    this.moon.shadow.mapSize.set(2048, 2048);
+    this.moon.shadow.bias = -0.0006;
+    this.moon.shadow.normalBias = 0.03;
+    this.scene.add(this.hemi, this.moon, this.moon.target, this.world, this.propGroup, this.boxGroup, this.creatureGroup);
+
+    this.bindInput();
+    this.resize();
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.gl.setAnimationLoop(() => this.frame());
+  }
+
+  // ------------------------------------------------------------------ entrada
+
+  private bindInput() {
+    const c = this.canvas;
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('pointerdown', (e) => {
+      c.setPointerCapture(e.pointerId);
+      if (e.button === 2) this.drag = { mode: 'rotate', x: e.clientX, y: e.clientY };
+      else if (e.button === 1) this.drag = { mode: 'pan', x: e.clientX, y: e.clientY };
+      (this as unknown as { downAt: [number, number, number] }).downAt = [e.clientX, e.clientY, e.button];
+      if (e.button === 0) this.onPointer(this.info(e), 'down');
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (this.drag) {
+        const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
+        this.drag.x = e.clientX; this.drag.y = e.clientY;
+        if (this.drag.mode === 'rotate') {
+          this.tAz -= dx * 0.006;
+          this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
+        } else this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
+      }
+      this.onPointer(this.info(e), 'move');
+    });
+    c.addEventListener('pointerup', (e) => {
+      const d = (this as unknown as { downAt?: [number, number, number] }).downAt;
+      const moved = d ? Math.hypot(e.clientX - d[0], e.clientY - d[1]) : 99;
+      if (e.button === 2 && moved < 5) this.onPointer(this.info(e), 'context');
+      if (e.button === 0) this.onPointer(this.info(e), 'up');
+      this.drag = null;
+    });
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.tDist = THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), 5, 60);
+    }, { passive: false });
+    window.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
+      this.keys.add(e.key.toLowerCase());
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  /** Move o alvo da câmera: dx para a direita da tela, dy para "cima" da tela (para frente). */
+  private panBy(dx: number, dy: number) {
+    const s = this.dist * 0.0018;
+    const fwd = new THREE.Vector3(Math.sin(this.az), 0, Math.cos(this.az));
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x); // fwd × up
+    this.tTarget.addScaledVector(right, dx * s).addScaledVector(fwd, dy * s);
+    this.clampTarget();
+  }
+
+  private clampTarget() {
+    if (!this.sceneData) return;
+    this.tTarget.x = THREE.MathUtils.clamp(this.tTarget.x, 0, this.sceneData.w);
+    this.tTarget.z = THREE.MathUtils.clamp(this.tTarget.z, 0, this.sceneData.h);
+  }
+
+  private info(e: PointerEvent | MouseEvent): PointerInfo {
+    return { cell: this.cellAt(e.clientX, e.clientY), button: e.button, clientX: e.clientX, clientY: e.clientY, shift: e.shiftKey };
+  }
+
+  cellAt(clientX: number, clientY: number): { x: number; y: number } | null {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.plane, hit)) return null;
+    const x = Math.floor(hit.x), y = Math.floor(hit.z);
+    if (!this.sceneData || x < 0 || y < 0 || x >= this.sceneData.w || y >= this.sceneData.h) return null;
+    return { x, y };
+  }
+
+  focus(x: number, y: number, instant = false) {
+    this.tTarget.set(x + 0.5, 0, y + 0.5);
+    if (instant) this.target.copy(this.tTarget);
+  }
+
+  rotate(delta: number) { this.tAz += delta; }
+
+  setDensity(px: number) {
+    this.cellSize.set(px, Math.round(px * 1.5));
+    this.resize();
+  }
+
+  setRaw(raw: boolean) { this.ascii.uniforms.uRaw.value = raw ? 1 : 0; }
+
+  private resize() {
+    const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
+    const dpr = this.gl.getPixelRatio();
+    this.gl.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.rt.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
+    this.ascii.uniforms.uRes.value.set(w * dpr, h * dpr);
+    this.ascii.uniforms.uCell.value.set(Math.round(this.cellSize.x * dpr), Math.round(this.cellSize.y * dpr));
+  }
+
+  // ------------------------------------------------------------------ sincronização com o estado
+
+  sync(g: GameState) {
+    const sc = g.scenes[g.activeSceneId];
+    if (!sc) return;
+    const sceneChanged = this.sceneKey !== sc.id;
+    this.sceneData = sc;
+    if (sceneChanged) {
+      this.sceneKey = sc.id;
+      this.tilesKey = '';
+      this.propsKey = '';
+      this.views.forEach((v) => this.removeView(v));
+      this.views.clear();
+      this.boxes.forEach((b) => this.boxGroup.remove(b.obj));
+      this.boxes.clear();
+    }
+    this.applyAmbient(sc);
+    if (this.tilesKey !== sc.tiles + sc.w) {
+      this.tilesKey = sc.tiles + sc.w;
+      this.buildWorld(sc);
+    }
+    const pk = sc.props.map((p) => p.id).join(',') + sc.ambient;
+    if (this.propsKey !== pk) {
+      this.propsKey = pk;
+      this.buildProps(sc);
+    }
+    this.syncContainers(g, sc);
+    this.syncCreatures(g, sc);
+    this.ascii.uniforms.uRain.value = sc.weather === 'rain' ? 1 : 0;
+    this.ascii.uniforms.uGrid.value = g.combat ? 0.55 : 0.22;
+  }
+
+  private applyAmbient(sc: SceneData) {
+    const a = sc.ambient;
+    // paleta dark fantasy: dia nublado, crepúsculo cor de sangue, noite fria de lua pálida
+    const set = (sky: string, gr: string, hi: number, sun: string, si: number, exp: number, fog: number, dungeon: number, fogColor: string) => {
+      this.hemi.color.set(sky); this.hemi.groundColor.set(gr); this.hemi.intensity = hi;
+      this.moon.color.set(sun); this.moon.intensity = si;
+      this.ascii.uniforms.uExposure.value = exp;
+      const f = this.scene.fog as THREE.FogExp2;
+      f.density = fog;
+      f.color.set(fogColor);
+      this.groundU.uDungeon.value = dungeon;
+    };
+    if (a === 'day') set('#a4b0bf', '#2a2a20', 1.15, '#e9e4d6', 1.9, 0.95, 0.012, 0, '#20242a');
+    else if (a === 'dusk') set('#6e3a40', '#140a08', 0.7, '#ff7a4a', 1.9, 1.15, 0.016, 0, '#1a0c0c');
+    else if (a === 'dungeon') set('#1a1e2e', '#000000', 0.18, '#000000', 0, 1.5, 0.035, 1, '#000000');
+    else set('#2f3d5e', '#0a0c08', 0.8, '#b3c2e6', 1.3, 1.25, 0.021, 0, '#06080c');
+  }
+
+  private buildWorld(sc: SceneData) {
+    this.world.clear();
+    if (this.ground) this.ground.geometry.dispose();
+    const tiles = new Uint8Array(sc.w * sc.h * 4);
+    for (let i = 0; i < sc.w * sc.h; i++) tiles[i * 4] = TILE_INDEX[sc.tiles[i]] ?? 0;
+    const tt = new THREE.DataTexture(tiles, sc.w, sc.h, THREE.RGBAFormat);
+    tt.needsUpdate = true;
+    this.groundU.tTiles.value = tt;
+    const ov = new THREE.DataTexture(new Uint8Array(sc.w * sc.h * 4), sc.w, sc.h, THREE.RGBAFormat);
+    ov.needsUpdate = true;
+    this.groundU.tOverlay.value = ov;
+    this.groundU.uMapSize.value.set(sc.w, sc.h);
+    const geo = new THREE.PlaneGeometry(sc.w, sc.h, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(sc.w / 2, 0, sc.h / 2);
+    this.ground = new THREE.Mesh(geo, groundMaterial(this.groundU));
+    this.ground.receiveShadow = true;
+    this.world.add(this.ground);
+    // paredes
+    const wallCells: [number, number][] = [];
+    for (let y = 0; y < sc.h; y++) for (let x = 0; x < sc.w; x++) if (sc.tiles[y * sc.w + x] === '#') wallCells.push([x, y]);
+    if (wallCells.length) {
+      const H = 1.9;
+      const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, H, 1), lit({ color: '#6c6a70', mat: MAT.stone, pattern: 'blocks', roughness: 0.95 }), wallCells.length);
+      const m = new THREE.Matrix4();
+      wallCells.forEach(([x, y], i) => { m.makeTranslation(x + 0.5, H / 2, y + 0.5); wall.setMatrixAt(i, m); });
+      wall.castShadow = wall.receiveShadow = true;
+      this.walls = wall;
+      this.world.add(wall);
+    }
+    // sombra do luar cobre o mapa
+    const s = Math.max(sc.w, sc.h) * 0.75;
+    const cam = this.moon.shadow.camera;
+    cam.left = -s; cam.right = s; cam.top = s; cam.bottom = -s; cam.near = 1; cam.far = 120;
+    cam.updateProjectionMatrix();
+    this.moon.target.position.set(sc.w / 2, 0, sc.h / 2);
+    this.moon.position.set(sc.w / 2 - 14, 32, sc.h / 2 + 10);
+    if (this.views.size === 0) this.focus(sc.spawn.x, sc.spawn.y, true);
+  }
+
+  private buildProps(sc: SceneData) {
+    this.propGroup.clear();
+    this.flames = [];
+    this.flickerLights = this.flickerLights.filter((f) => !f.l.userData.prop);
+    for (const p of sc.props) {
+      const b = buildProp(p, sc.ambient);
+      this.propGroup.add(b.obj);
+      this.flames.push(...b.flames);
+      b.lights.forEach((l, i) => { l.userData.prop = true; this.flickerLights.push({ l, base: l.intensity, seed: p.x * 7 + p.y * 13 + i }); });
+    }
+  }
+
+  private syncContainers(g: GameState, sc: SceneData) {
+    const seen = new Set<string>();
+    for (const b of Object.values(g.containers)) {
+      if (b.sceneId !== sc.id) continue;
+      seen.add(b.id);
+      const key = `${b.kind}|${b.x}|${b.y}`;
+      let v = this.boxes.get(b.id);
+      if (v && v.key !== key) { this.boxGroup.remove(v.obj); v = undefined; }
+      if (!v) {
+        const built = buildContainer(b);
+        v = { ...built, open: b.open, key };
+        this.boxGroup.add(built.obj);
+        this.boxes.set(b.id, v);
+      }
+      v.open = b.open;
+    }
+    for (const [id, v] of this.boxes) if (!seen.has(id)) { this.boxGroup.remove(v.obj); this.boxes.delete(id); }
+  }
+
+  private removeView(v: CreatureView) {
+    this.creatureGroup.remove(v.fig.root);
+    v.label.remove();
+  }
+
+  private syncCreatures(g: GameState, sc: SceneData) {
+    const seen = new Set<string>();
+    for (const c of Object.values(g.creatures)) {
+      if (c.sceneId !== sc.id) continue;
+      seen.add(c.id);
+      let v = this.views.get(c.id);
+      const key = lookKey(c) + (c.kind === 'pc' && sc.ambient !== 'day' ? '|light' : '');
+      if (!v) {
+        v = this.makeView(c, key, sc);
+        this.views.set(c.id, v);
+      } else if (v.key !== key) {
+        const pos = v.pos.clone(), queue = v.queue, facing = v.facing;
+        this.removeView(v);
+        v = this.makeView(c, key, sc);
+        v.pos.copy(pos); v.queue = queue; v.facing = facing;
+        this.views.set(c.id, v);
+      }
+      if (v.last.x !== c.x || v.last.y !== c.y) {
+        v.queue = [new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5)];
+        v.last = { x: c.x, y: c.y, sceneId: c.sceneId };
+      }
+      if (!v.queue.length) v.facing = c.facing;
+      // rótulo
+      const name = v.label.firstChild as HTMLSpanElement;
+      if (name.textContent !== c.name) name.textContent = c.name;
+      v.label.classList.toggle('hostile', c.hostile && !c.dead);
+      v.label.classList.toggle('boss', !!c.boss);
+      v.label.classList.toggle('dead', !!c.dead);
+      v.label.classList.toggle('pc', c.kind === 'pc');
+      const showBar = !c.dead && (this.view.showHp || !!g.combat?.order.some((o) => o.creatureId === c.id));
+      v.hpBar.style.display = showBar ? 'block' : 'none';
+      (v.hpBar.firstChild as HTMLDivElement).style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
+    }
+    for (const [id, v] of this.views) if (!seen.has(id)) { this.removeView(v); this.views.delete(id); }
+  }
+
+  private makeView(c: Creature, key: string, sc: SceneData): CreatureView {
+    const fig = buildCreature(c);
+    fig.root.position.set(c.x + 0.5, 0, c.y + 0.5);
+    this.creatureGroup.add(fig.root);
+    let carry: THREE.PointLight | null = null;
+    if (c.kind === 'pc' && sc.ambient !== 'day' && !c.dead) {
+      // luz de tocha carregada: alta e suave, para iluminar em volta sem estourar o chão sob os pés
+      carry = new THREE.PointLight('#ffbf85', sc.ambient === 'dungeon' ? 2.6 : 1.4, sc.ambient === 'dungeon' ? 9 : 6, 1.25);
+      carry.position.set(0.25, 2.6, 0.2);
+      fig.root.add(carry);
+    }
+    for (const l of fig.lights) this.flickerLights.push({ l, base: l.intensity, seed: Math.random() * 100 });
+    const label = document.createElement('div');
+    label.className = 'clabel';
+    const nm = document.createElement('span');
+    nm.textContent = c.name;
+    const hp = document.createElement('div');
+    hp.className = 'hpbar';
+    hp.appendChild(document.createElement('div'));
+    label.append(nm, hp);
+    this.labelLayer.appendChild(label);
+    return {
+      id: c.id, key, fig, pos: new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5), queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
+      label, hpBar: hp, carry, walkT: 0, facing: c.facing, lunge: 0, flash: 0, shake: 0,
+    };
+  }
+
+  // ------------------------------------------------------------------ eventos visuais
+
+  animateMove(id: string, path: { x: number; y: number }[]) {
+    const v = this.views.get(id);
+    if (!v || path.length < 1) return;
+    v.queue = path.slice(1).map((p) => new THREE.Vector3(p.x + 0.5, 0, p.y + 0.5));
+    if (!v.queue.length) v.queue = [new THREE.Vector3(path[0].x + 0.5, 0, path[0].y + 0.5)];
+    const last = path[path.length - 1];
+    v.last = { ...v.last, x: last.x, y: last.y };
+  }
+
+  hit(id: string, amount: number, crit: boolean) {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.flash = 1;
+    v.shake = 1;
+    this.floater(v, crit ? `-${amount} CRÍTICO!` : `-${amount}`, crit ? 'crit' : 'dmg');
+  }
+
+  miss(id: string) {
+    const v = this.views.get(id);
+    if (v) this.floater(v, 'errou', 'miss');
+  }
+
+  lunge(id: string, targetId: string) {
+    const a = this.views.get(id), t = this.views.get(targetId);
+    if (!a || !t) return;
+    a.facing = Math.atan2(t.pos.x - a.pos.x, t.pos.z - a.pos.z);
+    a.lunge = 1;
+  }
+
+  floatText(id: string, text: string, cls: string) {
+    const v = this.views.get(id);
+    if (v) this.floater(v, text, cls);
+  }
+
+  private floater(v: CreatureView, text: string, cls: string) {
+    const el = document.createElement('div');
+    el.className = `floater ${cls}`;
+    el.textContent = text;
+    const p = this.project(v.pos.clone().setY(v.fig.height + 0.3));
+    el.style.left = `${p.x}px`;
+    el.style.top = `${p.y}px`;
+    this.floatLayer.appendChild(el);
+    setTimeout(() => el.remove(), 1500);
+  }
+
+  setOverlay() {
+    const sc = this.sceneData;
+    const tex = this.groundU.tOverlay.value;
+    if (!sc || !tex.image || (tex.image as { width: number }).width !== sc.w) return;
+    const d = tex.image.data as Uint8Array;
+    d.fill(0);
+    const v = this.view;
+    if (v.reach) for (let i = 0; i < sc.w * sc.h; i++) if (isFinite(v.reach[i]) && v.reach[i] > 0 && v.reach[i] <= v.reachMax) d[i * 4] = 255;
+    if (v.hover) d[(v.hover.y * sc.w + v.hover.x) * 4 + 1] = 255;
+    if (v.path) for (const p of v.path.slice(1)) d[(p.y * sc.w + p.x) * 4 + 2] = 255;
+    if (v.targetCell) d[(v.targetCell.y * sc.w + v.targetCell.x) * 4 + 3] = 255;
+    tex.needsUpdate = true;
+  }
+
+  private project(p: THREE.Vector3) {
+    const v = p.clone().project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: (v.x * 0.5 + 0.5) * r.width, y: (-v.y * 0.5 + 0.5) * r.height, behind: v.z > 1 };
+  }
+
+  screenOf(id: string) {
+    const v = this.views.get(id);
+    return v ? this.project(v.pos.clone().setY(v.fig.height * 0.6)) : null;
+  }
+
+  // ------------------------------------------------------------------ quadro
+
+  private frame() {
+    if (this.disposed) return;
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const t = this.clock.elapsedTime;
+    this.ascii.uniforms.uTime.value = t;
+    this.groundU.uTime.value = t;
+
+    // teclado: WASD move, Q/E gira
+    let kx = 0, ky = 0;
+    if (this.keys.has('w') || this.keys.has('arrowup')) ky += 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) ky -= 1;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) kx -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) kx += 1;
+    if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
+    if (this.keys.has('q')) this.tAz += dt * 1.6;
+    if (this.keys.has('e')) this.tAz -= dt * 1.6;
+
+    const k = 1 - Math.exp(-dt * 9);
+    this.target.lerp(this.tTarget, k);
+    this.az += (this.tAz - this.az) * k;
+    this.pitch += (this.tPitch - this.pitch) * k;
+    this.dist += (this.tDist - this.dist) * k;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist, this.target.z - Math.cos(this.az) * cp * this.dist);
+    this.camera.lookAt(this.target);
+
+    // chamas e luzes tremulando
+    for (const f of this.flames) {
+      const s = 1 + Math.sin(t * 13 + f.id) * 0.12 + Math.sin(t * 23 + f.id * 3) * 0.08;
+      f.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
+      f.rotation.y = t * 2 + f.id;
+    }
+    for (const fl of this.flickerLights) fl.l.intensity = fl.base * (0.82 + 0.12 * Math.sin(t * 11 + fl.seed) + 0.08 * Math.sin(t * 27 + fl.seed * 2.1));
+
+    // criaturas
+    const r = this.canvas.getBoundingClientRect();
+    for (const v of this.views.values()) {
+      const fig = v.fig;
+      let walking = false;
+      if (v.queue.length) {
+        const tgt = v.queue[0];
+        const dir = tgt.clone().sub(v.pos);
+        const d = dir.length();
+        const step = dt * 4.2;
+        if (d <= step) { v.pos.copy(tgt); v.queue.shift(); }
+        else { v.pos.addScaledVector(dir.normalize(), step); v.facing = Math.atan2(dir.x, dir.z); }
+        walking = true;
+      }
+      v.walkT += walking ? dt * 11 : 0;
+      const swing = walking ? Math.sin(v.walkT) * 0.6 : 0;
+      fig.legs.forEach((l, i) => {
+        if (fig.legs.length === 2) l.rotation.x = i ? swing : -swing;
+        else l.rotation.x = Math.sin(v.walkT + i * 1.7) * (walking ? 0.35 : 0.03 * Math.sin(t * 2 + i));
+      });
+      // joelho dobra quando a perna volta; capa voa para trás ao andar
+      fig.knees.forEach((k, i) => { k.rotation.x = walking ? Math.max(0, Math.sin(v.walkT + (i ? 0 : Math.PI) - 0.6)) * 0.9 : 0.04; });
+      if (fig.cape) fig.cape.rotation.x = 0.05 + (walking ? 0.32 + Math.sin(v.walkT * 2) * 0.05 : 0) + Math.sin(t * 1.4 + v.pos.x) * 0.035;
+      if (fig.head) fig.head.rotation.y = walking ? 0 : Math.sin(t * 0.45 + v.pos.z * 3) * 0.25;
+      if (fig.arms.length === 2) {
+        fig.arms[0].rotation.x = walking ? swing * 0.7 : Math.sin(t * 1.3 + v.facing) * 0.04;
+        fig.arms[1].rotation.x = (walking ? -swing * 0.7 : 0) - v.lunge * 1.3;
+      }
+      // rotação suave
+      let cur = fig.root.rotation.y;
+      let diff = v.facing - cur;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      cur += diff * Math.min(1, dt * 10);
+      fig.root.rotation.y = cur;
+      const breathe = Math.sin(t * 2 + v.pos.x) * 0.008;
+      const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;
+      const shake = v.shake > 0 ? Math.sin(t * 60) * 0.05 * v.shake : 0;
+      fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, walking ? Math.abs(Math.sin(v.walkT)) * 0.04 : 0, v.pos.z + Math.cos(cur) * lungeOff);
+      fig.body.scale.y = 1 + breathe;
+      v.lunge = Math.max(0, v.lunge - dt * 3.5);
+      v.shake = Math.max(0, v.shake - dt * 3);
+      if (v.flash > 0) {
+        v.flash = Math.max(0, v.flash - dt * 4);
+        for (const m of fig.materials) {
+          const mm = m as THREE.MeshStandardMaterial;
+          if (mm.emissive) mm.emissive.copy(mm.userData.baseEmissive ?? new THREE.Color(0)).lerp(new THREE.Color('#ff2020'), v.flash);
+        }
+      }
+      for (const f of fig.fires) f.rotation.z = Math.sin(t * 8) * 0.05;
+      // rótulo
+      const p = this.project(v.pos.clone().setY(fig.height + 0.18));
+      const visible = !p.behind && p.x > -50 && p.x < r.width + 50 && p.y > -30 && p.y < r.height + 30;
+      v.label.style.display = visible ? 'block' : 'none';
+      if (visible) v.label.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+      v.label.classList.toggle('selected', this.view.selectedId === v.id);
+      v.label.classList.toggle('turn', this.view.currentTurnId === v.id);
+    }
+
+    this.gl.setRenderTarget(this.rt);
+    this.gl.render(this.scene, this.camera);
+    this.gl.setRenderTarget(null);
+    this.ascii.uniforms.uNear.value = this.camera.near;
+    this.ascii.uniforms.uFar.value = this.camera.far;
+    this.gl.render(this.postScene, this.postCam);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.gl.setAnimationLoop(null);
+    this.gl.dispose();
+    this.canvas.remove();
+    this.labelLayer.remove();
+    this.floatLayer.remove();
+  }
+}

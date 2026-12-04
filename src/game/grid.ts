@@ -1,0 +1,105 @@
+import type { GameState, Rules, SceneData, TileCode } from './types';
+
+// Grade do mapa: 1 quadrado = 1,5 m (5 pés), como no D&D.
+
+export const tileAt = (s: SceneData, x: number, y: number): TileCode =>
+  x < 0 || y < 0 || x >= s.w || y >= s.h ? ' ' : (s.tiles[y * s.w + x] as TileCode);
+
+export const BLOCKING_PROPS = new Set(['tree', 'cypress', 'rock', 'pillar', 'tower', 'ruin', 'brazier', 'deadtree', 'grave', 'banner']);
+
+export const isWalkableTile = (t: TileCode) => t !== '#' && t !== ' ';
+
+export const dist = (ax: number, ay: number, bx: number, by: number) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+
+/** Monta a grade de bloqueio da cena (paredes, objetos, baús, criaturas vivas). */
+export function blockGrid(state: GameState, sceneId: string, ignoreId?: string): Uint8Array {
+  const s = state.scenes[sceneId];
+  const g = new Uint8Array(s.w * s.h);
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (!isWalkableTile(tileAt(s, x, y))) g[y * s.w + x] = 1;
+  for (const p of s.props) if (BLOCKING_PROPS.has(p.kind) && p.x >= 0 && p.y >= 0 && p.x < s.w && p.y < s.h) g[p.y * s.w + p.x] = 1;
+  for (const c of Object.values(state.containers)) if (c.sceneId === sceneId && c.kind === 'chest') g[c.y * s.w + c.x] = 1;
+  for (const c of Object.values(state.creatures))
+    if (c.sceneId === sceneId && !c.dead && c.id !== ignoreId && c.x >= 0 && c.y >= 0 && c.x < s.w && c.y < s.h) g[c.y * s.w + c.x] = 2;
+  return g;
+}
+
+export interface Reach {
+  /** custo em pés para chegar em cada célula (Infinity = inalcançável) */
+  cost: Float32Array;
+  prevLayered: Int32Array;
+  layer: Int8Array;
+  w: number;
+  h: number;
+}
+
+/**
+ * Dijkstra com custos de D&D. Estado inclui paridade da diagonal (regra 5-10-5).
+ * Água é terreno difícil (custo dobrado).
+ */
+export function reachable(state: GameState, sceneId: string, fromX: number, fromY: number, maxFeet: number, rules: Rules, ignoreId?: string): Reach {
+  const s = state.scenes[sceneId];
+  const W = s.w, H = s.h, N = W * H;
+  const block = blockGrid(state, sceneId, ignoreId);
+  // 2 camadas: paridade da diagonal
+  const cost = new Float32Array(N * 2).fill(Infinity);
+  const prev = new Int32Array(N * 2).fill(-1);
+  const start = fromY * W + fromX;
+  cost[start * 2] = 0;
+  // fila de prioridade simples (mapas são pequenos)
+  const open: number[] = [start * 2];
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (cost[open[i]] < cost[open[bi]]) bi = i;
+    const node = open[bi];
+    open[bi] = open[open.length - 1];
+    open.pop();
+    const cell = node >> 1, parity = node & 1;
+    const cx = cell % W, cy = (cell / W) | 0;
+    const base = cost[node];
+    for (const [dx, dy] of dirs) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const ni = ny * W + nx;
+      if (block[ni]) continue;
+      const diag = dx !== 0 && dy !== 0;
+      if (diag && (block[cy * W + nx] === 1 || block[ny * W + cx] === 1)) continue; // não corta quina de parede
+      let step = 5;
+      let np = parity;
+      if (diag && rules.diagonal === '5-10-5') {
+        step = parity ? 10 : 5;
+        np = parity ? 0 : 1;
+      }
+      if (tileAt(s, nx, ny) === 'w') step *= 2;
+      const nc = base + step;
+      if (nc > maxFeet) continue;
+      const key = ni * 2 + np;
+      if (nc < cost[key]) {
+        cost[key] = nc;
+        prev[key] = node;
+        open.push(key);
+      }
+    }
+  }
+  // colapsa as duas camadas
+  const out = new Float32Array(N).fill(Infinity);
+  const layer = new Int8Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = cost[i * 2], b = cost[i * 2 + 1];
+    if (a <= b) { out[i] = a; layer[i] = 0; } else { out[i] = b; layer[i] = 1; }
+  }
+  return { cost: out, prevLayered: prev, layer, w: W, h: H };
+}
+
+export function pathTo(r: Reach, x: number, y: number): { x: number; y: number }[] | null {
+  const i = y * r.w + x;
+  if (!isFinite(r.cost[i])) return null;
+  let node = i * 2 + r.layer[i];
+  const path: { x: number; y: number }[] = [];
+  while (node >= 0) {
+    const cell = node >> 1;
+    path.push({ x: cell % r.w, y: (cell / r.w) | 0 });
+    node = r.prevLayered[node];
+  }
+  return path.reverse();
+}
