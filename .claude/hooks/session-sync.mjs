@@ -10,6 +10,11 @@ const git = (cmd) => execSync(`git ${cmd}`, { cwd: root, encoding: 'utf8', stdio
 const notes = [];
 try {
   git('rev-parse --is-inside-work-tree');
+  const pending = git('status --porcelain');
+  if (pending) {
+    notes.push(`Há ${pending.split('\n').length} arquivo(s) alterados neste PC que ainda não foram ` +
+      'enviados ao GitHub (de uma sessão anterior). Avise o usuário no começo da conversa.');
+  }
   if (git('remote')) {
     try {
       const out = git('pull --ff-only');

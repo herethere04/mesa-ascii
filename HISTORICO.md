@@ -22,7 +22,8 @@ fica no navegador do mestre (use exportar/importar `.json` para trocar de PC).
 https://github.com/herethere04/mesa-ascii (público, branch `main`)
 
 Em outro PC: `gh auth login --web`, depois `gh repo clone herethere04/mesa-ascii`, entrar na
-pasta e abrir no Claude. Os hooks de `.claude/` fazem o pull ao abrir e cobram commit/push ao final.
+pasta e abrir no Claude. Os hooks de `.claude/` fazem o pull ao abrir; para enviar o que foi
+feito, diga "manda pro repo" ou "vamos encerrar por hoje".
 
 ## Como rodar
 ```powershell
@@ -73,6 +74,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-03 | Criaturas com flag 128 no gInfo | O passe ASCII dá halo/contorno e as destaca do chão. |
 | 2026-12-03 | Câmera: setas/WASD movem na direção da tela | Antes estavam invertidas. |
 | 2026-12-03 | Repositório público no GitHub + hooks de sincronia | Dono trabalha em vários PCs. |
+| 2026-12-04 | Commit/push só quando o dono pedir ou encerrar a sessão ("vamos encerrar por hoje") | Evita commits a cada ajuste e republicar o site no meio do trabalho. Hook `UserPromptSubmit` detecta a frase; o hook `Stop` que cobrava push foi removido. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -92,6 +94,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - `vite.config.ts` usa `base: '/mesa-ascii/'` no build; workflow publica a cada push.
 - Testado no site publicado: menu carrega sem erros; mestre abriu sala Online e um jogador
   entrou por outra aba (PeerJS funcionando).
+- Nova regra de envio: commit/push só quando o dono pedir ou encerrar a sessão. Removido o
+  hook `Stop` que cobrava push; criado `UserPromptSubmit` (`end-of-day.mjs`) que reconhece
+  frases como "vamos encerrar por hoje"; o hook de abertura agora avisa se ficou algo sem enviar.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).

@@ -9,16 +9,24 @@ O dono trabalha neste projeto em **vários PCs**: o GitHub é a fonte da verdade
 2. Leia `HISTORICO.md` (estado atual, decisões, próximos passos).
 3. `npm install` se `node_modules` não existir. Dev: `npm run dev` → http://localhost:5173.
 
-## Ao terminar qualquer mudança no jogo (obrigatório)
-1. `npm run build` (faz `tsc --noEmit` + `vite build`) sem erros.
-2. Atualize o `HISTORICO.md`:
-   - adicione uma entrada no **Diário** (data AAAA-MM-DD, o que mudou e por quê);
-   - registre decisões novas em **Decisões**;
-   - mova o que foi feito para fora de **Próximos passos** e acrescente o que surgiu.
+## Durante o trabalho
+- Depois de cada mudança no jogo, rode `npm run build` (faz `tsc --noEmit` + `vite build`) sem erros.
+- **Não faça commit nem push por conta própria.** As mudanças ficam só neste PC até o envio.
+
+## Enviar para o GitHub: só quando o usuário pedir
+Envie **apenas** quando o usuário pedir ("manda pro repo", "sobe", "faz o commit", "publica")
+ou quando ele encerrar a sessão ("vamos encerrar por hoje", "por hoje é só", "vou parar",
+"fecha o dia"). O hook `UserPromptSubmit` avisa quando detecta uma frase assim, mas siga a
+intenção do usuário, não só as palavras. Nesse momento:
+1. `npm run build` sem erros (se falhar, avise e não envie código quebrado).
+2. Atualize o `HISTORICO.md` com tudo o que mudou desde o último envio:
+   - uma entrada no **Diário** (data AAAA-MM-DD, o que mudou e por quê);
+   - decisões novas em **Decisões**;
+   - tire de **Próximos passos** o que foi feito e acrescente o que surgiu.
 3. Commit em português, mensagem curta no imperativo, terminando com a linha de coautoria.
 4. `git push`. Cada push na `main` republica o site https://herethere04.github.io/mesa-ascii/
-   (confira com `gh run list -L 1`). Não quebre a `main`: os amigos jogam por esse link. O hook `Stop` bloqueia o encerramento uma vez se houver mudança sem commit
-   ou commit sem push. Se o push não for possível (gh sem login, sem rede), avise o usuário.
+   (confira com `gh run list -L 1`): os amigos jogam por esse link.
+5. Responda com um resumo curto do que foi enviado. Se o push falhar (gh sem login, sem rede), avise.
 
 Nunca commite: `node_modules/`, `dist/`, `.env*`, `.claude/settings.local.json`, nem os vídeos
 de referência que ficam na pasta-mãe (`../*.mp4`): são de terceiros e não entram no repositório.

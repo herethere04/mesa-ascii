@@ -12,13 +12,13 @@
         ]
       }
     ],
-    "Stop": [
+    "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "node .claude/hooks/sync-check.mjs",
-            "timeout": 20
+            "command": "node .claude/hooks/end-of-day.mjs",
+            "timeout": 10
           }
         ]
       }
