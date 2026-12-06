@@ -474,7 +474,7 @@ ou confie na visão no escuro da sua raça (em cinza).
   clique esquerdo ........ selecionar / andar / agir
   clique direito ......... ações no alvo (atacar, furtar, saquear)
   arrastar c/ esquerdo ... andar pelo mapa
-  arrastar c/ direito .... girar câmera     + Shift ... inclinar
+  arrastar c/ direito .... girar e inclinar a câmera
   roda do mouse .......... zoom
   WASD / setas ........... mover câmera     Q / E ..... girar
   I ...................... ficha e inventário
