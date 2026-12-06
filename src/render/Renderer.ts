@@ -99,7 +99,10 @@ export class Renderer {
   private dist = 12;
   private tDist = 12;
   private keys = new Set<string>();
-  private drag: { mode: 'rotate' | 'pan'; x: number; y: number } | null = null;
+  private drag: { mode: 'rotate' | 'pan'; x: number; y: number; pending?: boolean } | null = null;
+  private dragged = false;
+  /** O controlador diz se o botão esquerdo pode arrastar o mapa (não com a ferramenta de terreno). */
+  leftPans: () => boolean = () => true;
   private cellSize = new THREE.Vector2(8, 12);
   // câmera do jogador: segue o próprio personagem, ângulo fixo, só zoom
   private followId: string | null = null;
@@ -174,18 +177,29 @@ export class Renderer {
       c.setPointerCapture(e.pointerId);
       if (e.button === 2) this.drag = { mode: 'rotate', x: e.clientX, y: e.clientY };
       else if (e.button === 1) this.drag = { mode: 'pan', x: e.clientX, y: e.clientY };
+      // mestre (câmera livre): arrastar com o esquerdo anda no mapa; só começa depois de alguns pixels,
+      // para não atrapalhar cliques (e nunca com a ferramenta de pintar terreno)
+      else if (e.button === 0 && !this.followId && this.leftPans()) this.drag = { mode: 'pan', x: e.clientX, y: e.clientY, pending: true };
+      this.dragged = false;
       (this as unknown as { downAt: [number, number, number] }).downAt = [e.clientX, e.clientY, e.button];
       if (e.button === 0) this.onPointer(this.info(e), 'down');
     });
     c.addEventListener('pointermove', (e) => {
-      if (this.drag) {
+      if (this.drag?.pending) {
+        const d = (this as unknown as { downAt?: [number, number, number] }).downAt;
+        if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) >= 6) {
+          this.drag.pending = false; this.dragged = true; c.style.cursor = 'grabbing';
+        }
+      }
+      if (this.drag && !this.drag.pending) {
         const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
         this.drag.x = e.clientX; this.drag.y = e.clientY;
-        if (this.followId) { /* câmera fixa do jogador */ }
-        else if (this.drag.mode === 'rotate') {
-          this.tAz -= dx * 0.006;
-          this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
-        } else this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
+        if (this.drag.mode === 'rotate') {
+          this.tAz -= dx * 0.006; // ângulo horizontal
+          // mestre: Shift + direito também inclina (o jogador mantém a inclinação fixa)
+          if (e.shiftKey && !this.followId) this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
+        }
+        else if (!this.followId) this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
       }
       this.onPointer(this.info(e), 'move');
     });
@@ -193,8 +207,11 @@ export class Renderer {
       const d = (this as unknown as { downAt?: [number, number, number] }).downAt;
       const moved = d ? Math.hypot(e.clientX - d[0], e.clientY - d[1]) : 99;
       if (e.button === 2 && moved < 5) this.onPointer(this.info(e), 'context');
-      if (e.button === 0) this.onPointer(this.info(e), 'up');
+      // arrastou o mapa: não conta como clique (não anda nem seleciona)
+      if (e.button === 0 && !this.dragged) this.onPointer(this.info(e), 'up');
       this.drag = null;
+      this.dragged = false;
+      c.style.cursor = '';
     });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -245,17 +262,17 @@ export class Renderer {
     if (instant) this.target.copy(this.tTarget);
   }
 
-  rotate(delta: number) { if (!this.followId) this.tAz += delta; }
+  rotate(delta: number) { this.tAz += delta; }
 
   /** Jogador: câmera presa ao personagem (ângulo fixo). null = câmera livre (mestre). */
   setFollow(id: string | null) {
     if (id === this.followId) return;
     const was = this.followId;
     this.followId = id;
-    if (id) {
+    if (id && !was) {
       this.tAz = FOLLOW_AZ;
       this.tPitch = FOLLOW_PITCH;
-      if (!was) this.tDist = THREE.MathUtils.clamp(this.tDist, FOLLOW_MIN, FOLLOW_MAX);
+      this.tDist = THREE.MathUtils.clamp(this.tDist, FOLLOW_MIN, FOLLOW_MAX);
     }
   }
 
@@ -627,13 +644,10 @@ export class Renderer {
     const fv = this.followId ? this.views.get(this.followId) : null;
     if (fv) {
       this.tTarget.set(fv.pos.x, 0, fv.pos.z);
-      this.tAz = FOLLOW_AZ;
       this.tPitch = FOLLOW_PITCH;
-    } else {
-      if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
-      if (this.keys.has('q')) this.tAz += dt * 1.6;
-      if (this.keys.has('e')) this.tAz -= dt * 1.6;
-    }
+    } else if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
+    if (this.keys.has('q')) this.tAz += dt * 1.6;
+    if (this.keys.has('e')) this.tAz -= dt * 1.6;
 
     const k = 1 - Math.exp(-dt * 9);
     this.target.lerp(this.tTarget, k);

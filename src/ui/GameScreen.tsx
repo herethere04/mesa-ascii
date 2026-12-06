@@ -20,6 +20,7 @@ export function GameScreen() {
     rRef.current = r;
     (window as unknown as { __r: Renderer }).__r = r;
     r.onPointer = (p, kind) => handlePointer(r, p, kind);
+    r.leftPans = () => ui.get().tool !== 'paint';
     // a visão acompanha a figura andando quadrado a quadrado (não pula para o destino no clique)
     setDisplayPositions((id) => r.displayTile(id));
     r.onTilesMoved = () => applyVision(r);

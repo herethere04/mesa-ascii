@@ -113,6 +113,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-06 | Noite e masmorra = escuridão; personagens só têm luz se acenderem algo | Segue o Livro do Jogador; antes todo jogador "carregava" uma luz à noite. |
 | 2026-12-06 | Luzes da cena com contagem estável (apagadas = intensidade 0) | Mudar o número de luzes recompila todos os shaders do Three.js e causava travadas. |
 | 2026-12-06 | Névoa e grade aplicadas no mesmo passe final para ASCII e 3D | Um só lugar para as regras de visão; o modo 3D mostra o mesmo que o ASCII. |
+| 2026-12-06 | Câmera do jogador pode girar (só o ângulo horizontal); mestre arrasta o mapa com o esquerdo e gira com o direito | Pedido do dono. O jogador continua sem mover a câmera para longe do personagem. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -198,6 +199,15 @@ transmite o novo `GameState` → todos re-renderizam.
   reconstruída pela profundidade); grade de 1,5 m no chão e marcas de alcance, caminho, alvo e
   casa sob o mouse.
 - Testado no navegador (jogador e mestre, ASCII e 3D); sem recompilações durante a caminhada.
+
+### 2026-12-06: câmera pelo mouse (jogador e mestre)
+- Jogador: arrastar com o botão direito (ou Q/E) gira a câmera em volta do personagem; a inclinação
+  continua fixa e a câmera segue o personagem. O ângulo escolhido não volta ao padrão ao trocar de
+  personagem.
+- Mestre: arrastar com o esquerdo anda pelo mapa (só depois de ~6 px, para não atrapalhar cliques;
+  soltar após arrastar não conta como clique; a ferramenta Terreno continua pintando); arrastar com o
+  direito muda só o ângulo horizontal; Shift + direito inclina.
+- Ajuda (jogador e mestre) atualizada. Testado no navegador.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).

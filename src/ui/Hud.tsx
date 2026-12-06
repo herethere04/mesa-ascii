@@ -454,12 +454,14 @@ export function HelpOverlay() {
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
   clique direito ......... ações no alvo (atacar, furtar, saquear)
+  arrastar c/ direito .... girar câmera     Q / E ..... girar
   roda do mouse .......... zoom
   I ...................... ficha e inventário
   Tab .................... alternar ASCII / 3D
   /r 1d20+5 no chat ...... rolar dados
 
-A câmera acompanha o seu personagem. Você só vê o que
+A câmera acompanha o seu personagem e gira em volta dele.
+Você só vê o que
 ele enxerga: no escuro, acenda uma tocha (barra de baixo)
 ou confie na visão no escuro da sua raça (em cinza).
 
@@ -471,7 +473,8 @@ ou confie na visão no escuro da sua raça (em cinza).
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
   clique direito ......... ações no alvo (atacar, furtar, saquear)
-  arrastar c/ direito .... girar câmera
+  arrastar c/ esquerdo ... andar pelo mapa
+  arrastar c/ direito .... girar câmera     + Shift ... inclinar
   roda do mouse .......... zoom
   WASD / setas ........... mover câmera     Q / E ..... girar
   I ...................... ficha e inventário
