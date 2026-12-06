@@ -1,6 +1,8 @@
 import type { Container, Creature, GameState, Prop, PropKind, SceneData, TileCode } from './types';
 import { DEFAULT_RULES } from './rules';
 import { creatureFromTemplate } from './templates';
+import { BUILTIN_MONSTER } from './dnd/bestiario';
+import { monsterToCreature } from './dnd/monstros';
 import { inst, newUid } from './items';
 
 // Campanha de demonstração: uma clareira noturna com rio e acampamento de bandidos,
@@ -154,7 +156,8 @@ export function newDemoCampaign(name = 'Campanha de Demonstração'): GameState 
   const b = dungeon();
   const creatures: Record<string, Creature> = {};
   const add = (tid: string, sceneId: string, x: number, y: number, patch: Partial<Creature> = {}) => {
-    const c = creatureFromTemplate(tid, sceneId, x, y);
+    // criaturas do bestiário quando existem (bloco completo); senão, os modelos antigos
+    const c = BUILTIN_MONSTER[tid] ? monsterToCreature(BUILTIN_MONSTER[tid], sceneId, x, y) : creatureFromTemplate(tid, sceneId, x, y);
     Object.assign(c, patch);
     creatures[c.id] = c;
     return c;

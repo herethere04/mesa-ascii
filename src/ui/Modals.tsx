@@ -4,7 +4,11 @@ import { useGame, useIsDm } from './hooks';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
 import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, saveBonus, skillBonus } from '../game/templates';
-import { attackInfo, stealableItems } from '../game/engine';
+import { attackOptions, stealableItems } from '../game/engine';
+import { createPortal } from 'react-dom';
+import { crLabel, statPatch } from '../game/dnd/monstros';
+import { MonsterEditor } from './bestiario/MonsterEditor';
+import { StatBlock } from './bestiario/StatBlock';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { RULE_FIELDS, getPath, setPath } from '../game/rules';
@@ -47,12 +51,13 @@ export function SheetModal() {
   const id = useStore(ui, (s) => s.sheetId);
   const [hover, setHover] = useState<{ d: ItemDef; it?: ItemInstance } | null>(null);
   const [give, setGive] = useState('potion_heal');
+  const [editStat, setEditStat] = useState(false);
   const close = () => ui.set({ panel: 'none' });
   if (!g || !id || !g.creatures[id]) return null;
   const c = g.creatures[id];
   const ctrl = controllable(g, c.id);
   const canSee = ctrl || isDm;
-  const atk = attackInfo(c);
+  const atks = attackOptions(c).map((o) => o.info);
   const players = Object.values(g.players);
   const weight = c.inventory.reduce((s, i) => s + (ITEMS[i.itemId]?.weight ?? 0) * i.qty, 0) + Object.values(c.equipment).reduce((s, i) => s + (i ? ITEMS[i.itemId]?.weight ?? 0 : 0), 0);
 
@@ -63,7 +68,7 @@ export function SheetModal() {
           {isDm ? (
             <input className="nameedit" value={c.name} onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { name: e.target.value } })} />
           ) : <h2>{c.name}</h2>}
-          <div className="dim">{c.raceName ? `${c.raceName} · ` : ''}{c.className} · nível {c.level} · {c.kind === 'pc' ? 'jogador' : c.hostile ? 'hostil' : 'neutro'}{c.boss ? ' · CHEFE' : ''}</div>
+          <div className="dim">{c.raceName ? `${c.raceName} · ` : ''}{c.className} · {c.stat ? `ND ${crLabel(c.stat.cr)}` : `nível ${c.level}`} · {c.kind === 'pc' ? 'jogador' : c.hostile ? 'hostil' : 'neutro'}{c.boss ? ' · CHEFE' : ''}</div>
           <div className="bigstats">
             <div><b>{c.hp}</b>/{c.maxHp}<span>PV</span></div>
             <div><b>{armorClass(c)}</b><span>CA</span></div>
@@ -81,7 +86,26 @@ export function SheetModal() {
               </div>
             ))}
           </div>
-          <div className="attack">Ataque: <b>{atk.name}</b> {fmtMod(atk.toHit)} · {atk.damage}{fmtMod(atk.dmgMod)} {atk.damageType}</div>
+          {atks.map((atk, i) => (
+            <div key={i} className="attack">{i === 0 ? 'Ataque' : 'ou'}: <b>{atk.name}</b> {fmtMod(atk.toHit)} · {atk.damage}{atk.dmgMod ? fmtMod(atk.dmgMod) : ''} {atk.damageType}{atk.extra ? <span className="dim"> · {atk.extra}</span> : null}</div>
+          ))}
+          {isDm && c.stat && (
+            <details className="sb-details">
+              <summary>Bloco de estatísticas · ND {crLabel(c.stat.cr)}</summary>
+              <button onClick={() => setEditStat(true)}>editar esta criatura</button>
+              <span className="dim small"> (só esta peça; para todas as próximas, edite no bestiário)</span>
+              <StatBlock m={c.stat} hp={{ now: c.hp, max: c.maxHp }} />
+            </details>
+          )}
+          {editStat && c.stat && createPortal(
+            <div className="overlay">
+              <div className="creator bestiary"><div className="cr-body solo">
+                <MonsterEditor initial={c.stat} onCancel={() => setEditStat(false)}
+                  onSave={(m) => { send({ t: 'dm.updateCreature', id: c.id, patch: statPatch(c, m) }); setEditStat(false); }} />
+              </div></div>
+            </div>,
+            document.body,
+          )}
           {canSee && c.saves && (
             <div className="small saves">
               Resistência:{' '}

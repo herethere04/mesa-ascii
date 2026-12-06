@@ -1,0 +1,76 @@
+import { BUILTIN_MONSTER, BUILTIN_MONSTERS } from '../game/dnd/bestiario';
+import type { MonsterDef } from '../game/dnd/monstros';
+
+// Bestiário do mestre, guardado no navegador dele. Guarda só o que ele criou ou alterou:
+// uma criatura com o mesmo id de uma embutida substitui a original (e pode ser restaurada).
+
+const KEY = 'mesa-bestiary';
+
+export interface MonsterEntry {
+  def: MonsterDef;
+  /** Embutida e alterada pelo mestre. */
+  edited: boolean;
+  builtin: boolean;
+}
+
+function read(): MonsterDef[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((m) => m && m.id && m.name && m.abilities) : [];
+  } catch {
+    return [];
+  }
+}
+
+function write(list: MonsterDef[]) {
+  localStorage.setItem(KEY, JSON.stringify(list));
+}
+
+/** Todas as criaturas: embutidas (com as alterações do mestre) + as criadas por ele. */
+export function listMonsters(): MonsterEntry[] {
+  const mine = read();
+  const byId = new Map(mine.map((m) => [m.id, m]));
+  const out: MonsterEntry[] = BUILTIN_MONSTERS.map((b) => ({ def: byId.get(b.id) ?? b, edited: byId.has(b.id), builtin: true }));
+  for (const m of mine) if (!BUILTIN_MONSTER[m.id]) out.push({ def: m, edited: false, builtin: false });
+  return out;
+}
+
+export function findMonster(id: string): MonsterDef | undefined {
+  return read().find((m) => m.id === id) ?? BUILTIN_MONSTER[id];
+}
+
+export function saveMonster(m: MonsterDef) {
+  const list = read().filter((x) => x.id !== m.id);
+  write([{ ...m, updatedAt: Date.now() }, ...list]);
+}
+
+/** Apaga uma criatura do mestre ou desfaz as alterações numa embutida. */
+export function deleteMonster(id: string) {
+  write(read().filter((x) => x.id !== id));
+}
+
+export function duplicateMonster(m: MonsterDef): MonsterDef {
+  const copy: MonsterDef = { ...JSON.parse(JSON.stringify(m)), id: 'mon-' + crypto.randomUUID().slice(0, 10), name: `${m.name} (cópia)`, source: 'custom' };
+  saveMonster(copy);
+  return copy;
+}
+
+/** Baixa um .json com as criaturas criadas ou alteradas pelo mestre. */
+export function exportBestiary() {
+  const blob = new Blob([JSON.stringify({ kind: 'mesa-bestiary', version: 1, monsters: read() }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'bestiario-mesa-ascii.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/** Junta as criaturas de um .json exportado (substitui as de mesmo id). Devolve quantas entraram. */
+export function importBestiary(text: string): number {
+  const data = JSON.parse(text);
+  const list: MonsterDef[] = (Array.isArray(data) ? data : data?.monsters ?? []).filter((m: MonsterDef) => m && m.id && m.name && m.abilities && Array.isArray(m.attacks));
+  if (!list.length) throw new Error('vazio');
+  const ids = new Set(list.map((m) => m.id));
+  write([...list, ...read().filter((m) => !ids.has(m.id))]);
+  return list.length;
+}

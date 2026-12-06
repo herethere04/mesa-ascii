@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Bestiario } from './bestiario/Bestiario';
 import { app, useStore } from '../store';
 import { newBlankCampaign, newDemoCampaign } from '../game/demo';
 import { applyIntent } from '../game/engine';
@@ -17,6 +19,7 @@ export function MenuDm({ onBack, preview }: { onBack: () => void; preview: (g: G
   const [game, setGame] = useState<GameState | null>(null);
   const [place, setPlace] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [bestiary, setBestiary] = useState(false);
 
   // fundo 3D mostra o lugar escolhido
   useEffect(() => { preview(game, place ?? undefined); }, [game, place, preview]);
@@ -62,6 +65,14 @@ export function MenuDm({ onBack, preview }: { onBack: () => void; preview: (g: G
   return (
     <div className="form">
       <Crumbs items={[['‹ início', onBack], ['Mestre', null]]} />
+      <button className="char new bs-open" onClick={() => setBestiary(true)}>
+        <b>≡ Bestiário</b>
+        <span>criaturas prontas do SRD e as suas: ver, criar e editar</span>
+      </button>
+      {bestiary && createPortal(
+        <div className="overlay" onClick={() => setBestiary(false)}><Bestiario onClose={() => setBestiary(false)} /></div>,
+        document.body,
+      )}
       <h4>Suas campanhas</h4>
       {saves.length === 0 && !creating && <div className="hint">Nenhuma campanha ainda. Crie a primeira abaixo.</div>}
       <div className="list tall">

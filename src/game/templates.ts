@@ -184,6 +184,7 @@ export function createPc(name: string, classId: string, ownerKey: string, sceneI
 }
 
 export function armorClass(c: Creature): number {
+  if (c.fixedAc) return c.fixedAc;
   const dex = mod(c.abilities.dex);
   const chest = c.equipment.chest;
   const off = c.equipment.offHand;

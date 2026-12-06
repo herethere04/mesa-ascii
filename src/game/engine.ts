@@ -1,8 +1,9 @@
 import type { Combatant, Creature, GameState, Intent, ItemInstance, LogEntry, Slot } from './types';
 import { ITEMS, inst, item, newUid } from './items';
 import { d20, fmtMod, maxOf, rnd, roll } from './dice';
-import { armorClass, creatureFromTemplate, mod, passivePerception, skillBonus } from './templates';
+import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
 import { dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
+import { monsterToCreature, splitDamage } from './dnd/monstros';
 
 // O motor de regras. Roda SOMENTE no computador do mestre (o anfitrião).
 // Jogadores mandam "intenções"; aqui elas são validadas e aplicadas.
@@ -30,6 +31,15 @@ export interface Result {
 
 const MAX_LOG = 400;
 
+/** Tira separadores do começo e um ")" sobrando no fim do texto de efeito. */
+function trimEffect(t: string): string | undefined {
+  let r = t.replace(/^[,;(\s]+/, '').trimEnd();
+  while (r.endsWith(')') && (r.match(/\(/g)?.length ?? 0) < (r.match(/\)/g)?.length ?? 0)) r = r.slice(0, -1).trimEnd();
+  return r || undefined;
+}
+
+const SAVE_ABILITY: Record<string, 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'> = { for: 'str', des: 'dex', con: 'con', int: 'int', sab: 'wis', car: 'cha' };
+
 function log(s: GameState, kind: LogEntry['kind'], text: string, extra: Partial<LogEntry> = {}) {
   s.log.push({ id: s.nextLogId++, t: Date.now(), kind, text, ...extra });
   if (s.log.length > MAX_LOG) s.log.splice(0, s.log.length - MAX_LOG);
@@ -52,7 +62,25 @@ const isTurnOf = (s: GameState, id: string) => !!s.combat && currentCombatant(s)
 /** Para quem mandar mensagens privadas de uma criatura (dono ou mestre). */
 const addressOf = (c: Creature) => (c.ownerKey ? c.ownerKey : 'dm');
 
-export function attackInfo(c: Creature, hand: 'main' | 'off' = 'main') {
+/** Ataques disponíveis: os do bloco de estatísticas (bestiário) ou a arma empunhada. */
+export function attackOptions(c: Creature): { key: 'main' | number; info: ReturnType<typeof attackInfo> }[] {
+  if (c.stat?.attacks.length) return c.stat.attacks.map((_, i) => ({ key: i, info: attackInfo(c, i) }));
+  return [{ key: 'main', info: attackInfo(c, 'main') }];
+}
+
+export function attackInfo(c: Creature, hand: 'main' | 'off' | number = 'main') {
+  // criatura do bestiário: usa os números do bloco de estatísticas
+  const sa = c.stat?.attacks.length ? c.stat.attacks[typeof hand === 'number' ? hand : 0] ?? c.stat.attacks[0] : undefined;
+  if (sa) {
+    const { dice, bonus } = splitDamage(sa.damage);
+    const ranged = sa.kind === 'ranged';
+    const near = Math.max(1, Math.round(sa.reach / 5));
+    return {
+      name: sa.name, toHit: sa.toHit, damage: dice, dmgMod: bonus, damageType: sa.damageType, ranged,
+      range: near, longRange: ranged ? Math.max(near, Math.round((sa.longRange ?? sa.reach) / 5)) : near, extra: sa.extra,
+    };
+  }
+  if (typeof hand === 'number') hand = 'main';
   const w = item(hand === 'main' ? c.equipment.mainHand : c.equipment.offHand);
   const isWeapon = w && w.type === 'weapon';
   const props = (isWeapon && w.props) || [];
@@ -69,6 +97,7 @@ export function attackInfo(c: Creature, hand: 'main' | 'off' = 'main') {
     ranged,
     range: ranged ? w!.range ?? 16 : reach,
     longRange: ranged ? (w!.range ?? 16) * 4 : reach,
+    extra: undefined as string | undefined,
   };
 }
 
@@ -283,7 +312,43 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         dmgText = `${rr.text} ${fmtMod(info.dmgMod)}`;
       }
       dmgTotal = Math.max(1, dmgTotal);
-      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgTotal} de dano ${info.damageType} [${dmgText}].`);
+      // resistência, imunidade e vulnerabilidade do bloco de estatísticas (só tipos simples, ex.: "fogo")
+      const adjust = (amount: number, type: string): [number, string] => {
+        const has = (list?: string[]) => !!list?.some((x) => x.trim().toLowerCase() === type.toLowerCase());
+        if (t.stat && has(t.stat.immune)) return [0, ' (imune)'];
+        if (t.stat && has(t.stat.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
+        if (t.stat && has(t.stat.vulnerable)) return [amount * 2, ' (vulnerável: dobro)'];
+        return [amount, ''];
+      };
+      let defNote: string;
+      [dmgTotal, defNote] = adjust(dmgTotal, info.damageType);
+      let dmgLine = `${dmgTotal} de dano ${info.damageType}${defNote} [${dmgText}]`;
+      // dano extra do bloco ("+2d6 de fogo") é rolado junto; outros efeitos ficam para o mestre
+      let extraText = info.extra;
+      const ex = info.extra?.match(/^\+\s*(\d+d\d+(?:[+-]\d+)?)\s+de\s+([a-zà-úç]+)\s*(.*)$/i);
+      // "CD 11 Con reduz à metade", "CD 12 Con ou amaldiçoado": o alvo rola o teste e o resultado vai para o registro
+      const sv = info.extra?.match(/CD\s*(\d+)\s+(For|Des|Con|Int|Sab|Car)\b/i);
+      const save = sv ? (() => {
+        const bonus = saveBonus(t, SAVE_ABILITY[sv[2].toLowerCase()]), r = d20(), total = r.value + bonus, ok = total >= +sv[1];
+        return { ok, text: `teste de ${sv[2]} ${r.value}${fmtMod(bonus)} = ${total} vs CD ${sv[1]}: ${ok ? 'passou' : 'falhou'}` };
+      })() : null;
+      if (ex) {
+        const rr = roll(ex[1], crit);
+        let raw = Math.max(0, rr.total), saveNote = '';
+        if (save) {
+          const half = /metade/i.test(ex[3]), onlyFail = /s[óo] se falhar/i.test(ex[3]);
+          if (save.ok && half) raw = Math.floor(raw / 2);
+          if (save.ok && onlyFail) raw = 0;
+          saveNote = ` (${save.text}${save.ok && half ? ', metade' : save.ok && onlyFail ? ', nada' : ''})`;
+        }
+        const [amt, note] = adjust(raw, ex[2].toLowerCase());
+        dmgTotal += amt;
+        dmgLine += ` + ${amt} de ${ex[2].toLowerCase()}${note} [${rr.text}]${saveNote}`;
+        extraText = trimEffect(ex[3]);
+      } else if (save && extraText) {
+        extraText += ` (${save.text})`;
+      }
+      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}`);
       events.push({ k: 'dice', to: 'all', who: a.name, label: crit ? 'Dano CRÍTICO' : 'Dano', value: dmgTotal, detail: dmgText, tone: 'bad' });
       damage(s, t, dmgTotal, events, crit);
       return { ok: true, events };
@@ -566,7 +631,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
 
     case 'dm.spawn': {
       const sceneId = intent.sceneId ?? s.activeSceneId;
-      const c = creatureFromTemplate(intent.templateId, sceneId, intent.x, intent.y);
+      const c = intent.monster ? monsterToCreature(intent.monster, sceneId, intent.x, intent.y) : creatureFromTemplate(intent.templateId, sceneId, intent.x, intent.y);
       s.creatures[c.id] = c;
       log(s, 'dm', `${c.name} (${c.className}) apareceu.`, { to: 'dm' });
       return { ok: true, events };

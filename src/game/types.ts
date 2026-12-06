@@ -1,3 +1,5 @@
+import type { MonsterDef } from './dnd/monstros';
+
 // Tipos centrais do estado do jogo. Tudo aqui é serializável em JSON:
 // o "save" é literalmente este objeto gravado em disco.
 
@@ -72,6 +74,8 @@ export interface Creature {
   hp: number;
   maxHp: number;
   naturalAc?: number; // monstros
+  /** CA fixa do bloco de estatísticas (criaturas do bestiário). */
+  fixedAc?: number;
   speed: number; // em pés (30 = 6 quadrados)
   equipment: Partial<Record<Slot, ItemInstance | null>>;
   inventory: ItemInstance[];
@@ -95,6 +99,8 @@ export interface Creature {
   /** Ficha de origem (biblioteca do jogador). */
   sheetId?: string;
   raceName?: string;
+  /** Cópia do bloco de estatísticas (criaturas do bestiário): ataques, características, resistências. */
+  stat?: MonsterDef;
   spellcasting?: {
     ability: Ability;
     dc: number;
@@ -234,7 +240,7 @@ export interface GameState {
 /** Ações que jogadores e mestre pedem ao anfitrião (o mestre). */
 export type Intent =
   | { t: 'move'; id: string; x: number; y: number; force?: boolean }
-  | { t: 'attack'; id: string; target: string; weapon?: 'main' | 'off' }
+  | { t: 'attack'; id: string; target: string; weapon?: 'main' | 'off' | number }
   | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
   | { t: 'openContainer'; id: string; container: string }
   | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }
@@ -252,7 +258,7 @@ export type Intent =
   | { t: 'dm.addToCombat'; id: string }
   | { t: 'dm.nextTurn' }
   | { t: 'dm.endCombat' }
-  | { t: 'dm.spawn'; templateId: string; x: number; y: number; sceneId?: string }
+  | { t: 'dm.spawn'; templateId: string; x: number; y: number; sceneId?: string; monster?: MonsterDef }
   | { t: 'dm.updateCreature'; id: string; patch: Partial<Creature> }
   | { t: 'dm.removeCreature'; id: string }
   | { t: 'dm.giveItem'; id: string; itemId: string; qty?: number }

@@ -2,6 +2,7 @@ import type { Renderer, PointerInfo } from '../render/Renderer';
 import type { GameState, PropKind, TileCode } from '../game/types';
 import { app, events, ui } from '../store';
 import { send } from '../net/session';
+import { findMonster } from '../net/bestiary';
 import { currentCombatant } from '../game/engine';
 import { dist, pathTo, reachable, type Reach } from '../game/grid';
 
@@ -125,7 +126,11 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
 
   if (isDm && u.tool !== 'select') {
     if (u.tool === 'prop') send({ t: 'dm.placeProp', kind: u.propKind as PropKind, x, y });
-    else if (u.tool === 'npc') send({ t: 'dm.spawn', templateId: u.npcTemplate, x, y });
+    else if (u.tool === 'npc') {
+      // criaturas do bestiário vão com o bloco inteiro (o motor não lê o navegador do mestre)
+      const monster = u.npcTemplate !== 'random' ? findMonster(u.npcTemplate) : undefined;
+      send({ t: 'dm.spawn', templateId: u.npcTemplate, x, y, monster });
+    }
     else if (u.tool === 'chest') send({ t: 'dm.placeChest', x, y });
     else if (u.tool === 'erase') send({ t: 'dm.removeAt', x, y });
     return;

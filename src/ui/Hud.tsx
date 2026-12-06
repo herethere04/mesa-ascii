@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { app, events, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, saveGame, send } from '../net/session';
-import { currentCombatant, attackInfo, visibleLog, type GameEvent } from '../game/engine';
-import { armorClass, TEMPLATES } from '../game/templates';
+import { currentCombatant, attackInfo, attackOptions, visibleLog, type GameEvent } from '../game/engine';
+import { createPortal } from 'react-dom';
+import { armorClass } from '../game/templates';
+import { listMonsters } from '../net/bestiary';
+import { crLabel } from '../game/dnd/monstros';
+import { Bestiario } from './bestiario/Bestiario';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { containerAt, controllable, creatureAt, moveBudget } from './controller';
@@ -97,22 +101,7 @@ export function DmPanel() {
               </>
             )}
             {tool === 'prop' && <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={propKind === k ? 'on' : ''} onClick={() => ui.set({ propKind: k })}>{n}</button>)}</div>}
-            {tool === 'npc' && (
-              <div className="tlist">
-                <button className={npcTemplate === 'random' ? 'on' : ''} onClick={() => ui.set({ npcTemplate: 'random' })}>? NPC aleatório</button>
-                {(['Pessoas', 'Monstros', 'Chefes'] as const).map((grp) => (
-                  <div key={grp}>
-                    <div className="dim small">{grp}</div>
-                    {TEMPLATES.filter((t) => t.group === grp).map((t) => (
-                      <button key={t.id} className={`${npcTemplate === t.id ? 'on' : ''} ${t.hostile ? 'hostile' : ''}`} onClick={() => ui.set({ npcTemplate: t.id })}>
-                        {t.boss ? '☠ ' : t.hostile ? '! ' : '· '}{t.name}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-                <div className="hint">clique no mapa para colocar</div>
-              </div>
-            )}
+            {tool === 'npc' && <NpcPicker current={npcTemplate} />}
             {tool === 'chest' && <div className="hint">clique para colocar um baú com loot aleatório</div>}
             {tool === 'erase' && <div className="hint">clique para remover objetos/baús</div>}
           </section>
@@ -300,6 +289,39 @@ export function Decisions() {
   );
 }
 
+/** Lista compacta do bestiário na ferramenta de criaturas, com busca e atalho para o bestiário completo. */
+function NpcPicker({ current }: { current: string }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [, bump] = useState(0);
+  const list = listMonsters()
+    .map((e) => e.def)
+    .filter((m) => !q || m.name.toLowerCase().includes(q.toLowerCase()) || m.type.toLowerCase().includes(q.toLowerCase()) || !!m.tags?.some((t) => t.includes(q.toLowerCase())))
+    .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name, 'pt-BR'));
+  return (
+    <div className="tlist">
+      <button className="on" onClick={() => setOpen(true)}>≡ Abrir bestiário (ver / criar / editar)</button>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="buscar criatura" />
+      <button className={current === 'random' ? 'on' : ''} onClick={() => ui.set({ npcTemplate: 'random' })}>? NPC aleatório</button>
+      <div className="tlist-scroll">
+        {list.map((m) => (
+          <button key={m.id} className={`${current === m.id ? 'on' : ''} ${m.hostile === false ? '' : 'hostile'}`} onClick={() => ui.set({ npcTemplate: m.id })}>
+            {m.boss ? '☠ ' : m.hostile === false ? '· ' : '! '}{m.name} <span className="dim">ND {crLabel(m.cr)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="hint">clique no mapa para colocar</div>
+      {open && createPortal(
+        <div className="overlay" onClick={() => { setOpen(false); bump((n) => n + 1); }}>
+          <Bestiario onClose={() => { setOpen(false); bump((n) => n + 1); }} pickLabel="escolher para pôr no mapa"
+            onPick={(m) => { ui.set({ npcTemplate: m.id, tool: 'npc' }); setOpen(false); }} />
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ menu de contexto
 
 export function ContextMenu() {
@@ -317,8 +339,9 @@ export function ContextMenu() {
   if (t && actor && t.id !== actor.id) {
     const d = dist(actor.x, actor.y, t.x, t.y);
     if (!t.dead) {
-      const info = attackInfo(actor);
-      items.push([`⚔ Atacar com ${info.name} (${d > info.longRange ? 'fora de alcance' : `${fmtMod(info.toHit)}`})`, () => send({ t: 'attack', id: actor.id, target: t.id })]);
+      for (const { key, info } of attackOptions(actor)) {
+        items.push([`⚔ ${info.name} (${d > info.longRange ? 'fora de alcance' : `${fmtMod(info.toHit)}`})`, () => send({ t: 'attack', id: actor.id, target: t.id, weapon: key })]);
+      }
       items.push([`✋ Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
     } else items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
   }

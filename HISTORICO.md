@@ -54,6 +54,11 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Ataques com rolagem, dano, morte, remoção da ordem de iniciativa, cadáver saqueável.
 - Ficha/inventário: itens com descrição, equipar armas/armaduras, comer/usar, ouro.
 - Baús e sacos com loot; NPCs a partir de modelos (aleatórios, monstros, chefes) com equipamento.
+- Bestiário do mestre: 120 criaturas prontas (SRD 5.1 + horror gótico do Manual dos Monstros), busca,
+  filtros (tipo, ND, horror gótico, só as minhas), editor completo (atributos, ataques, traços, ações,
+  lendárias, resistências, visual, equipamento, saque, etiquetas) com sugestões pela tabela de ND do
+  Guia do Mestre; duplicar, restaurar original, exportar/importar. Ataques do bloco valem no combate:
+  dano extra rolado, teste de resistência do alvo rolado, resistências/imunidades aplicadas.
 - Roubo com Prestidigitação (Sleight of Hand): sucesso transfere o item; falha é percebida e o
   mestre decide a reação (atacar, rolar iniciativa para quem quiser, etc.).
 - Motor de regras SRD 5.2 + **regras da casa** configuráveis.
@@ -92,6 +97,10 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-04 | Ficha (`CharacterSheet` v2) separada da peça na mesa; `sheetToCreature` converte ao entrar | A ficha é persistente e editável; a peça é só o estado da partida. Fichas v1 migram sozinhas. |
 | 2026-12-04 | Nível inicial e multiclasse no criador; subir de nível em jogo é decisão do mestre | O grupo já tem mesa em andamento no 3º nível; o mestre decide quem sobe no fim da sessão. |
 | 2026-12-04 | Pré-requisitos de multiclasse viram pendência, com opção "ignorar (regra da casa)" | Segue o livro, mas o mestre pode liberar. |
+| 2026-12-05 | Bestiário: embutidas no código + alterações/criações do mestre no `localStorage` (`mesa-bestiary`); mesmo id substitui a embutida | O mestre edita à vontade e pode restaurar a original; exporta/importa para levar a outro PC. |
+| 2026-12-05 | `dm.spawn` leva o `MonsterDef` inteiro e a peça guarda uma cópia (`stat`) | O motor é puro e não lê o navegador do mestre; a peça segue igual mesmo se a criatura for editada depois. |
+| 2026-12-05 | Números do SRD 5.1 (CC-BY-4.0, crédito em `CREDITOS.md`) e do Manual dos Monstros; textos sempre resumos próprios; `MM.md` fora do repositório | Licença aberta onde existe; o livro tem direitos autorais. Onde o MM em português diverge do inglês, vale o português. |
+| 2026-12-05 | Dano extra "+XdY de tipo" e "CD N Atr" no ataque são rolados pelo motor (metade / só se falhar); outros efeitos ficam em texto para o mestre | Automatiza o comum sem tentar codificar todo efeito. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -139,6 +148,20 @@ transmite o novo `GameState` → todos re-renderizam.
 - Testado no navegador: Mago Alto Elfo 1, Guerreiro 2 / Mago 1, Clérigo 3, Bruxo 11 (Arcana Mística,
   Robusto), todas as raças e classes, entrar na mesa com a ficha; sem erros no console.
 
+### 2026-12-05: bestiário do mestre e horror gótico
+- `src/game/dnd/monstros.ts`: formato do bloco de estatísticas, tabela de ND do Guia do Mestre (XP,
+  proficiência, CA/PV/ataque/dano/CD sugeridos), estimativa de ND e conversão em peça na mesa.
+- 120 criaturas embutidas: humanoides e monstros do SRD 5.1, 37 criaturas góticas do Manual dos Monstros
+  (banshee, ressurgido, cavaleiro da morte, senhor das múmias, demilich, bruxas, licantropos, golem de
+  carne, espantalho, horror de elmo, pragas, enxames...) e as da campanha de demonstração.
+- Criaturas antigas conferidas contra o `MM.md` (ataques, deslocamentos, imunidades corrigidos).
+- Bestiário (menu do mestre e na mesa), editor, ficha com bloco de estatísticas e "editar esta criatura";
+  menu de contexto com um ataque por arma/ataque natural.
+- Testado: validação das 120 fichas, combate (imunidade ao fogo, veneno com teste e metade), navegador
+  (editar, criar, filtrar gótico, pôr lobisomem na mesa); sem erros no console.
+- Conversado: TripoSG local (com MCP) para o piloto de modelos 3D. Precisa rodar o Claude Code no PC
+  com a GPU; cor por partes (materiais `lit()`) via script do Blender, não textura.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -153,7 +176,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Magias (espaços de magia, áreas de efeito na grade) e condições (caído, envenenado...).
 - [ ] Linha de visão / névoa de guerra por personagem.
 - [ ] Sons ambientes e de dados.
-- [ ] Editor de NPC/itens personalizados pela UI (bestiário do mestre).
+- [ ] Editor de itens personalizados pela UI.
+- [ ] Efeitos de condições no combate (envenenado, paralisado...) e ações especiais do bestiário
+      (sopros, lamento, olhar) com área e teste automáticos.
 - [ ] Subir de nível em jogo: o mestre escolhe no fim da sessão quem sobe; o jogador faz as escolhas
       do nível novo (PV, incremento, magias) na ficha.
 - [ ] Conjurar magias em combate (gastar espaços, áreas na grade, testes de resistência).
@@ -161,4 +186,5 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.
 - [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).
-- [ ] Piloto de modelos do Tripo: um objeto de cenário e um monstro animado (GLB).
+- [ ] Piloto de modelos do TripoSG (local, no PC com GPU): carregador de GLB com materiais `lit()`,
+      script do Blender (reduzir, centralizar, separar partes por cor) e um objeto de cenário + um monstro.
