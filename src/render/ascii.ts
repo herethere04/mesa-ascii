@@ -66,6 +66,24 @@ export function makeAsciiMaterial(atlas: GlyphAtlas) {
 
       float linDepth(vec2 uv){ float z = texture(tDepth, uv).r * 2.0 - 1.0; return (2.0*uNear*uFar)/(uFar+uNear - z*(uFar-uNear)); }
 
+      // jogador: 0 nunca visto (preto), 1 lembrança, 2 visão no escuro (cinza), 3 penumbra, 4 normal.
+      // mestre: escuridão e penumbra marcadas de leve (vê tudo).
+      vec3 applyVis(vec3 outc, vec2 uv){
+        if (uVisMode < 0.5) return outc;
+        float vl = visAt(uv);
+        float g2 = dot(outc, vec3(0.299, 0.587, 0.114));
+        if (uVisMode < 1.5) {
+          if (vl > -0.5 && vl < 0.5) return vec3(0.0);
+          if (vl > 0.5 && vl < 1.5) return vec3(g2) * vec3(0.55, 0.6, 0.75) * 0.32;
+          if (vl > 1.5 && vl < 2.5) return vec3(g2) * vec3(0.85, 0.9, 1.0) * 0.85;
+          if (vl > 2.5 && vl < 3.5) return mix(vec3(g2), outc, 0.6) * 0.72;
+          return outc;
+        }
+        if (vl > -0.5 && vl < 0.5) return mix(vec3(g2), outc, 0.45) * vec3(0.72, 0.76, 0.9);
+        if (vl > 0.5 && vl < 1.5) return mix(vec3(g2), outc, 0.75) * 0.9;
+        return outc;
+      }
+
       float glyphMask(float g, vec2 local){
         vec2 cellUv = vec2(mod(g, ATLAS_COLS), floor(g / ATLAS_COLS));
         vec2 uv = (cellUv + vec2(local.x, 1.0 - local.y)) / vec2(ATLAS_COLS, ATLAS_ROWS);
@@ -88,7 +106,29 @@ export function makeAsciiMaterial(atlas: GlyphAtlas) {
         vec2 cuv = (cell + 0.5) * uCell / uRes;
         vec2 px = 1.0 / uRes;
 
-        if (uRaw > 0.5) { outColor = vec4(tonemap(texture(tColor, vUv).rgb), 1.0); return; }
+        if (uRaw > 0.5) {
+          // modo 3D: a mesma névoa e penumbra, por pixel
+          vec3 rc = tonemap(texture(tColor, vUv).rgb);
+          vec4 ri = texture(tInfo, vUv);
+          if (bit(ri.b, 64.0)) {
+            // chão: grade de 1,5 m (linhas finas, suavizadas) e as marcas de alcance/caminho/alvo
+            vec2 d = min(ri.rg, 1.0 - ri.rg);
+            vec2 fw = max(fwidth(d), vec2(1e-4));
+            vec2 ln = 1.0 - smoothstep(fw * 0.6, fw * 1.8, d);
+            float line = max(ln.x, ln.y) * (1.0 - smoothstep(0.06, 0.2, max(fw.x, fw.y)));
+            float fr = ri.b;
+            float reach = mod(floor(fr / 4.0), 2.0), hover = mod(floor(fr / 8.0), 2.0);
+            float pathF = mod(floor(fr / 16.0), 2.0), target = mod(floor(fr / 32.0), 2.0);
+            rc = mix(rc, rc * 0.7 + vec3(0.05, 0.16, 0.2), reach * 0.6);
+            rc = mix(rc, vec3(0.95, 0.82, 0.4), pathF * 0.35);
+            rc = mix(rc, vec3(1.0, 0.25, 0.2), target * 0.4);
+            rc = mix(rc, rc + vec3(0.18, 0.15, 0.06), hover);
+            vec3 gInk = hover > 0.5 ? vec3(1.0, 0.85, 0.35) : vec3(0.85, 0.82, 0.7);
+            rc = mix(rc, gInk, line * clamp(uGrid * 0.9 + reach * 0.25 + hover * 0.6, 0.0, 1.0));
+          }
+          outColor = vec4(applyVis(rc, vUv), 1.0);
+          return;
+        }
 
         // cor média da célula
         vec2 q = uCell * 0.25 * px;
@@ -232,21 +272,7 @@ export function makeAsciiMaterial(atlas: GlyphAtlas) {
         outc = mix(vec3(gl), outc, 0.8);
         outc *= mix(vec3(0.88, 0.94, 1.1), vec3(1.07, 1.0, 0.88), smoothstep(0.04, 0.45, gl));
         // ---- luz e visão
-        if (uVisMode > 0.5) {
-          float vl = visAt(cuv);
-          float g2 = dot(outc, vec3(0.299, 0.587, 0.114));
-          if (uVisMode < 1.5) {
-            // jogador: 0 nunca visto, 1 lembrança, 2 visão no escuro (cinza), 3 penumbra, 4 normal
-            if (vl > -0.5 && vl < 0.5) outc = vec3(0.0);
-            else if (vl < 1.5 && vl > 0.5) outc = vec3(g2) * vec3(0.55, 0.6, 0.75) * 0.32;
-            else if (vl < 2.5 && vl > 1.5) outc = vec3(g2) * vec3(0.85, 0.9, 1.0) * 0.85;
-            else if (vl < 3.5 && vl > 2.5) outc = mix(vec3(g2), outc, 0.6) * 0.72;
-          } else {
-            // mestre: escuridão e penumbra marcadas de leve (vê tudo)
-            if (vl > -0.5 && vl < 0.5) outc = mix(vec3(g2), outc, 0.45) * vec3(0.72, 0.76, 0.9);
-            else if (vl < 1.5 && vl > 0.5) outc = mix(vec3(g2), outc, 0.75) * 0.9;
-          }
-        }
+        outc = applyVis(outc, cuv);
         // vinheta
         vec2 v = vUv - 0.5;
         outc *= 1.0 - dot(v, v) * 1.25;

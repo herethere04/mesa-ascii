@@ -111,6 +111,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-06 | Câmera do jogador fixa (diagonal, segue o personagem, só zoom); mestre livre | Pedido do dono, no estilo dos vídeos de referência. |
 | 2026-12-06 | Visão calculada no cliente a partir do estado (`src/game/vision.ts`), névoa aplicada no passe ASCII pela profundidade | O host continua autoritativo nas regras (vantagem/desvantagem); a névoa cobre chão, paredes e objetos de uma vez. Os clientes recebem o estado inteiro (não é proteção contra trapaça). |
 | 2026-12-06 | Noite e masmorra = escuridão; personagens só têm luz se acenderem algo | Segue o Livro do Jogador; antes todo jogador "carregava" uma luz à noite. |
+| 2026-12-06 | Luzes da cena com contagem estável (apagadas = intensidade 0) | Mudar o número de luzes recompila todos os shaders do Three.js e causava travadas. |
+| 2026-12-06 | Névoa e grade aplicadas no mesmo passe final para ASCII e 3D | Um só lugar para as regras de visão; o modo 3D mostra o mesmo que o ASCII. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -186,11 +188,23 @@ transmite o novo `GameState` → todos re-renderizam.
 - Testado: motor (tocha, ataque no escuro com vantagem), navegador com mestre + jogador (névoa, tocha,
   câmera fixa e seguindo, lua cheia, visão no escuro editada, mestre vendo como o jogador); sem erros.
 
+### 2026-12-06: travamentos, visão no modo 3D e grade no 3D
+- Travamentos: a luz carregada de cada personagem existe sempre (intensidade 0 quando apagada) e
+  criaturas escondidas só ocultam a malha; assim o Three.js não recompila os shaders quando muda o
+  número de luzes. A névoa só é reenviada à GPU quando a visão muda de fato (chave em cache).
+- Visão progressiva: calculada pelo quadrado que o boneco ocupa na animação, não pelo destino do
+  clique; a névoa vai abrindo a cada passo.
+- Modo 3D (Tab): mesma névoa de guerra, lembrança e penumbra do ASCII, por pixel (posição
+  reconstruída pela profundidade); grade de 1,5 m no chão e marcas de alcance, caminho, alvo e
+  casa sob o mouse.
+- Testado no navegador (jogador e mestre, ASCII e 3D); sem recompilações durante a caminhada.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
 - Chuva, editor de mapa e formulário de regras da casa após o polimento visual.
 - Close de cada modelo novo no ASCII.
+- Marcas de alcance/caminho/alvo no modo 3D durante um combate.
 
 ## Próximos passos
 - [ ] Testar o modo Online com amigos e tratar reconexão/queda do host.

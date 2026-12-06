@@ -30,6 +30,10 @@ interface CreatureView {
   lunge: number;
   flash: number;
   shake: number;
+  /** Quadrado onde a figura está agora (durante a animação de andar). */
+  tile: { x: number; y: number };
+  /** Mostrada para quem joga (fora da visão: só as malhas somem; as luzes ficam). */
+  shown: boolean;
 }
 
 export interface PointerInfo {
@@ -102,7 +106,11 @@ export class Renderer {
   // névoa de guerra: o que a tela enxerga em cada quadrado + o que já foi visto nesta cena
   private visTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   private explored = new Map<string, Uint8Array>();
-  private isVisible: (id: string) => boolean = () => true;
+  private seenIds: Set<string> | null = null;
+  /** Chave da última névoa aplicada (o controlador evita reenviar a mesma). */
+  visionKey = '';
+  /** Chamado quando alguma figura entra num quadrado novo ao andar: a visão acompanha o passo. */
+  onTilesMoved: () => void = () => {};
   private visGrid: Uint8Array | null = null;
   private invVP = new THREE.Matrix4();
   onPointer: (p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') => void = () => {};
@@ -257,10 +265,10 @@ export class Renderer {
    * Névoa de guerra. grid = o que a tela vê (0 nada, 1 cinza/visão no escuro, 2 penumbra, 3 normal)
    * ou null para ver tudo (mestre), com a luz da cena (0 escuro, 1 penumbra, 2 plena) só marcada.
    */
-  setVision(grid: Uint8Array | null, light: Uint8Array, isVisible: (id: string) => boolean) {
+  setVision(grid: Uint8Array | null, light: Uint8Array, seen: Set<string> | null) {
     const sc = this.sceneData;
     if (!sc) return;
-    this.isVisible = isVisible;
+    this.seenIds = seen;
     this.visGrid = grid;
     const n = sc.w * sc.h;
     let img = this.visTex.image as { data: Uint8Array; width: number; height: number };
@@ -443,7 +451,8 @@ export class Renderer {
       if (c.sceneId !== sc.id) continue;
       seen.add(c.id);
       let v = this.views.get(c.id);
-      const key = lookKey(c) + (c.light && !c.dead && sc.ambient !== 'day' ? '|' + c.light : '');
+      // a luz carregada não reconstrói a figura (só personagens de NPC acendendo luz ganham uma luz nova)
+      const key = lookKey(c) + (c.kind !== 'pc' && c.light ? '|luz' : '');
       if (!v) {
         v = this.makeView(c, key, sc);
         this.views.set(c.id, v);
@@ -459,6 +468,7 @@ export class Renderer {
         v.last = { x: c.x, y: c.y, sceneId: c.sceneId };
       }
       if (!v.queue.length) v.facing = c.facing;
+      this.setCarry(v, c, sc);
       // rótulo
       const name = v.label.firstChild as HTMLSpanElement;
       if (name.textContent !== c.name) name.textContent = c.name;
@@ -473,17 +483,26 @@ export class Renderer {
     for (const [id, v] of this.views) if (!seen.has(id)) { this.removeView(v); this.views.delete(id); }
   }
 
+  /** Acende/apaga a luz carregada conforme a fonte (raio = luz plena + penumbra, em quadrados). */
+  private setCarry(v: CreatureView, c: Creature, sc: SceneData) {
+    if (!v.carry) return;
+    const src = c.light && !c.dead && sc.ambient !== 'day' ? LIGHT_SOURCES[c.light] : null;
+    if (!src) { v.carry.intensity = 0; v.carry.userData.on = false; return; }
+    const reach = (src.bright + src.dim) / 5;
+    v.carry.color.set(c.light === 'light_spell' ? '#dfe8ff' : '#ffbf85');
+    v.carry.intensity = (sc.ambient === 'dungeon' ? 2.6 : 1.4) * Math.min(1.3, reach / 8);
+    v.carry.distance = reach * 0.75;
+    v.carry.userData.on = true;
+  }
+
   private makeView(c: Creature, key: string, sc: SceneData): CreatureView {
     const fig = buildCreature(c);
     fig.root.position.set(c.x + 0.5, 0, c.y + 0.5);
     this.creatureGroup.add(fig.root);
     let carry: THREE.PointLight | null = null;
-    const src = c.light && !c.dead && sc.ambient !== 'day' ? LIGHT_SOURCES[c.light] : null;
-    if (src) {
-      // luz carregada (tocha, lanterna, magia): alta e suave, alcance = luz plena + penumbra (em quadrados)
-      const reach = (src.bright + src.dim) / 5;
-      const color = c.light === 'light_spell' ? '#dfe8ff' : '#ffbf85';
-      carry = new THREE.PointLight(color, (sc.ambient === 'dungeon' ? 2.6 : 1.4) * Math.min(1.3, reach / 8), reach * 0.75, 1.25);
+    if (c.kind === 'pc' || c.light) {
+      // luz carregada (tocha, lanterna, magia): sempre existe nos personagens, apagada = intensidade 0
+      carry = new THREE.PointLight('#ffbf85', 0, 6, 1.25);
       carry.position.set(0.25, 2.6, 0.2);
       fig.root.add(carry);
     }
@@ -500,7 +519,22 @@ export class Renderer {
     return {
       id: c.id, key, fig, pos: new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5), queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
       label, hpBar: hp, carry, walkT: 0, facing: c.facing, lunge: 0, flash: 0, shake: 0,
+      tile: { x: c.x, y: c.y }, shown: true,
     };
+  }
+
+  /**
+   * Esconde/mostra só as malhas: as luzes continuam na cena. Mudar o número de luzes ativas faz o
+   * Three.js recompilar todos os shaders (era isso que travava ao andar e ao acender tocha).
+   */
+  private showFigure(v: CreatureView, on: boolean) {
+    v.shown = on;
+    v.fig.root.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) o.visible = on; });
+  }
+
+  /** Quadrado em que a figura aparece agora (anda quadrado a quadrado na animação). */
+  displayTile(id: string): { x: number; y: number } | null {
+    return this.views.get(id)?.tile ?? null;
   }
 
   // ------------------------------------------------------------------ eventos visuais
@@ -623,6 +657,7 @@ export class Renderer {
 
     // criaturas
     const r = this.canvas.getBoundingClientRect();
+    let tilesMoved = false;
     for (const v of this.views.values()) {
       const fig = v.fig;
       let walking = false;
@@ -671,8 +706,11 @@ export class Renderer {
       }
       for (const f of fig.fires) f.rotation.z = Math.sin(t * 8) * 0.05;
       // fora da visão de quem joga: some (figura e nome)
-      const seen = this.isVisible(v.id);
-      fig.root.visible = seen;
+      const seen = !this.seenIds || this.seenIds.has(v.id);
+      if (seen !== v.shown) this.showFigure(v, seen);
+      // entrou num quadrado novo: a visão é recalculada a partir daqui
+      const tx = Math.floor(v.pos.x), ty = Math.floor(v.pos.z);
+      if (tx !== v.tile.x || ty !== v.tile.y) { v.tile = { x: tx, y: ty }; tilesMoved = true; }
       // rótulo
       const p = this.project(v.pos.clone().setY(fig.height + 0.18));
       const visible = seen && !p.behind && p.x > -50 && p.x < r.width + 50 && p.y > -30 && p.y < r.height + 30;
@@ -681,6 +719,8 @@ export class Renderer {
       v.label.classList.toggle('selected', this.view.selectedId === v.id);
       v.label.classList.toggle('turn', this.view.currentTurnId === v.id);
     }
+
+    if (tilesMoved) this.onTilesMoved();
 
     this.gl.setRenderTarget(this.rt);
     this.gl.render(this.scene, this.camera);

@@ -48,25 +48,50 @@ export function viewers(g: GameState): Creature[] | null {
   return mine.length ? mine : null;
 }
 
-let visCache: { key: string; grid: Uint8Array | null; light: Uint8Array; seen: Map<string, boolean> } | null = null;
+// Posição mostrada na tela (durante a animação de andar): a visão acompanha o passo a passo.
+let posOf: ((id: string) => { x: number; y: number } | null) | null = null;
+export function setDisplayPositions(fn: typeof posOf) { posOf = fn; }
+
+function displayState(g: GameState): { gd: GameState; sig: string } {
+  if (!posOf) return { gd: g, sig: '' };
+  let sig = '';
+  let creatures: Record<string, Creature> | null = null;
+  for (const c of Object.values(g.creatures)) {
+    if (c.sceneId !== g.activeSceneId) continue;
+    const p = posOf(c.id);
+    if (p && (p.x !== c.x || p.y !== c.y)) {
+      creatures ??= { ...g.creatures };
+      creatures[c.id] = { ...c, x: p.x, y: p.y };
+      sig += `${c.id}:${p.x},${p.y};`;
+    }
+  }
+  return { gd: creatures ? { ...g, creatures } : g, sig };
+}
+
+let visCache: { key: string; grid: Uint8Array | null; light: Uint8Array; seen: Set<string> | null } | null = null;
 
 function vision(g: GameState) {
   const vs = viewers(g);
-  const key = `${g.rev}|${g.activeSceneId}|${vs?.map((c) => c.id).join(',') ?? 'livre'}`;
+  const { gd, sig } = displayState(g);
+  const key = `${g.rev}|${g.activeSceneId}|${vs?.map((c) => c.id).join(',') ?? 'livre'}|${sig}`;
   if (visCache?.key !== key) {
-    const light = lightGrid(g, g.activeSceneId);
-    const grid = vs ? partyVision(g, vs) : null;
-    visCache = { key, grid, light, seen: new Map() };
+    const light = lightGrid(gd, g.activeSceneId);
+    const dvs = vs?.map((c) => gd.creatures[c.id] ?? c) ?? null;
+    const grid = dvs ? partyVision(gd, dvs) : null;
+    let seen: Set<string> | null = null;
     // quem é percebido (sentido sísmico, percepção às cegas) aparece mesmo com o chão no escuro
-    if (grid && vs) {
-      const sc = g.scenes[g.activeSceneId];
-      for (const c of Object.values(g.creatures)) {
+    if (grid && dvs) {
+      seen = new Set();
+      const sc = gd.scenes[g.activeSceneId];
+      for (const c of Object.values(gd.creatures)) {
         if (c.sceneId !== sc.id) continue;
-        const ok = vs.some((v) => v.id === c.id || canSee(g, v, c, light));
-        visCache.seen.set(c.id, ok);
-        if (ok) grid[c.y * sc.w + c.x] = Math.max(grid[c.y * sc.w + c.x], SEEN_GRAY);
+        if (dvs.some((v) => v.id === c.id || canSee(gd, v, c, light))) {
+          seen.add(c.id);
+          grid[c.y * sc.w + c.x] = Math.max(grid[c.y * sc.w + c.x], SEEN_GRAY);
+        }
       }
     }
+    visCache = { key, grid, light, seen };
   }
   return visCache;
 }
@@ -75,12 +100,24 @@ function vision(g: GameState) {
 export function screenVision(g: GameState) { return vision(g).grid; }
 export function screenLight(g: GameState) { return vision(g).light; }
 
+let appliedKey = '';
+/** Manda a névoa para o renderizador só quando ela muda (nada de recalcular a cada movimento do mouse). */
+export function applyVision(r: Renderer) {
+  const g = app.get().game;
+  if (!g) return;
+  const v = vision(g);
+  if (v.key === appliedKey && r.visionKey === appliedKey) return;
+  appliedKey = v.key;
+  r.visionKey = v.key;
+  r.setVision(v.grid, v.light, v.seen);
+}
+
 /** A criatura aparece na tela de quem está jogando? */
 export function visibleToMe(g: GameState, c: Creature): boolean {
   const v = vision(g);
-  if (!v.grid) return true;
+  if (!v.seen) return true;
   if (c.ownerKey && c.ownerKey === app.get().playerKey) return true;
-  return v.seen.get(c.id) ?? false;
+  return v.seen.has(c.id);
 }
 
 /** Quanto o personagem selecionado ainda pode andar (pés) e se pode andar agora. */
@@ -134,8 +171,7 @@ export function updateView(r: Renderer) {
     }
   }
   // névoa de guerra: jogador vê só o que os personagens dele veem; mestre vê tudo (com a luz marcada)
-  const grid = screenVision(g);
-  r.setVision(grid, screenLight(g), (id) => { const c = g.creatures[id]; return !c || visibleToMe(g, c); });
+  applyVision(r);
   // câmera: jogador segue o próprio personagem; mestre tem câmera livre
   const follow = v.isDm ? null : (sel && controllable(g, sel.id) && sel.sceneId === g.activeSceneId ? sel : viewers(g)?.[0] ?? null);
   r.setFollow(follow?.id ?? null);

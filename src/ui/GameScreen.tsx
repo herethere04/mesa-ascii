@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { app, events, ui, useStore } from '../store';
 import { Renderer } from '../render/Renderer';
-import { handlePointer, myCreatures, updateView } from './controller';
+import { applyVision, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
 import { TopBar, DmPanel, LogPanel, InitiativeBar, ActionBar, Decisions, ContextMenu, Toasts, HelpOverlay } from './Hud';
 import { SheetModal, LootModal, StealModal, CombatStartModal, RulesModal, SceneModal } from './Modals';
 
@@ -20,6 +20,9 @@ export function GameScreen() {
     rRef.current = r;
     (window as unknown as { __r: Renderer }).__r = r;
     r.onPointer = (p, kind) => handlePointer(r, p, kind);
+    // a visão acompanha a figura andando quadrado a quadrado (não pula para o destino no clique)
+    setDisplayPositions((id) => r.displayTile(id));
+    r.onTilesMoved = () => applyVision(r);
     const sync = () => {
       const g = app.get().game;
       if (!g) return;
@@ -76,7 +79,7 @@ export function GameScreen() {
     window.addEventListener('keydown', onKey);
     const un5 = ui.subscribe(() => r.setRaw(ui.get().view === 'raw'));
     setReady(true);
-    return () => { un1(); un2(); un3(); un4(); un5(); window.removeEventListener('keydown', onKey); r.dispose(); rRef.current = null; };
+    return () => { un1(); un2(); un3(); un4(); un5(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
   }, []);
 
   return (
