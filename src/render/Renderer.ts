@@ -196,8 +196,8 @@ export class Renderer {
         this.drag.x = e.clientX; this.drag.y = e.clientY;
         if (this.drag.mode === 'rotate') {
           this.tAz -= dx * 0.006; // ângulo horizontal
-          // mestre: arrastar para cima/baixo inclina (o jogador mantém a inclinação fixa)
-          if (!this.followId) this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
+          // arrastar para cima/baixo inclina (mestre e jogador)
+          this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
         }
         else if (!this.followId) this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
       }
@@ -644,7 +644,6 @@ export class Renderer {
     const fv = this.followId ? this.views.get(this.followId) : null;
     if (fv) {
       this.tTarget.set(fv.pos.x, 0, fv.pos.z);
-      this.tPitch = FOLLOW_PITCH;
     } else if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
     if (this.keys.has('q')) this.tAz += dt * 1.6;
     if (this.keys.has('e')) this.tAz -= dt * 1.6;
