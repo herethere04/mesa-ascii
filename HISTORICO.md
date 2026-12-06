@@ -62,7 +62,14 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Roubo com Prestidigitação (Sleight of Hand): sucesso transfere o item; falha é percebida e o
   mestre decide a reação (atacar, rolar iniciativa para quem quiser, etc.).
 - Motor de regras SRD 5.2 + **regras da casa** configuráveis.
-- Clima: dia, crepúsculo, noite, masmorra; chuva.
+- Clima: dia, crepúsculo, noite (lua cheia opcional = penumbra), masmorra; chuva.
+- Luz e visão (Livro do Jogador): luz plena, penumbra e escuridão por cena, tochas/braseiros do cenário e
+  luzes carregadas (tocha, lanterna, lâmpada, vela, Luz, Criar Chamas); sentidos por criatura (visão no
+  escuro da raça, percepção às cegas, visão verdadeira, sentido sísmico do bestiário). Jogador vê só o que
+  os personagens dele enxergam (névoa de guerra, lembrança do explorado, visão no escuro em cinza);
+  atacar quem não se vê dá desvantagem e ser atacado por quem não se vê dá vantagem.
+- Câmera: jogador com câmera fixa que segue o próprio personagem (só zoom); mestre com câmera livre e
+  opção "ver pela visão do selecionado".
 
 ## Arquitetura
 ```
@@ -101,6 +108,9 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-05 | `dm.spawn` leva o `MonsterDef` inteiro e a peça guarda uma cópia (`stat`) | O motor é puro e não lê o navegador do mestre; a peça segue igual mesmo se a criatura for editada depois. |
 | 2026-12-05 | Números do SRD 5.1 (CC-BY-4.0, crédito em `CREDITOS.md`) e do Manual dos Monstros; textos sempre resumos próprios; `MM.md` fora do repositório | Licença aberta onde existe; o livro tem direitos autorais. Onde o MM em português diverge do inglês, vale o português. |
 | 2026-12-05 | Dano extra "+XdY de tipo" e "CD N Atr" no ataque são rolados pelo motor (metade / só se falhar); outros efeitos ficam em texto para o mestre | Automatiza o comum sem tentar codificar todo efeito. |
+| 2026-12-06 | Câmera do jogador fixa (diagonal, segue o personagem, só zoom); mestre livre | Pedido do dono, no estilo dos vídeos de referência. |
+| 2026-12-06 | Visão calculada no cliente a partir do estado (`src/game/vision.ts`), névoa aplicada no passe ASCII pela profundidade | O host continua autoritativo nas regras (vantagem/desvantagem); a névoa cobre chão, paredes e objetos de uma vez. Os clientes recebem o estado inteiro (não é proteção contra trapaça). |
+| 2026-12-06 | Noite e masmorra = escuridão; personagens só têm luz se acenderem algo | Segue o Livro do Jogador; antes todo jogador "carregava" uma luz à noite. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -162,6 +172,20 @@ transmite o novo `GameState` → todos re-renderizam.
 - Conversado: TripoSG local (com MCP) para o piloto de modelos 3D. Precisa rodar o Claude Code no PC
   com a GPU; cor por partes (materiais `lit()`) via script do Blender, não textura.
 
+### 2026-12-06: câmera do jogador, luz e visão
+- `src/game/vision.ts`: fontes de luz com os raios do livro, grade de luz com linha de visão (paredes
+  bloqueiam), sentidos por criatura (ficha: raça; bestiário: bloco; modelos antigos: corpo), visão por
+  quadrado, `canSee` e luzes disponíveis (itens, pacotes de equipamento, truques).
+- Motor: vantagem/desvantagem por visão com motivo no registro; intent `light` (acender/apagar);
+  `dm.setMoonlight`; furto com −5 na Percepção passiva em penumbra.
+- Renderer: câmera que segue o personagem; névoa de guerra no passe ASCII; criaturas fora da visão somem;
+  luz carregada só com fonte acesa. Itens novos: lanterna coberta, lâmpada, vela.
+- HUD: luz no quadrado e sentidos na barra, botões de acender/apagar, iniciativa esconde quem não se vê,
+  ajuda própria do jogador; painel do mestre com lua cheia e "ver pela visão do selecionado"; ficha com
+  Sentidos (mestre ajusta a visão no escuro).
+- Testado: motor (tocha, ataque no escuro com vantagem), navegador com mestre + jogador (névoa, tocha,
+  câmera fixa e seguindo, lua cheia, visão no escuro editada, mestre vendo como o jogador); sem erros.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -174,7 +198,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
 - [ ] Revisar de perto cada modelo no ASCII e ajustar proporções.
 - [ ] Magias (espaços de magia, áreas de efeito na grade) e condições (caído, envenenado...).
-- [ ] Linha de visão / névoa de guerra por personagem.
+- [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa
+      como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
+- [ ] Conferir ângulo e distância da câmera do jogador com os vídeos de referência.
 - [ ] Sons ambientes e de dados.
 - [ ] Editor de itens personalizados pela UI.
 - [ ] Efeitos de condições no combate (envenenado, paralisado...) e ações especiais do bestiário

@@ -3,6 +3,7 @@ import { ui, useStore } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
+import { LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
 import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, saveBonus, skillBonus } from '../game/templates';
 import { attackOptions, stealableItems } from '../game/engine';
 import { createPortal } from 'react-dom';
@@ -77,6 +78,16 @@ export function SheetModal() {
           </div>
           <div className="hpbar big"><div style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></div>
           {c.conditions.length > 0 && <div className="cond">{c.conditions.join(', ')}</div>}
+          <div className="small senses-line">
+            <b>Sentidos:</b> {sensesText(sensesOf(c))}{c.light ? ` · ${LIGHT_SOURCES[c.light].name} acesa` : ''}
+            {isDm && (
+              <label className="dim" title="Alcance da visão no escuro em metros (0 = não tem)">
+                {' '}· visão no escuro{' '}
+                <input type="number" min={0} step={3} style={{ width: 52 }} value={Math.round((sensesOf(c).darkvision ?? 0) * 0.3)}
+                  onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), darkvision: Math.round((+e.target.value || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
+              </label>
+            )}
+          </div>
           <div className="abil">
             {(Object.keys(ABILITY_LABEL) as (keyof typeof ABILITY_LABEL)[]).map((a) => (
               <div key={a} className="ab">

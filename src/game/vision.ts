@@ -1,0 +1,246 @@
+import type { Creature, GameState, SceneData } from './types';
+import { dist, tileAt } from './grid';
+
+// Luz e visão (Livro do Jogador, cap. 8 "Luz e Visão"):
+// - iluminação: luz plena, penumbra (área de escuridão leve: desvantagem em Percepção pela visão)
+//   e escuridão total (área de escuridão densa: quem tenta ver ali está efetivamente cego);
+// - dia nublado = luz plena; nascer/pôr do sol = penumbra; noite (mesmo com lua) e masmorra = escuridão;
+//   lua cheia particularmente brilhante = penumbra;
+// - visão no escuro: dentro do alcance, escuridão conta como penumbra (só tons de cinza) e
+//   penumbra como luz plena; percepção às cegas e visão verdadeira enxergam até na escuridão;
+// - atacar um alvo que você não vê: desvantagem; ser atacado por quem você não vê: vantagem para ele.
+// Distâncias em pés; 1 quadrado = 5 pés (1,5 m).
+
+export interface Senses {
+  darkvision?: number;
+  blindsight?: number;
+  truesight?: number;
+  tremorsense?: number;
+}
+
+export type LightId = 'torch' | 'lantern' | 'lamp' | 'candle' | 'light_spell' | 'produce_flame';
+
+export interface LightSource {
+  name: string;
+  /** Raio de luz plena, em pés. */
+  bright: number;
+  /** Penumbra além da luz plena, em pés. */
+  dim: number;
+  /** Item que precisa estar no inventário para acender. */
+  item?: string;
+  /** Truque que precisa ser conhecido. */
+  cantrip?: string;
+}
+
+export const LIGHT_SOURCES: Record<LightId, LightSource> = {
+  torch: { name: 'Tocha', bright: 20, dim: 20, item: 'torch_item' },
+  lantern: { name: 'Lanterna coberta', bright: 30, dim: 30, item: 'lantern' },
+  lamp: { name: 'Lâmpada', bright: 15, dim: 30, item: 'lamp' },
+  candle: { name: 'Vela', bright: 5, dim: 5, item: 'candle' },
+  light_spell: { name: 'Luz (truque)', bright: 20, dim: 20, cantrip: 'light' },
+  produce_flame: { name: 'Criar Chamas', bright: 10, dim: 10, cantrip: 'produce_flame' },
+};
+
+/** Luz dos objetos do cenário: tocha na parede e braseiro (como uma fogueira). */
+export const PROP_LIGHT: Partial<Record<string, { bright: number; dim: number }>> = {
+  torch: { bright: 20, dim: 20 },
+  brazier: { bright: 20, dim: 20 },
+};
+
+export const DARK = 0, DIM = 1, BRIGHT = 2;
+export type LightLevel = 0 | 1 | 2;
+export const LIGHT_LABEL = ['escuridão', 'penumbra', 'luz plena'] as const;
+
+/** O que o observador percebe em cada quadrado. */
+export const SEEN_NONE = 0, SEEN_GRAY = 1, SEEN_DIM = 2, SEEN_FULL = 3;
+
+const FT_PER_M = 1 / 0.3;
+
+/** Lê "visão no escuro 18 m, percepção às cegas 3 m" (blocos do bestiário). */
+export function parseSenses(text?: string): Senses {
+  const out: Senses = {};
+  if (!text) return out;
+  const t = text.toLowerCase();
+  const grab = (re: RegExp) => {
+    const m = t.match(re);
+    return m ? Math.round(parseFloat(m[1].replace(',', '.')) * FT_PER_M / 5) * 5 : undefined;
+  };
+  out.darkvision = grab(/vis[ãa]o no escuro\s+([\d.,]+)\s*m/);
+  out.blindsight = grab(/percep[çc][ãa]o [àa]s cegas\s+([\d.,]+)\s*m/);
+  out.truesight = grab(/vis[ãa]o verdadeira\s+([\d.,]+)\s*m/);
+  out.tremorsense = grab(/sentido s[íi]smico\s+([\d.,]+)\s*m/);
+  for (const k of Object.keys(out) as (keyof Senses)[]) if (!out[k]) delete out[k];
+  return out;
+}
+
+/** Visão no escuro dos corpos usados pelos modelos antigos (sem ficha nem bloco). */
+const BODY_DARKVISION: Record<string, number> = { elf: 60, dwarf: 60, goblin: 60, orc: 60, skeleton: 60, spider: 60 };
+
+export function sensesOf(c: Creature): Senses {
+  if (c.senses) return c.senses;
+  if (c.stat) return parseSenses(c.stat.senses);
+  const dv = BODY_DARKVISION[c.look.body];
+  return dv ? { darkvision: dv } : {};
+}
+
+export function sensesText(s: Senses): string {
+  const m = (ft: number) => `${(ft * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
+  return [
+    s.darkvision ? `visão no escuro ${m(s.darkvision)}` : '',
+    s.blindsight ? `percepção às cegas ${m(s.blindsight)}` : '',
+    s.truesight ? `visão verdadeira ${m(s.truesight)}` : '',
+    s.tremorsense ? `sentido sísmico ${m(s.tremorsense)}` : '',
+  ].filter(Boolean).join(', ') || 'visão normal';
+}
+
+export function ambientLight(sc: SceneData): LightLevel {
+  if (sc.ambient === 'day') return BRIGHT;
+  if (sc.ambient === 'dusk') return DIM;
+  if (sc.ambient === 'night' && sc.moonlight) return DIM;
+  return DARK;
+}
+
+const opaque = (sc: SceneData, x: number, y: number) => tileAt(sc, x, y) === '#';
+
+/** Linha de visão entre centros de quadrados; paredes bloqueiam (os extremos não contam). */
+export function lineOfSight(sc: SceneData, ax: number, ay: number, bx: number, by: number): boolean {
+  const dx = bx - ax, dy = by - ay;
+  const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * 3);
+  for (let i = 1; i < n; i++) {
+    const t = i / n;
+    const x = Math.floor(ax + 0.5 + dx * t), y = Math.floor(ay + 0.5 + dy * t);
+    if ((x !== ax || y !== ay) && (x !== bx || y !== by) && opaque(sc, x, y)) return false;
+  }
+  return true;
+}
+
+/** Fontes de luz ativas na cena: objetos do cenário e criaturas com luz acesa. */
+export function lightsIn(state: GameState, sceneId: string): { x: number; y: number; bright: number; dim: number }[] {
+  const sc = state.scenes[sceneId];
+  const out: { x: number; y: number; bright: number; dim: number }[] = [];
+  if (!sc) return out;
+  for (const p of sc.props) {
+    const l = PROP_LIGHT[p.kind];
+    if (l) out.push({ x: p.x, y: p.y, ...l });
+  }
+  for (const c of Object.values(state.creatures)) {
+    if (c.sceneId !== sceneId || c.dead || !c.light) continue;
+    const l = LIGHT_SOURCES[c.light];
+    if (l) out.push({ x: c.x, y: c.y, bright: l.bright, dim: l.dim });
+  }
+  return out;
+}
+
+/** Nível de luz de cada quadrado (0 escuridão, 1 penumbra, 2 luz plena). */
+export function lightGrid(state: GameState, sceneId: string): Uint8Array {
+  const sc = state.scenes[sceneId];
+  const g = new Uint8Array(sc.w * sc.h).fill(ambientLight(sc));
+  if (ambientLight(sc) === BRIGHT) return g;
+  for (const l of lightsIn(state, sceneId)) {
+    const r = Math.floor((l.bright + l.dim) / 5);
+    for (let y = Math.max(0, l.y - r); y <= Math.min(sc.h - 1, l.y + r); y++) {
+      for (let x = Math.max(0, l.x - r); x <= Math.min(sc.w - 1, l.x + r); x++) {
+        const i = y * sc.w + x;
+        if (g[i] === BRIGHT) continue;
+        const d = dist(l.x, l.y, x, y) * 5;
+        const lv = d <= l.bright ? BRIGHT : d <= l.bright + l.dim ? DIM : DARK;
+        if (lv > g[i] && lineOfSight(sc, l.x, l.y, x, y)) g[i] = lv;
+      }
+    }
+  }
+  return g;
+}
+
+const blind = (c: Creature) => c.conditions.includes('cego') || c.conditions.includes('inconsciente');
+
+/**
+ * O que a criatura percebe em cada quadrado da cena dela:
+ * 0 nada, 1 só em tons de cinza (visão no escuro na escuridão), 2 penumbra, 3 normal.
+ */
+export function visionGrid(state: GameState, viewer: Creature, light = lightGrid(state, viewer.sceneId)): Uint8Array {
+  const sc = state.scenes[viewer.sceneId];
+  const out = new Uint8Array(sc.w * sc.h);
+  const s = sensesOf(viewer);
+  const isBlind = blind(viewer);
+  for (let y = 0; y < sc.h; y++) {
+    for (let x = 0; x < sc.w; x++) {
+      const d = dist(viewer.x, viewer.y, x, y) * 5;
+      if (d > 0 && !lineOfSight(sc, viewer.x, viewer.y, x, y)) continue;
+      const i = y * sc.w + x;
+      let v = SEEN_NONE;
+      if (!isBlind) {
+        const lv = light[i];
+        const dv = !!s.darkvision && d <= s.darkvision;
+        if (lv === BRIGHT) v = SEEN_FULL;
+        else if (lv === DIM) v = dv ? SEEN_FULL : SEEN_DIM;
+        else if (dv) v = SEEN_GRAY;
+        if (s.truesight && d <= s.truesight) v = SEEN_FULL;
+      }
+      if (s.blindsight && d <= s.blindsight) v = Math.max(v, SEEN_DIM);
+      if (d === 0) v = Math.max(v, SEEN_DIM);
+      out[i] = v;
+    }
+  }
+  return out;
+}
+
+/** Visão somada de várias criaturas (o grupo de um jogador). */
+export function partyVision(state: GameState, viewers: Creature[]): Uint8Array | null {
+  const sceneId = state.activeSceneId;
+  const sc = state.scenes[sceneId];
+  const mine = viewers.filter((c) => c.sceneId === sceneId && !c.dead);
+  if (!sc || !mine.length) return null;
+  const light = lightGrid(state, sceneId);
+  const out = new Uint8Array(sc.w * sc.h);
+  for (const c of mine) {
+    const g = visionGrid(state, c, light);
+    for (let i = 0; i < g.length; i++) if (g[i] > out[i]) out[i] = g[i];
+  }
+  return out;
+}
+
+/** A criatura `a` consegue ver (ou perceber) `b`? */
+export function canSee(state: GameState, a: Creature, b: Creature, light?: Uint8Array): boolean {
+  if (a.sceneId !== b.sceneId) return false;
+  if (a.id === b.id) return true;
+  const sc = state.scenes[a.sceneId];
+  if (!sc) return false;
+  const s = sensesOf(a);
+  const d = dist(a.x, a.y, b.x, b.y) * 5;
+  if (d > 0 && !lineOfSight(sc, a.x, a.y, b.x, b.y)) return !!s.tremorsense && d <= s.tremorsense;
+  if (s.blindsight && d <= s.blindsight) return true;
+  if (s.tremorsense && d <= s.tremorsense) return true;
+  if (blind(a)) return false;
+  if (b.conditions.includes('invisível') && !(s.truesight && d <= s.truesight)) return false;
+  const lv = (light ?? lightGrid(state, a.sceneId))[b.y * sc.w + b.x];
+  if (lv !== DARK) return true;
+  return (!!s.darkvision && d <= s.darkvision) || (!!s.truesight && d <= s.truesight);
+}
+
+/** Nível de luz no quadrado de uma criatura. */
+export function lightAt(state: GameState, c: Creature): LightLevel {
+  const sc = state.scenes[c.sceneId];
+  if (!sc) return BRIGHT;
+  return lightGrid(state, c.sceneId)[c.y * sc.w + c.x] as LightLevel;
+}
+
+/** Pacotes de equipamento do Livro do Jogador que já trazem fontes de luz. */
+const PACK_LIGHTS: Record<string, string[]> = {
+  explorers_pack: ['torch_item'],
+  dungeoneers_pack: ['torch_item'],
+  burglars_pack: ['lantern', 'candle'],
+  diplomats_pack: ['lamp'],
+  entertainers_pack: ['candle'],
+  priests_pack: ['candle'],
+};
+
+/** Fontes de luz que a criatura pode acender agora (item ou pacote no inventário, ou truque conhecido). */
+export function lightOptions(c: Creature): LightId[] {
+  const ids = [...c.inventory, ...Object.values(c.equipment)].filter(Boolean).map((i) => i!.itemId);
+  const has = (id: string) => ids.some((x) => x === id || PACK_LIGHTS[x]?.includes(id));
+  const knows = (id: string) => !!c.spellcasting?.cantrips.includes(id);
+  return (Object.keys(LIGHT_SOURCES) as LightId[]).filter((k) => {
+    const l = LIGHT_SOURCES[k];
+    return (l.item && has(l.item)) || (l.cantrip && knows(l.cantrip));
+  });
+}

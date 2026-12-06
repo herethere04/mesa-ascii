@@ -10,7 +10,8 @@ import { crLabel } from '../game/dnd/monstros';
 import { Bestiario } from './bestiario/Bestiario';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
-import { containerAt, controllable, creatureAt, moveBudget } from './controller';
+import { containerAt, controllable, creatureAt, moveBudget, screenLight, visibleToMe } from './controller';
+import { LIGHT_LABEL, LIGHT_SOURCES, lightOptions, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState } from '../game/types';
 
@@ -69,6 +70,8 @@ export function DmPanel() {
   const propKind = useStore(ui, (s) => s.propKind);
   const npcTemplate = useStore(ui, (s) => s.npcTemplate);
   const brush = useStore(ui, (s) => s.brush);
+  const selectedId = useStore(ui, (s) => s.selectedId);
+  const dmVisionId = useStore(ui, (s) => s.dmVisionId);
   const [open, setOpen] = useState(true);
   if (!g) return null;
   const sc = g.scenes[g.activeSceneId];
@@ -148,6 +151,16 @@ export function DmPanel() {
                 <option value="dungeon">masmorra</option>
               </select>
               <button className={sc.weather === 'rain' ? 'on' : ''} onClick={() => send({ t: 'dm.setWeather', weather: sc.weather === 'rain' ? 'clear' : 'rain' })}>chuva</button>
+              {sc.ambient === 'night' && (
+                <button className={sc.moonlight ? 'on' : ''} title="Lua cheia brilhante: a noite fica em penumbra em vez de escuridão" onClick={() => send({ t: 'dm.setMoonlight', on: !sc.moonlight })}>lua cheia</button>
+              )}
+            </div>
+            <div className="row">
+              <button className={dmVisionId ? 'on' : ''} disabled={!dmVisionId && !selectedId}
+                title="Mostra a mesa como a criatura selecionada enxerga (névoa, penumbra, visão no escuro)"
+                onClick={() => ui.set({ dmVisionId: dmVisionId ? null : selectedId })}>
+                {dmVisionId ? `vendo como ${g.creatures[dmVisionId]?.name ?? '?'} (voltar)` : 'ver pela visão do selecionado'}
+              </button>
             </div>
             <div className="row">
               <button onClick={() => ui.set({ panel: 'scenes' })}>+ nova cena</button>
@@ -217,18 +230,20 @@ export function InitiativeBar() {
         {g.combat.order.map((o, i) => {
           const c = g.creatures[o.creatureId];
           if (!c) return null;
+          // quem o jogador não vê aparece só como um vulto na ordem de iniciativa
+          const seen = isDm || visibleToMe(g, c);
           return (
-            <div key={o.creatureId} className={`ini ${i === g.combat!.turn ? 'cur' : ''} ${c.hostile ? 'hostile' : c.kind === 'pc' ? 'pc' : ''}`} onClick={() => { ui.set({ selectedId: c.id }); (window as unknown as { __r: Renderer }).__r?.focus(c.x, c.y); }}>
+            <div key={o.creatureId} className={`ini ${i === g.combat!.turn ? 'cur' : ''} ${c.hostile ? 'hostile' : c.kind === 'pc' ? 'pc' : ''}`} onClick={() => { if (!seen) return; ui.set({ selectedId: c.id }); (window as unknown as { __r: Renderer }).__r?.focus(c.x, c.y); }}>
               <span className="n">{o.initiative}</span>
-              <span className="nm">{c.name}</span>
-              <span className="hp"><span style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></span>
+              <span className="nm">{seen ? c.name : '??? (na escuridão)'}</span>
+              {seen && <span className="hp"><span style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></span>}
             </div>
           );
         })}
       </div>
       {(mine || isDm) && cur && (
         <div className="turnctl">
-          {mine && !isDm ? <b className="yourturn">SUA VEZ</b> : <span>{cur.name}</span>}
+          {mine && !isDm ? <b className="yourturn">SUA VEZ</b> : <span>{isDm || visibleToMe(g, cur) ? cur.name : '???'}</span>}
           <span className="dim">mov {Math.max(0, cur.speed - g.combat.movedSquares) / 5} · ação {g.combat.actionUsed ? 'usada' : 'livre'}</span>
         </div>
       )}
@@ -247,6 +262,10 @@ export function ActionBar({ renderer }: { renderer: Renderer }) {
   const ctrl = controllable(g, c.id);
   const atk = attackInfo(c);
   const budget = moveBudget(g, c.id);
+  const sc = g.scenes[c.sceneId];
+  const lv = c.sceneId === g.activeSceneId && sc ? screenLight(g)[c.y * sc.w + c.x] : 2;
+  const senses = sensesOf(c);
+  const lights = ctrl ? lightOptions(c) : [];
   return (
     <div className="actionbar">
       <div className="who" onClick={() => renderer.focus(c.x, c.y)}>
@@ -259,9 +278,18 @@ export function ActionBar({ renderer }: { renderer: Renderer }) {
           {c.conditions.length > 0 && <span className="cond">{c.conditions.join(', ')}</span>}
         </div>
         {ctrl && <div className="dim small">{budget.can ? (g.combat && budget.feet < 9999 ? `pode andar ${budget.feet / 5} quadrados` : 'clique no chão para andar') : budget.why}</div>}
+        <div className={`small light-line lv${lv}`} title="Luz no quadrado e sentidos (Livro do Jogador, Luz e Visão)">
+          {lv === 2 ? '☀' : lv === 1 ? '◐' : '☾'} {LIGHT_LABEL[lv]}
+          {lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção pela visão' : ''}
+          {lv === 0 && !senses.darkvision && !c.light ? ' · sem luz, não enxerga' : ''}
+          <span className="dim"> · {sensesText(senses)}{c.light ? ` · ${LIGHT_SOURCES[c.light].name.toLowerCase()} acesa` : ''}</span>
+        </div>
       </div>
       <div className="btns">
         <button onClick={() => ui.set({ panel: 'sheet', sheetId: c.id })}>ficha [I]</button>
+        {ctrl && !c.dead && (c.light
+          ? <button onClick={() => send({ t: 'light', id: c.id, source: null })}>apagar {LIGHT_SOURCES[c.light].name.toLowerCase()}</button>
+          : lights.map((l) => <button key={l} onClick={() => send({ t: 'light', id: c.id, source: l })} title={`Luz plena ${(LIGHT_SOURCES[l].bright * 0.3).toLocaleString('pt-BR')} m + penumbra ${(LIGHT_SOURCES[l].dim * 0.3).toLocaleString('pt-BR')} m`}>acender {LIGHT_SOURCES[l].name.toLowerCase()}</button>))}
         {ctrl && g.combat && currentCombatant(g)?.id === c.id && <button className="primary" onClick={() => send({ t: 'endTurn', id: c.id })}>fim do turno</button>}
       </div>
     </div>
@@ -419,7 +447,25 @@ function DiceCard({ who, label, value, detail, tone }: { who: string; label: str
 
 export function HelpOverlay() {
   const [show, setShow] = useState(() => !localStorage.getItem('mesa-help-seen'));
+  const isDm = useIsDm();
   if (!show) return <button className="helpbtn" onClick={() => setShow(true)}>?</button>;
+  if (!isDm) return (
+    <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
+      <pre>{`CONTROLES
+  clique esquerdo ........ selecionar / andar / agir
+  clique direito ......... ações no alvo (atacar, furtar, saquear)
+  roda do mouse .......... zoom
+  I ...................... ficha e inventário
+  Tab .................... alternar ASCII / 3D
+  /r 1d20+5 no chat ...... rolar dados
+
+A câmera acompanha o seu personagem. Você só vê o que
+ele enxerga: no escuro, acenda uma tocha (barra de baixo)
+ou confie na visão no escuro da sua raça (em cinza).
+
+(clique para fechar)`}</pre>
+    </div>
+  );
   return (
     <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
       <pre>{`CONTROLES

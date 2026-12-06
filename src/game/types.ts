@@ -1,4 +1,5 @@
 import type { MonsterDef } from './dnd/monstros';
+import type { LightId, Senses } from './vision';
 
 // Tipos centrais do estado do jogo. Tudo aqui é serializável em JSON:
 // o "save" é literalmente este objeto gravado em disco.
@@ -101,6 +102,10 @@ export interface Creature {
   raceName?: string;
   /** Cópia do bloco de estatísticas (criaturas do bestiário): ataques, características, resistências. */
   stat?: MonsterDef;
+  /** Sentidos especiais em pés (visão no escuro da raça, percepção às cegas...). Sem isso, vale `sensesOf`. */
+  senses?: Senses;
+  /** Fonte de luz acesa que a criatura carrega (tocha, lanterna, magia Luz...). */
+  light?: LightId;
   spellcasting?: {
     ability: Ability;
     dc: number;
@@ -155,6 +160,8 @@ export interface SceneData {
   tiles: string; // w*h caracteres TileCode
   props: Prop[];
   ambient: 'night' | 'dusk' | 'day' | 'dungeon';
+  /** Noite de lua cheia brilhante: penumbra em vez de escuridão. */
+  moonlight?: boolean;
   weather: 'clear' | 'rain';
   spawn: { x: number; y: number };
   /** Posição do lugar no mapa da campanha (0..1); se faltar, o menu distribui sozinho. */
@@ -249,6 +256,7 @@ export type Intent =
   | { t: 'useItem'; id: string; itemUid: string }
   | { t: 'dropItem'; id: string; itemUid: string }
   | { t: 'endTurn'; id: string }
+  | { t: 'light'; id: string; source: LightId | null }
   | { t: 'chat'; text: string }
   | { t: 'roll'; expr: string; label?: string; secret?: boolean }
   // somente mestre
@@ -271,6 +279,7 @@ export type Intent =
   | { t: 'dm.newScene'; name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] }
   | { t: 'dm.setWeather'; weather: SceneData['weather'] }
   | { t: 'dm.setAmbient'; ambient: SceneData['ambient'] }
+  | { t: 'dm.setMoonlight'; on: boolean }
   | { t: 'dm.setRules'; rules: Rules }
   | { t: 'dm.resolveDecision'; id: string; action: 'combat' | 'ignore' }
   | { t: 'dm.heal'; id: string; amount: number }

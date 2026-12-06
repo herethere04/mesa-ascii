@@ -5,8 +5,15 @@ import { makeAsciiMaterial } from './ascii';
 import { groundMaterial, lit, TILE_INDEX, type GroundUniforms } from './materials';
 import { MAT } from './glyphs';
 import { buildContainer, buildCreature, buildProp, lookKey, type Figure } from './builders';
+import { LIGHT_SOURCES } from '../game/vision';
 
 // Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> passe ASCII na tela.
+
+/** Câmera do jogador: diagonal fixa, olhando de cima, centrada no personagem. */
+const FOLLOW_AZ = 0.6;
+const FOLLOW_PITCH = 0.95;
+const FOLLOW_MIN = 6;
+const FOLLOW_MAX = 24;
 
 interface CreatureView {
   id: string;
@@ -90,6 +97,14 @@ export class Renderer {
   private keys = new Set<string>();
   private drag: { mode: 'rotate' | 'pan'; x: number; y: number } | null = null;
   private cellSize = new THREE.Vector2(8, 12);
+  // câmera do jogador: segue o próprio personagem, ângulo fixo, só zoom
+  private followId: string | null = null;
+  // névoa de guerra: o que a tela enxerga em cada quadrado + o que já foi visto nesta cena
+  private visTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  private explored = new Map<string, Uint8Array>();
+  private isVisible: (id: string) => boolean = () => true;
+  private visGrid: Uint8Array | null = null;
+  private invVP = new THREE.Matrix4();
   onPointer: (p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') => void = () => {};
   view: LocalView = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false };
 
@@ -117,6 +132,7 @@ export class Renderer {
     this.ascii.uniforms.tInfo.value = this.rt.textures[1];
     this.ascii.uniforms.tDepth.value = this.rt.depthTexture;
     this.postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ascii));
+    this.ascii.uniforms.tVis.value = this.visTex;
 
     this.groundU = {
       tTiles: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
@@ -157,7 +173,8 @@ export class Renderer {
       if (this.drag) {
         const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
         this.drag.x = e.clientX; this.drag.y = e.clientY;
-        if (this.drag.mode === 'rotate') {
+        if (this.followId) { /* câmera fixa do jogador */ }
+        else if (this.drag.mode === 'rotate') {
           this.tAz -= dx * 0.006;
           this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
         } else this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
@@ -173,7 +190,9 @@ export class Renderer {
     });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.tDist = THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), 5, 60);
+      this.tDist = this.followId
+        ? THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), FOLLOW_MIN, FOLLOW_MAX)
+        : THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), 5, 60);
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
@@ -218,7 +237,61 @@ export class Renderer {
     if (instant) this.target.copy(this.tTarget);
   }
 
-  rotate(delta: number) { this.tAz += delta; }
+  rotate(delta: number) { if (!this.followId) this.tAz += delta; }
+
+  /** Jogador: câmera presa ao personagem (ângulo fixo). null = câmera livre (mestre). */
+  setFollow(id: string | null) {
+    if (id === this.followId) return;
+    const was = this.followId;
+    this.followId = id;
+    if (id) {
+      this.tAz = FOLLOW_AZ;
+      this.tPitch = FOLLOW_PITCH;
+      if (!was) this.tDist = THREE.MathUtils.clamp(this.tDist, FOLLOW_MIN, FOLLOW_MAX);
+    }
+  }
+
+  get following() { return !!this.followId; }
+
+  /**
+   * Névoa de guerra. grid = o que a tela vê (0 nada, 1 cinza/visão no escuro, 2 penumbra, 3 normal)
+   * ou null para ver tudo (mestre), com a luz da cena (0 escuro, 1 penumbra, 2 plena) só marcada.
+   */
+  setVision(grid: Uint8Array | null, light: Uint8Array, isVisible: (id: string) => boolean) {
+    const sc = this.sceneData;
+    if (!sc) return;
+    this.isVisible = isVisible;
+    this.visGrid = grid;
+    const n = sc.w * sc.h;
+    let img = this.visTex.image as { data: Uint8Array; width: number; height: number };
+    if (img.width !== sc.w || img.height !== sc.h) {
+      this.visTex.dispose();
+      this.visTex = new THREE.DataTexture(new Uint8Array(n * 4), sc.w, sc.h, THREE.RGBAFormat);
+      this.ascii.uniforms.tVis.value = this.visTex;
+      img = this.visTex.image as typeof img;
+    }
+    const d = img.data;
+    if (grid) {
+      let ex = this.explored.get(sc.id);
+      if (!ex || ex.length !== n) { ex = new Uint8Array(n); this.explored.set(sc.id, ex); }
+      // 0 nunca visto, 1 lembrança, 2 cinza, 3 penumbra, 4 normal
+      for (let i = 0; i < n; i++) {
+        if (grid[i]) ex[i] = 1;
+        d[i * 4] = (grid[i] ? grid[i] + 1 : ex[i]) * 60;
+      }
+      this.ascii.uniforms.uVisMode.value = 1;
+    } else {
+      for (let i = 0; i < n; i++) d[i * 4] = light[i] * 60;
+      this.ascii.uniforms.uVisMode.value = 2;
+    }
+    this.ascii.uniforms.uMapSize.value.set(sc.w, sc.h);
+    this.visTex.needsUpdate = true;
+    // baús e sacos: só depois de vistos
+    for (const [, b] of this.boxes) {
+      const x = Math.floor(b.obj.position.x), y = Math.floor(b.obj.position.z);
+      b.obj.visible = !grid || !!this.explored.get(sc.id)?.[y * sc.w + x];
+    }
+  }
 
   setDensity(px: number) {
     this.cellSize.set(px, Math.round(px * 1.5));
@@ -370,7 +443,7 @@ export class Renderer {
       if (c.sceneId !== sc.id) continue;
       seen.add(c.id);
       let v = this.views.get(c.id);
-      const key = lookKey(c) + (c.kind === 'pc' && sc.ambient !== 'day' ? '|light' : '');
+      const key = lookKey(c) + (c.light && !c.dead && sc.ambient !== 'day' ? '|' + c.light : '');
       if (!v) {
         v = this.makeView(c, key, sc);
         this.views.set(c.id, v);
@@ -405,9 +478,12 @@ export class Renderer {
     fig.root.position.set(c.x + 0.5, 0, c.y + 0.5);
     this.creatureGroup.add(fig.root);
     let carry: THREE.PointLight | null = null;
-    if (c.kind === 'pc' && sc.ambient !== 'day' && !c.dead) {
-      // luz de tocha carregada: alta e suave, para iluminar em volta sem estourar o chão sob os pés
-      carry = new THREE.PointLight('#ffbf85', sc.ambient === 'dungeon' ? 2.6 : 1.4, sc.ambient === 'dungeon' ? 9 : 6, 1.25);
+    const src = c.light && !c.dead && sc.ambient !== 'day' ? LIGHT_SOURCES[c.light] : null;
+    if (src) {
+      // luz carregada (tocha, lanterna, magia): alta e suave, alcance = luz plena + penumbra (em quadrados)
+      const reach = (src.bright + src.dim) / 5;
+      const color = c.light === 'light_spell' ? '#dfe8ff' : '#ffbf85';
+      carry = new THREE.PointLight(color, (sc.ambient === 'dungeon' ? 2.6 : 1.4) * Math.min(1.3, reach / 8), reach * 0.75, 1.25);
       carry.position.set(0.25, 2.6, 0.2);
       fig.root.add(carry);
     }
@@ -514,9 +590,16 @@ export class Renderer {
     if (this.keys.has('s') || this.keys.has('arrowdown')) ky -= 1;
     if (this.keys.has('a') || this.keys.has('arrowleft')) kx -= 1;
     if (this.keys.has('d') || this.keys.has('arrowright')) kx += 1;
-    if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
-    if (this.keys.has('q')) this.tAz += dt * 1.6;
-    if (this.keys.has('e')) this.tAz -= dt * 1.6;
+    const fv = this.followId ? this.views.get(this.followId) : null;
+    if (fv) {
+      this.tTarget.set(fv.pos.x, 0, fv.pos.z);
+      this.tAz = FOLLOW_AZ;
+      this.tPitch = FOLLOW_PITCH;
+    } else {
+      if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
+      if (this.keys.has('q')) this.tAz += dt * 1.6;
+      if (this.keys.has('e')) this.tAz -= dt * 1.6;
+    }
 
     const k = 1 - Math.exp(-dt * 9);
     this.target.lerp(this.tTarget, k);
@@ -526,6 +609,9 @@ export class Renderer {
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist, this.target.z - Math.cos(this.az) * cp * this.dist);
     this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld();
+    this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
+    this.ascii.uniforms.uInvVP.value.copy(this.invVP);
 
     // chamas e luzes tremulando
     for (const f of this.flames) {
@@ -584,9 +670,12 @@ export class Renderer {
         }
       }
       for (const f of fig.fires) f.rotation.z = Math.sin(t * 8) * 0.05;
+      // fora da visão de quem joga: some (figura e nome)
+      const seen = this.isVisible(v.id);
+      fig.root.visible = seen;
       // rótulo
       const p = this.project(v.pos.clone().setY(fig.height + 0.18));
-      const visible = !p.behind && p.x > -50 && p.x < r.width + 50 && p.y > -30 && p.y < r.height + 30;
+      const visible = seen && !p.behind && p.x > -50 && p.x < r.width + 50 && p.y > -30 && p.y < r.height + 30;
       v.label.style.display = visible ? 'block' : 'none';
       if (visible) v.label.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
       v.label.classList.toggle('selected', this.view.selectedId === v.id);

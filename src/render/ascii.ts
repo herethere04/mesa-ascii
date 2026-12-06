@@ -31,6 +31,11 @@ export function makeAsciiMaterial(atlas: GlyphAtlas) {
       uRaw: { value: 0 },
       uExposure: { value: 1.0 },
       uBgFill: { value: 0.16 },
+      // névoa de guerra / luz: 0 desligado, 1 visão do jogador, 2 mapa de luz do mestre
+      tVis: { value: null },
+      uVisMode: { value: 0 },
+      uMapSize: { value: new THREE.Vector2(1, 1) },
+      uInvVP: { value: new THREE.Matrix4() },
     },
     vertexShader: /* glsl */ `
       out vec2 vUv;
@@ -39,9 +44,20 @@ export function makeAsciiMaterial(atlas: GlyphAtlas) {
       precision highp float;
       in vec2 vUv;
       out vec4 outColor;
-      uniform sampler2D tColor, tInfo, tDepth, tAtlas, tRamps;
-      uniform vec2 uRes, uCell;
-      uniform float uTime, uRain, uGrid, uNear, uFar, uRaw, uExposure, uBgFill;
+      uniform sampler2D tColor, tInfo, tDepth, tAtlas, tRamps, tVis;
+      uniform vec2 uRes, uCell, uMapSize;
+      uniform float uTime, uRain, uGrid, uNear, uFar, uRaw, uExposure, uBgFill, uVisMode;
+      uniform mat4 uInvVP;
+
+      // nível de visão/luz do quadrado do mapa sob esta célula (posição reconstruída pela profundidade)
+      float visAt(vec2 uv){
+        float z = texture(tDepth, uv).r;
+        if (z > 0.99999) return -1.0;
+        vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+        vec2 p = floor(w.xz / w.w);
+        if (p.x < 0.0 || p.y < 0.0 || p.x >= uMapSize.x || p.y >= uMapSize.y) return 0.0;
+        return floor(texelFetch(tVis, ivec2(p), 0).r * 255.0 / 60.0 + 0.5);
+      }
 
       float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
       float h31(vec3 p){ return h21(p.xy + p.z * 17.17); }
@@ -215,6 +231,22 @@ export function makeAsciiMaterial(atlas: GlyphAtlas) {
         float gl = dot(outc, vec3(0.299, 0.587, 0.114));
         outc = mix(vec3(gl), outc, 0.8);
         outc *= mix(vec3(0.88, 0.94, 1.1), vec3(1.07, 1.0, 0.88), smoothstep(0.04, 0.45, gl));
+        // ---- luz e visão
+        if (uVisMode > 0.5) {
+          float vl = visAt(cuv);
+          float g2 = dot(outc, vec3(0.299, 0.587, 0.114));
+          if (uVisMode < 1.5) {
+            // jogador: 0 nunca visto, 1 lembrança, 2 visão no escuro (cinza), 3 penumbra, 4 normal
+            if (vl > -0.5 && vl < 0.5) outc = vec3(0.0);
+            else if (vl < 1.5 && vl > 0.5) outc = vec3(g2) * vec3(0.55, 0.6, 0.75) * 0.32;
+            else if (vl < 2.5 && vl > 1.5) outc = vec3(g2) * vec3(0.85, 0.9, 1.0) * 0.85;
+            else if (vl < 3.5 && vl > 2.5) outc = mix(vec3(g2), outc, 0.6) * 0.72;
+          } else {
+            // mestre: escuridão e penumbra marcadas de leve (vê tudo)
+            if (vl > -0.5 && vl < 0.5) outc = mix(vec3(g2), outc, 0.45) * vec3(0.72, 0.76, 0.9);
+            else if (vl < 1.5 && vl > 0.5) outc = mix(vec3(g2), outc, 0.75) * 0.9;
+          }
+        }
         // vinheta
         vec2 v = vUv - 0.5;
         outc *= 1.0 - dot(v, v) * 1.25;

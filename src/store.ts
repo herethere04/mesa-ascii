@@ -50,6 +50,8 @@ export interface UiState {
   contextMenu: { x: number; y: number; cell: { x: number; y: number } } | null;
   combatPreselect: string[];
   view: 'ascii' | 'raw';
+  /** Mestre: ver a mesa pela visão desta criatura (névoa e luz como o jogador). */
+  dmVisionId: string | null;
 }
 
 function loadKey(): string {
@@ -90,6 +92,7 @@ export const ui = createStore<UiState>({
   contextMenu: null,
   combatPreselect: [],
   view: 'ascii',
+  dmVisionId: null,
 });
 
 // Eventos efêmeros (dados rolando, avisos, golpes) para animação.

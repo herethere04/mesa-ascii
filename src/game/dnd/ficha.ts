@@ -585,6 +585,8 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     conditions: [],
     sheetId: s.id,
     raceName: [race?.name, raceOf(s).sub?.id !== 'padrao' ? raceOf(s).sub?.name : null].filter(Boolean).join(' · '),
+    // sentidos da raça (Visão no Escuro 18 m, Superior 36 m...); humanos ficam com visão normal
+    senses: darkvision(s) ? { darkvision: darkvision(s) } : {},
     spellcasting: main || racialSpells(s).length || s.raceCantrip
       ? {
           ability: main?.sc.ability ?? 'cha',

@@ -4,6 +4,7 @@ import { d20, fmtMod, maxOf, rnd, roll } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
 import { dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
 import { monsterToCreature, splitDamage } from './dnd/monstros';
+import { canSee, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
 
 // O motor de regras. Roda SOMENTE no computador do mestre (o anfitrião).
 // Jogadores mandam "intenções"; aqui elas são validadas e aplicadas.
@@ -280,12 +281,19 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const info = attackInfo(a, intent.weapon ?? 'main');
       const dd = dist(a.x, a.y, t.x, t.y);
       if (dd > info.longRange) return fail(`${t.name} está fora de alcance (${dd} quadrados).`);
-      let adv: 'adv' | 'dis' | null = null;
+      // vantagem e desvantagem se anulam, não importa quantas fontes de cada
+      const advWhy: string[] = [], disWhy: string[] = [];
       if (info.ranged) {
         const enemyAdjacent = Object.values(s.creatures).some((o) => o.sceneId === a.sceneId && !o.dead && o.hostile !== a.hostile && o.id !== a.id && dist(o.x, o.y, a.x, a.y) <= 1);
-        if (dd > info.range || enemyAdjacent) adv = 'dis';
+        if (dd > info.range) disWhy.push('alcance longo');
+        if (enemyAdjacent) disWhy.push('inimigo adjacente');
       }
-      if (t.conditions.includes('inconsciente')) adv = adv === 'dis' ? null : 'adv';
+      if (t.conditions.includes('inconsciente')) advWhy.push('alvo inconsciente');
+      // luz e visão: atacar quem você não vê / ser atacado por quem você não vê
+      const light = lightGrid(s, a.sceneId);
+      if (!canSee(s, a, t, light)) disWhy.push(`não vê ${t.name}`);
+      if (!canSee(s, t, a, light)) advWhy.push(`${t.name} não o vê`);
+      const adv: 'adv' | 'dis' | null = advWhy.length && !disWhy.length ? 'adv' : disWhy.length && !advWhy.length ? 'dis' : null;
       const r = d20(adv);
       const total = r.value + info.toHit;
       const ac = armorClass(t);
@@ -294,7 +302,8 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (s.combat && isTurnOf(s, a.id)) s.combat.actionUsed = true;
       a.facing = Math.atan2(t.x - a.x, t.y - a.y);
       events.push({ k: 'attack', id: a.id, target: t.id });
-      const advTxt = adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}: ${r.rolls.join('/')})` : '';
+      const advTxt = adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}, ${(adv === 'adv' ? advWhy : disWhy).join(', ')}: ${r.rolls.join('/')})`
+        : advWhy.length && disWhy.length ? ` (vantagem e desvantagem se anulam: ${[...advWhy, ...disWhy].join(', ')})` : '';
       events.push({ k: 'dice', to: 'all', who: a.name, label: `Ataque (${info.name})`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad' });
       if (!hit) {
         log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
@@ -348,7 +357,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       } else if (save && extraText) {
         extraText += ` (${save.text})`;
       }
-      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}`);
+      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
       events.push({ k: 'dice', to: 'all', who: a.name, label: crit ? 'Dano CRÍTICO' : 'Dano', value: dmgTotal, detail: dmgText, tone: 'bad' });
       damage(s, t, dmgTotal, events, crit);
       return { ok: true, events };
@@ -393,6 +402,9 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         dc = passivePerception(victim);
         dcText = `Percepção passiva ${dc}`;
       }
+      // penumbra (ou só a visão no escuro) atrapalha quem tenta perceber: desvantagem, ou −5 na passiva
+      const seen = visionGrid(s, victim)[thief.y * s.scenes[thief.sceneId].w + thief.x];
+      if (seen === SEEN_DIM || seen === SEEN_GRAY) { dc -= 5; dcText += ' −5 (penumbra)'; }
       const success = total >= dc;
       const what = gold ? 'moedas' : ITEMS[target!.it.itemId].name;
       const thiefTo = addressOf(thief);
@@ -724,6 +736,29 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
 
     case 'dm.setWeather':
       s.scenes[s.activeSceneId].weather = intent.weather;
+      return { ok: true, events };
+
+    case 'light': {
+      const c = s.creatures[intent.id];
+      if (!c || !owns(s, ctx, c.id)) return fail('Criatura inválida.');
+      if (c.dead) return fail(`${c.name} está morto.`);
+      if (intent.source === null) {
+        if (!c.light) return { ok: true, events };
+        log(s, 'system', `${c.name} apaga ${LIGHT_SOURCES[c.light].name.toLowerCase()}.`);
+        c.light = undefined;
+        return { ok: true, events };
+      }
+      const src = LIGHT_SOURCES[intent.source];
+      if (!src) return fail('Fonte de luz desconhecida.');
+      if (!ctx.isDm && !lightOptions(c).includes(intent.source)) return fail(src.item ? `${c.name} não tem ${ITEMS[src.item]?.name ?? src.name}.` : `${c.name} não conhece o truque ${src.name}.`);
+      c.light = intent.source;
+      log(s, 'system', `${c.name} acende ${src.name.toLowerCase()}: luz plena em ${(src.bright * 0.3).toLocaleString('pt-BR')} m e penumbra por mais ${(src.dim * 0.3).toLocaleString('pt-BR')} m.`);
+      return { ok: true, events };
+    }
+
+    case 'dm.setMoonlight':
+      s.scenes[s.activeSceneId].moonlight = intent.on;
+      log(s, 'system', intent.on ? 'Lua cheia: a noite fica em penumbra.' : 'A lua se esconde: a noite volta à escuridão.');
       return { ok: true, events };
 
     case 'dm.setAmbient':
