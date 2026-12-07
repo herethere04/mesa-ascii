@@ -43,7 +43,7 @@ function withoutClass(s: CharacterSheet, cid: string): Partial<CharacterSheet> {
 }
 
 /** Problemas que impedem salvar, por etapa. */
-function problems(s: CharacterSheet): Partial<Record<StepId, string[]>> {
+export function problems(s: CharacterSheet): Partial<Record<StepId, string[]>> {
   const out: Partial<Record<StepId, string[]>> = {};
   const add = (k: StepId, m: string) => (out[k] ??= []).push(m);
   const { race, sub } = raceOf(s);

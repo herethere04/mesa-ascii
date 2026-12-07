@@ -114,6 +114,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-06 | Luzes da cena com contagem estável (apagadas = intensidade 0) | Mudar o número de luzes recompila todos os shaders do Three.js e causava travadas. |
 | 2026-12-06 | Névoa e grade aplicadas no mesmo passe final para ASCII e 3D | Um só lugar para as regras de visão; o modo 3D mostra o mesmo que o ASCII. |
 | 2026-12-06 | Câmera do jogador gira e inclina com o direito, sempre presa ao personagem; mestre arrasta o mapa com o esquerdo e gira/inclina com o direito | Pedido do dono. O jogador não leva a câmera para longe do personagem. |
+| 2026-12-07 | Personagens prontos (3º nível) entram uma vez na biblioteca de todo jogador | Pedido do dono, para testar sem criar ficha; apagáveis e reponíveis. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -208,6 +209,15 @@ transmite o novo `GameState` → todos re-renderizam.
   soltar após arrastar não conta como clique; a ferramenta Terreno continua pintando); arrastar com o
   direito gira (de lado) e inclina (para cima/baixo) a câmera.
 - Ajuda (jogador e mestre) atualizada. Testado no navegador.
+
+### 2026-12-07: personagens prontos para testar
+- `src/game/dnd/prontos.ts`: três fichas de 3º nível que passam na validação do criador:
+  Tomas Reiner (humano guerreiro campeão, sem visão no escuro, tochas), Hilda Pedraferro (anã da
+  colina clériga da vida, visão no escuro 18 m, cura) e Pip Folhaseca (halfling pés-leves ladino ladrão,
+  lanterna, furto).
+- Entram sozinhas na biblioteca do jogador na primeira vez (flag `mesa-prontos-v1`); apagar não as traz
+  de volta, mas há um link "repor personagens prontos de teste". O cartão mostra "pronto para testar".
+- Testado no navegador: as três aparecem e a clériga entra na mesa com 27 PV e CA 15.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { app, useStore } from '../store';
 import { joinGame } from '../net/session';
-import { deleteChar, listChars, saveSheet, updateChar, type CharEntry } from '../net/characters';
+import { addPremades, deleteChar, listChars, missingPremades, saveSheet, updateChar, type CharEntry } from '../net/characters';
 import { DND_CLASS } from '../game/dnd/dados';
 import { classLabel, raceOf, type CharacterSheet } from '../game/dnd/ficha';
 import { CharacterCreator } from './criador/CharacterCreator';
@@ -14,7 +14,7 @@ import { Crumbs, Mode } from './menuParts';
 
 export function MenuPlayer({ onBack }: { onBack: () => void }) {
   const connecting = useStore(app, (s) => s.connecting);
-  const [chars, setChars] = useState(listChars());
+  const [chars, setChars] = useState(() => { addPremades(); return listChars(); });
   const [sel, setSel] = useState<string | null>(chars[0]?.id ?? null);
   const [editing, setEditing] = useState<CharacterSheet | 'new' | null>(chars.length === 0 ? 'new' : null);
   const [viewing, setViewing] = useState<CharacterSheet | null>(null);
@@ -58,6 +58,11 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
           <span>nova ficha (Livro do Jogador)</span>
         </button>
       </div>
+      {missingPremades().length > 0 && (
+        <button className="link small" style={{ marginTop: 4 }} onClick={() => { addPremades(true); setChars(listChars()); }}>
+          + repor personagens prontos de teste ({missingPremades().map((p) => p.name).join(', ')})
+        </button>
+      )}
 
       <div className="card" style={{ marginTop: 10 }}>
         <h4>Entrar numa mesa</h4>
@@ -128,7 +133,7 @@ function CharCard({ c, on, onClick, onDelete, onView, onEdit }: {
       onKeyDown={(e) => e.key === 'Enter' && onClick()}>
       <b>{c.name}</b>
       <span>{[race?.name, s ? classLabel(s) : cl?.name ?? c.classId].filter(Boolean).join(' · ')}{s && s.classes.length > 1 ? ` · nível ${s.level}` : ''}</span>
-      <span className="dim">{c.lastPlayedAt ? `jogou em ${new Date(c.lastPlayedAt).toLocaleDateString('pt-BR')}` : 'ainda não jogou'}</span>
+      <span className="dim">{c.id.startsWith('pronto-') ? 'pronto para testar · ' : ''}{c.lastPlayedAt ? `jogou em ${new Date(c.lastPlayedAt).toLocaleDateString('pt-BR')}` : 'ainda não jogou'}</span>
       <span className="char-actions">
         {onView && <button className="link" onClick={(e) => { e.stopPropagation(); onView(); }}>ficha</button>}
         {onEdit && <button className="link" onClick={(e) => { e.stopPropagation(); onEdit(); }}>editar</button>}

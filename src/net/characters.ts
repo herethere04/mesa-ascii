@@ -1,4 +1,5 @@
 import { migrateSheet, type CharacterSheet } from '../game/dnd/ficha';
+import { PREMADE_SHEETS } from '../game/dnd/prontos';
 
 // Personagens do jogador, guardados no navegador dele (biblioteca local).
 // Cada entrada guarda a ficha completa de D&D 5e (Livro do Jogador 2014).
@@ -48,4 +49,21 @@ export function updateChar(id: string, patch: Partial<CharEntry>) {
 
 export function deleteChar(id: string) {
   write(listChars().filter((c) => c.id !== id));
+}
+
+const PREMADE_KEY = 'mesa-prontos-v1';
+
+/** Personagens prontos que faltam na biblioteca (apagados ou nunca adicionados). */
+export function missingPremades(): CharacterSheet[] {
+  const have = new Set(listChars().map((c) => c.id));
+  return PREMADE_SHEETS.filter((s) => !have.has(s.id));
+}
+
+/** Põe os personagens prontos na biblioteca. Sem `force`, só na primeira vez (apagar não os traz de volta). */
+export function addPremades(force = false) {
+  if (!force && localStorage.getItem(PREMADE_KEY)) return;
+  localStorage.setItem(PREMADE_KEY, '1');
+  const list = listChars();
+  const add = missingPremades().map((sheet): CharEntry => ({ id: sheet.id, name: sheet.name, classId: sheet.classId, createdAt: Date.now(), sheet }));
+  write([...list, ...add]);
 }
