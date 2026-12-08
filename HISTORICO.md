@@ -115,6 +115,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-06 | Névoa e grade aplicadas no mesmo passe final para ASCII e 3D | Um só lugar para as regras de visão; o modo 3D mostra o mesmo que o ASCII. |
 | 2026-12-06 | Câmera do jogador gira e inclina com o direito, sempre presa ao personagem; mestre arrasta o mapa com o esquerdo e gira/inclina com o direito | Pedido do dono. O jogador não leva a câmera para longe do personagem. |
 | 2026-12-07 | Personagens prontos (3º nível) entram uma vez na biblioteca de todo jogador | Pedido do dono, para testar sem criar ficha; apagáveis e reponíveis. |
+| 2026-12-08 | Eventos do motor passam por uma fila de apresentação; a tela congela o estado anterior enquanto o dado rola | O resultado não pode aparecer antes do dado parar; o motor continua instantâneo e autoritativo. |
+| 2026-12-08 | Durante o combate, jogador fora da iniciativa não anda | Evita gente andando livre no meio do combate; o mestre põe na iniciativa. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -219,6 +221,24 @@ transmite o novo `GameState` → todos re-renderizam.
   de volta, mas há um link "repor personagens prontos de teste". O cartão mostra "pronto para testar".
 - Testado no navegador: as três aparecem e a clériga entra na mesa com 27 PV e CA 15.
 
+### 2026-12-08: combate mais lento e visual, tabela de iniciativa e painel do personagem
+- Palco dos dados (`src/ui/DiceStage.tsx`, `src/ui/present.ts`): ataque, dano, iniciativa, poções e
+  `/r` rolam num quadro no alto da tela, com o formato do dado (d4 a d20), número girando até parar,
+  conta (d20 + bônus vs CA) e resultado (ACERTOU, ERROU, CRÍTICO!, FALHA CRÍTICA). O dado descartado da
+  vantagem aparece riscado. Clique pula. ~4 s por ataque com acerto.
+- Enquanto o dado rola, a tela mostra o estado de antes (`stage.frozen`): vida, morte, registro e ordem
+  de iniciativa só mudam quando o dado para. Com dados, o anfitrião manda os eventos antes do estado.
+- Motor: eventos de dado com as faces (`faces`, `mod`, `vs`, `outcome`), evento `turn` (aviso grande
+  "SUA VEZ" / "Vez de X", seleciona e centraliza quem joga). `RollResult.dice` guarda cada dado.
+- Tabela de iniciativa na direita, abaixo do registro: ordem, total, d20 + DES, empate mostra a
+  Destreza, destaque de quem joga, ação/bônus/movimento restantes, fim do turno / próximo turno.
+- Turnos corrigidos: remover ou matar quem está na vez (ou antes dele) não pula mais a vez errada;
+  entrar no combate segue o desempate por Destreza; jogador fora da iniciativa não anda durante o
+  combate; clicar num inimigo na tabela não troca o painel do jogador.
+- Painel do personagem embaixo: PV, CA, deslocamento, mão direita/esquerda (arma com bônus e dano,
+  escudo, tocha acesa), armadura, luz e ações do turno. Jogador vê só o próprio; mestre, o selecionado.
+- Testado: motor (turnos com remoções e mortes) e navegador com mestre + jogador.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -236,6 +256,8 @@ transmite o novo `GameState` → todos re-renderizam.
       como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
 - [ ] Conferir o ângulo inicial e a distância da câmera do jogador com os vídeos de referência.
 - [ ] Sons ambientes e de dados.
+- [ ] Ações bônus e Ataque Extra/Ataques múltiplos dos monstros contando no turno.
+- [ ] Aviso quando o navegador desenha sem placa de vídeo e um modo leve para PCs fracos.
 - [ ] Editor de itens personalizados pela UI.
 - [ ] Efeitos de condições no combate (envenenado, paralisado...) e ações especiais do bestiário
       (sopros, lamento, olhar) com área e teste automáticos.

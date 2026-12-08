@@ -102,3 +102,39 @@ export const events = {
   emit: (e: GameEvent) => evSubs.forEach((f) => f(e)),
   on: (f: EvListener) => { evSubs.add(f); return () => { evSubs.delete(f); }; },
 };
+
+// Palco: enquanto os dados rolam, a tela mostra o estado de ANTES da rolagem (`frozen`);
+// o resultado (dano, PV, mortes, ordem de iniciativa) só aparece quando o dado para.
+export interface StageRoll {
+  key: number;
+  who: string;
+  label: string;
+  value: number;
+  detail: string;
+  tone?: 'good' | 'bad' | 'info';
+  faces: { sides: number; value: number; dropped?: boolean }[];
+  mod?: number;
+  vs?: number;
+  vsLabel?: string;
+  outcome?: string;
+  /** Iniciativa: várias criaturas rolando juntas. */
+  rows?: { id?: string; who: string; value: number; roll: number; mod: number }[];
+  /** Momento em que os dados param (ms, performance.now). */
+  landAt: number;
+}
+
+export const stage = createStore<{ frozen: GameState | null; roll: StageRoll | null; banner: { key: number; text: string; mine: boolean; round: number } | null }>({
+  frozen: null,
+  roll: null,
+  banner: null,
+});
+
+/** O estado que a tela mostra agora (o congelado durante a rolagem, senão o mais novo). */
+export const shownGame = (): GameState | null => stage.get().frozen ?? app.get().game;
+
+// Eventos já "apresentados" (na hora certa da animação): quem desenha escuta este.
+const shownSubs = new Set<EvListener>();
+export const shownEvents = {
+  emit: (e: GameEvent) => shownSubs.forEach((f) => f(e)),
+  on: (f: EvListener) => { shownSubs.add(f); return () => { shownSubs.delete(f); }; },
+};

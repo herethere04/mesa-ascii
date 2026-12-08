@@ -4,6 +4,8 @@ export interface RollResult {
   expr: string;
   total: number;
   rolls: number[];
+  /** Cada dado rolado, com o número de lados (para a animação). */
+  dice: { sides: number; value: number }[];
   mod: number;
   text: string; // "2d6+3 = [4, 2] + 3 = 9"
 }
@@ -20,6 +22,7 @@ export function roll(expr: string, critDouble = false): RollResult {
   let total = 0;
   let mod = 0;
   const rolls: number[] = [];
+  const dice: { sides: number; value: number }[] = [];
   const shown: string[] = [];
   for (const part of parts) {
     const sign = part.startsWith('-') ? -1 : 1;
@@ -37,6 +40,7 @@ export function roll(expr: string, critDouble = false): RollResult {
       const sum = kept.reduce((a, b) => a + b, 0);
       total += sign * sum;
       rolls.push(...rs);
+      dice.push(...rs.map((value) => ({ sides, value })));
       shown.push(`${sign < 0 ? '- ' : shown.length ? '+ ' : ''}[${rs.join(', ')}]`);
     } else {
       const n = parseInt(body, 10);
@@ -47,7 +51,7 @@ export function roll(expr: string, critDouble = false): RollResult {
       }
     }
   }
-  return { expr, total, rolls, mod, text: `${expr} = ${shown.join(' ')} = ${total}` };
+  return { expr, total, rolls, dice, mod, text: `${expr} = ${shown.join(' ')} = ${total}` };
 }
 
 /** d20 com vantagem/desvantagem. */

@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { app, events, ui, useStore, type Tool } from '../store';
+import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, saveGame, send } from '../net/session';
 import { currentCombatant, attackInfo, attackOptions, visibleLog, type GameEvent } from '../game/engine';
 import { createPortal } from 'react-dom';
-import { armorClass } from '../game/templates';
+import { armorClass, mod } from '../game/templates';
+import { ITEMS, item } from '../game/items';
 import { listMonsters } from '../net/bestiary';
 import { crLabel } from '../game/dnd/monstros';
 import { Bestiario } from './bestiario/Bestiario';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
-import { containerAt, controllable, creatureAt, moveBudget, screenLight, visibleToMe } from './controller';
+import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe } from './controller';
 import { LIGHT_LABEL, LIGHT_SOURCES, lightOptions, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState } from '../game/types';
@@ -215,82 +216,191 @@ export function LogPanel() {
   );
 }
 
-// ------------------------------------------------------------------ iniciativa
+// ------------------------------------------------------------------ iniciativa (tabela na direita)
 
-export function InitiativeBar() {
+const ft = (feet: number) => `${(feet * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
+
+export function InitiativeTable() {
   const g = useGame();
   const isDm = useIsDm();
+  const [open, setOpen] = useState(true);
   if (!g?.combat) return null;
+  const cb = g.combat;
   const cur = currentCombatant(g);
-  const mine = cur && controllable(g, cur.id);
+  const mine = !!cur && controllable(g, cur.id) && !isDm;
+  const curSeen = !!cur && (isDm || visibleToMe(g, cur));
   return (
-    <div className="initbar">
-      <div className="round">RODADA {g.combat.round}</div>
-      <div className="order">
-        {g.combat.order.map((o, i) => {
-          const c = g.creatures[o.creatureId];
-          if (!c) return null;
-          // quem o jogador não vê aparece só como um vulto na ordem de iniciativa
-          const seen = isDm || visibleToMe(g, c);
-          return (
-            <div key={o.creatureId} className={`ini ${i === g.combat!.turn ? 'cur' : ''} ${c.hostile ? 'hostile' : c.kind === 'pc' ? 'pc' : ''}`} onClick={() => { if (!seen) return; ui.set({ selectedId: c.id }); (window as unknown as { __r: Renderer }).__r?.focus(c.x, c.y); }}>
-              <span className="n">{o.initiative}</span>
-              <span className="nm">{seen ? c.name : '??? (na escuridão)'}</span>
-              {seen && <span className="hp"><span style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></span>}
+    <div className={`inittable ${open ? '' : 'closed'}`}>
+      <div className="phead" onClick={() => setOpen(!open)}>INICIATIVA · RODADA {cb.round} {open ? '[-]' : '[+]'}</div>
+      {open && (
+        <>
+          <table>
+            <thead><tr><th /><th>nome</th><th title="d20 + Destreza">ini</th><th>d20</th><th>PV</th></tr></thead>
+            <tbody>
+              {cb.order.map((o, i) => {
+                const c = g.creatures[o.creatureId];
+                if (!c) return null;
+                // quem o jogador não vê aparece só como um vulto
+                const seen = isDm || visibleToMe(g, c);
+                const own = controllable(g, c.id);
+                const prev = cb.order[i - 1], next = cb.order[i + 1];
+                const tied = (prev && prev.initiative === o.initiative) || (next && next.initiative === o.initiative);
+                const m = mod(c.abilities.dex);
+                const out = c.conditions.includes('inconsciente');
+                return (
+                  <tr key={o.creatureId}
+                    className={`${i === cb.turn ? 'cur' : ''} ${c.hostile ? 'hostile' : c.kind === 'pc' ? 'pc' : ''} ${out ? 'out' : ''}`}
+                    onClick={() => {
+                      if (!seen) return;
+                      // jogador só seleciona os próprios; os outros só centralizam a câmera
+                      if (own) ui.set({ selectedId: c.id });
+                      (window as unknown as { __r: Renderer }).__r?.focus(c.x, c.y);
+                    }}>
+                    <td className="mk">{i === cb.turn ? '▶' : i + 1}</td>
+                    <td className="nm">{seen ? c.name : '??? (na escuridão)'}{out && seen ? <span className="dim"> (caído)</span> : null}</td>
+                    <td className="n">{o.initiative}</td>
+                    <td className="dim" title={tied && seen ? `Empate: Destreza ${c.abilities.dex}` : undefined}>
+                      {o.roll}{m >= 0 ? `+${m}` : m}{tied && seen ? <span className="tie"> DES {c.abilities.dex}</span> : null}
+                    </td>
+                    <td className="hp">{seen && (isDm || own || c.kind === 'pc')
+                      ? <span className="hpnum">{c.hp}/{c.maxHp}</span>
+                      : seen ? <span className="hpb"><span style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></span> : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {cur && (
+            <div className="itnow">
+              {mine ? <b className="yourturn">SUA VEZ</b> : <span>Vez de <b className="gold">{curSeen ? cur.name : '???'}</b></span>}
+              {(mine || isDm) && (
+                <div className="econ">
+                  <span className={cb.actionUsed ? 'used' : 'free'}>● ação</span>
+                  <span className={cb.bonusUsed ? 'used' : 'free'}>● bônus</span>
+                  <span className={cur.speed - cb.movedSquares > 0 ? 'free' : 'used'}>● mov {ft(Math.max(0, cur.speed - cb.movedSquares))}</span>
+                </div>
+              )}
+              <div className="row">
+                {mine && <button className="primary" onClick={() => send({ t: 'endTurn', id: cur.id })}>fim do turno ›</button>}
+                {isDm && <button className="primary" onClick={() => send({ t: 'dm.nextTurn' })}>próximo turno ›</button>}
+                {isDm && <button className="danger" onClick={() => { if (confirm('Encerrar o combate?')) send({ t: 'dm.endCombat' }); }}>encerrar</button>}
+              </div>
             </div>
-          );
-        })}
-      </div>
-      {(mine || isDm) && cur && (
-        <div className="turnctl">
-          {mine && !isDm ? <b className="yourturn">SUA VEZ</b> : <span>{isDm || visibleToMe(g, cur) ? cur.name : '???'}</span>}
-          <span className="dim">mov {Math.max(0, cur.speed - g.combat.movedSquares) / 5} · ação {g.combat.actionUsed ? 'usada' : 'livre'}</span>
-        </div>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-// ------------------------------------------------------------------ barra de ação do personagem selecionado
+// ------------------------------------------------------------------ painel do personagem (parte de baixo)
 
-export function ActionBar({ renderer }: { renderer: Renderer }) {
+/** De quem é o painel: jogador vê só o próprio (o selecionado, se for dele); mestre vê o selecionado. */
+function panelCreature(g: GameState, selectedId: string | null, isDm: boolean): Creature | null {
+  const sel = selectedId ? g.creatures[selectedId] : null;
+  if (isDm) return sel ?? null;
+  if (sel && controllable(g, sel.id)) return sel;
+  return myCreatures(g).find((c) => c.sceneId === g.activeSceneId) ?? myCreatures(g)[0] ?? null;
+}
+
+function HandSlot({ label, c, slot }: { label: string; c: Creature; slot: 'mainHand' | 'offHand' }) {
+  const it = c.equipment[slot];
+  const d = it ? ITEMS[it.itemId] : undefined;
+  let extra = '';
+  if (d?.type === 'weapon' && d.damage) {
+    const a = attackInfo(c, slot === 'mainHand' ? 'main' : 'off');
+    extra = `${fmtMod(a.toHit)} · ${a.damage}${a.dmgMod ? fmtMod(a.dmgMod) : ''} ${a.damageType}`;
+  } else if (d?.armor?.kind === 'shield') extra = `+${d.armor.base} CA`;
+  // a mão esquerda livre segura a luz acesa
+  const lightHere = !d && slot === 'offHand' && c.light ? LIGHT_SOURCES[c.light].name : '';
+  const twoHanded = slot === 'offHand' && !d && item(c.equipment.mainHand)?.props?.includes('twoHanded');
+  return (
+    <div className="hand">
+      <span className="hl">{label}</span>
+      <span className="hv">{d ? <><span className="ic">{d.icon}</span> {d.name}</> : twoHanded ? <span className="dim">(arma de duas mãos)</span> : lightHere ? <span className="gold">{lightHere} acesa</span> : <span className="dim">vazia</span>}</span>
+      {extra && <span className="hx dim">{extra}</span>}
+    </div>
+  );
+}
+
+export function CharPanel({ renderer }: { renderer: Renderer }) {
   const g = useGame();
+  const isDm = useIsDm();
   const selectedId = useStore(ui, (s) => s.selectedId);
-  if (!g || !selectedId) return null;
-  const c = g.creatures[selectedId];
+  if (!g) return null;
+  const c = panelCreature(g, selectedId, isDm);
   if (!c) return null;
   const ctrl = controllable(g, c.id);
-  const atk = attackInfo(c);
   const budget = moveBudget(g, c.id);
   const sc = g.scenes[c.sceneId];
   const lv = c.sceneId === g.activeSceneId && sc ? screenLight(g)[c.y * sc.w + c.x] : 2;
   const senses = sensesOf(c);
   const lights = ctrl ? lightOptions(c) : [];
+  const cb = g.combat;
+  const inCombat = !!cb?.order.some((o) => o.creatureId === c.id);
+  const myTurn = !!cb && currentCombatant(g)?.id === c.id;
+  const chest = c.equipment.chest ? ITEMS[c.equipment.chest.itemId] : undefined;
+  const natural = c.stat?.attacks.length ? attackOptions(c) : [];
+  const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
   return (
-    <div className="actionbar">
-      <div className="who" onClick={() => renderer.focus(c.x, c.y)}>
-        <div className="nm">{c.name} <span className="dim">{c.className} {c.kind === 'pc' ? `nv ${c.level}` : ''}</span></div>
-        <div className="hpline">
-          <div className="hpbar big"><div style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></div>
-          <span>{c.hp}/{c.maxHp} PV</span>
-          <span>CA {armorClass(c)}</span>
-          <span>{atk.name} {fmtMod(atk.toHit)} · {atk.damage}{fmtMod(atk.dmgMod)}</span>
+    <div className={`charpanel ${myTurn ? 'myturn' : ''}`}>
+      <div className="cp-id" onClick={() => renderer.focus(c.x, c.y)} title="centralizar">
+        <div className="cp-name">{c.name}</div>
+        <div className="dim small">{[c.raceName, c.className, c.kind === 'pc' ? `nv ${c.level}` : ''].filter(Boolean).join(' · ')}</div>
+        <div className={`cp-hp ${pct <= 25 ? 'low' : ''}`}>
+          <div className="cp-hpbar"><div style={{ width: `${pct}%` }} /></div>
+          <span className="cp-hpn">{c.hp}<span className="dim">/{c.maxHp} PV</span></span>
+        </div>
+        <div className="cp-stats">
+          <span title="Classe de Armadura">🛡 CA <b>{armorClass(c)}</b></span>
+          <span title="Deslocamento">» {ft(c.speed)}</span>
           {c.conditions.length > 0 && <span className="cond">{c.conditions.join(', ')}</span>}
         </div>
-        {ctrl && <div className="dim small">{budget.can ? (g.combat && budget.feet < 9999 ? `pode andar ${budget.feet / 5} quadrados` : 'clique no chão para andar') : budget.why}</div>}
+      </div>
+
+      <div className="cp-gear">
+        {natural.length > 0
+          ? natural.slice(0, 3).map(({ key, info }) => (
+            <div key={String(key)} className="hand">
+              <span className="hl">{info.ranged ? 'distância' : 'ataque'}</span>
+              <span className="hv">{info.name}</span>
+              <span className="hx dim">{fmtMod(info.toHit)} · {info.damage}{info.dmgMod ? fmtMod(info.dmgMod) : ''} {info.damageType}</span>
+            </div>
+          ))
+          : <>
+            <HandSlot label="mão direita" c={c} slot="mainHand" />
+            <HandSlot label="mão esquerda" c={c} slot="offHand" />
+          </>}
+        <div className="hand">
+          <span className="hl">armadura</span>
+          <span className="hv">{chest ? chest.name : <span className="dim">nenhuma</span>}</span>
+        </div>
         <div className={`small light-line lv${lv}`} title="Luz no quadrado e sentidos (Livro do Jogador, Luz e Visão)">
           {lv === 2 ? '☀' : lv === 1 ? '◐' : '☾'} {LIGHT_LABEL[lv]}
-          {lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção pela visão' : ''}
-          {lv === 0 && !senses.darkvision && !c.light ? ' · sem luz, não enxerga' : ''}
-          <span className="dim"> · {sensesText(senses)}{c.light ? ` · ${LIGHT_SOURCES[c.light].name.toLowerCase()} acesa` : ''}</span>
+          {lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}
+          {lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''}
+          <span className="dim"> · {sensesText(senses)}</span>
         </div>
       </div>
-      <div className="btns">
-        <button onClick={() => ui.set({ panel: 'sheet', sheetId: c.id })}>ficha [I]</button>
-        {ctrl && !c.dead && (c.light
-          ? <button onClick={() => send({ t: 'light', id: c.id, source: null })}>apagar {LIGHT_SOURCES[c.light].name.toLowerCase()}</button>
-          : lights.map((l) => <button key={l} onClick={() => send({ t: 'light', id: c.id, source: l })} title={`Luz plena ${(LIGHT_SOURCES[l].bright * 0.3).toLocaleString('pt-BR')} m + penumbra ${(LIGHT_SOURCES[l].dim * 0.3).toLocaleString('pt-BR')} m`}>acender {LIGHT_SOURCES[l].name.toLowerCase()}</button>))}
-        {ctrl && g.combat && currentCombatant(g)?.id === c.id && <button className="primary" onClick={() => send({ t: 'endTurn', id: c.id })}>fim do turno</button>}
+
+      <div className="cp-act">
+        {inCombat && cb ? (
+          <div className="econ">
+            {myTurn ? <>
+              <span className={cb.actionUsed ? 'used' : 'free'} title="Ação: atacar, usar poção, furtar">● ação</span>
+              <span className={cb.bonusUsed ? 'used' : 'free'}>● bônus</span>
+              <span className={c.speed - cb.movedSquares > 0 ? 'free' : 'used'}>● {ft(Math.max(0, c.speed - cb.movedSquares))}</span>
+            </> : <span className="dim">aguardando a vez</span>}
+          </div>
+        ) : ctrl ? <div className="dim small">{budget.can ? 'clique no chão para andar' : budget.why}</div> : null}
+        <div className="cp-btns">
+          <button onClick={() => ui.set({ panel: 'sheet', sheetId: c.id })}>ficha [I]</button>
+          {ctrl && !c.dead && (c.light
+            ? <button onClick={() => send({ t: 'light', id: c.id, source: null })}>apagar {LIGHT_SOURCES[c.light].name.toLowerCase()}</button>
+            : lights.slice(0, 2).map((l) => <button key={l} onClick={() => send({ t: 'light', id: c.id, source: l })} title={`Luz plena ${(LIGHT_SOURCES[l].bright * 0.3).toLocaleString('pt-BR')} m + penumbra ${(LIGHT_SOURCES[l].dim * 0.3).toLocaleString('pt-BR')} m`}>acender {LIGHT_SOURCES[l].name.toLowerCase()}</button>))}
+          {ctrl && myTurn && <button className="primary" onClick={() => send({ t: 'endTurn', id: c.id })}>fim do turno ›</button>}
+        </div>
       </div>
     </div>
   );
@@ -399,48 +509,24 @@ export function ContextMenu() {
 
 // ------------------------------------------------------------------ avisos e dados
 
-interface ToastItem { id: number; text: string; tone?: string; dice?: { who: string; label: string; value: number; detail: string } }
+interface ToastItem { id: number; text: string; tone?: string }
 let tid = 0;
 
 export function Toasts() {
   const [items, setItems] = useState<ToastItem[]>([]);
   const key = useStore(app, (s) => s.playerKey);
   const role = useStore(app, (s) => s.role);
-  useEffect(() => events.on((e: GameEvent) => {
-    if (e.k !== 'toast' && e.k !== 'dice') return;
+  useEffect(() => shownEvents.on((e: GameEvent) => {
+    if (e.k !== 'toast') return;
     // no anfitrião, eventos 'dm' são do mestre; no cliente só chegam os nossos
     if (role !== 'dm' && e.to === 'dm') return;
     const id = ++tid;
-    const it: ToastItem = e.k === 'toast' ? { id, text: e.text, tone: e.tone } : { id, text: '', tone: e.tone, dice: { who: e.who, label: e.label, value: e.value, detail: e.detail } };
-    setItems((s) => [...s.slice(-5), it]);
-    setTimeout(() => setItems((s) => s.filter((x) => x.id !== id)), e.k === 'dice' ? 4200 : 3200);
+    setItems((s) => [...s.slice(-5), { id, text: e.text, tone: e.tone }]);
+    setTimeout(() => setItems((s) => s.filter((x) => x.id !== id)), 3200);
   }), [key, role]);
   return (
     <div className="toasts">
-      {items.map((t) => t.dice ? <DiceCard key={t.id} {...t.dice} tone={t.tone} /> : <div key={t.id} className={`toast ${t.tone ?? ''}`}>{t.text}</div>)}
-    </div>
-  );
-}
-
-function DiceCard({ who, label, value, detail, tone }: { who: string; label: string; value: number; detail: string; tone?: string }) {
-  const [shown, setShown] = useState(Math.ceil(Math.random() * 20));
-  const [done, setDone] = useState(false);
-  useEffect(() => {
-    let n = 0;
-    const iv = setInterval(() => {
-      n++;
-      if (n > 9) { setShown(value); setDone(true); clearInterval(iv); }
-      else setShown(Math.ceil(Math.random() * Math.max(20, value + 5)));
-    }, 45);
-    return () => clearInterval(iv);
-  }, [value]);
-  return (
-    <div className={`dicecard ${tone ?? ''} ${done ? 'done' : ''}`}>
-      <div className="dv">{shown}</div>
-      <div>
-        <div className="dl"><b>{who}</b> · {label}</div>
-        <div className="dd dim">{detail}</div>
-      </div>
+      {items.map((t) => <div key={t.id} className={`toast ${t.tone ?? ''}`}>{t.text}</div>)}
     </div>
   );
 }

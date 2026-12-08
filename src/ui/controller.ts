@@ -1,6 +1,6 @@
 import type { Renderer, PointerInfo } from '../render/Renderer';
 import type { GameState, PropKind, TileCode } from '../game/types';
-import { app, events, ui } from '../store';
+import { app, events, shownGame, ui } from '../store';
 import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
 import { currentCombatant } from '../game/engine';
@@ -103,7 +103,7 @@ export function screenLight(g: GameState) { return vision(g).light; }
 let appliedKey = '';
 /** Manda a névoa para o renderizador só quando ela muda (nada de recalcular a cada movimento do mouse). */
 export function applyVision(r: Renderer) {
-  const g = app.get().game;
+  const g = shownGame();
   if (!g) return;
   const v = vision(g);
   if (v.key === appliedKey && r.visionKey === appliedKey) return;
@@ -128,8 +128,11 @@ export function moveBudget(g: GameState, id: string): { can: boolean; feet: numb
   if (g.combat && g.combat.order.some((o) => o.creatureId === id)) {
     const cur = currentCombatant(g);
     if (cur?.id !== id) return { can: isDm, feet: isDm ? 9999 : 0, why: 'Aguarde seu turno' };
-    return { can: true, feet: c.speed - g.combat.movedSquares };
+    const left = c.speed - g.combat.movedSquares;
+    return left > 0 ? { can: true, feet: left } : { can: isDm, feet: isDm ? 9999 : 0, why: 'Sem deslocamento neste turno' };
   }
+  if (c.conditions.includes('inconsciente')) return { can: false, feet: 0, why: `${c.name} está inconsciente` };
+  if (g.combat && !isDm && c.sceneId === g.activeSceneId) return { can: false, feet: 0, why: 'Combate: peça ao mestre para entrar na iniciativa' };
   if (isDm || g.rules.freeMoveOutOfCombat || g.canMove[id]) return { can: true, feet: 9999 };
   return { can: false, feet: 0, why: 'Aguardando o mestre liberar o movimento' };
 }
@@ -144,7 +147,7 @@ function getReach(g: GameState, id: string, feet: number): Reach {
 }
 
 export function updateView(r: Renderer) {
-  const g = app.get().game;
+  const g = shownGame();
   if (!g) return;
   const u = ui.get();
   const v = r.view;
@@ -186,7 +189,7 @@ const brushCells = (x: number, y: number, n: number) => {
 };
 
 export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') {
-  const g = app.get().game;
+  const g = shownGame();
   if (!g) return;
   const u = ui.get();
   const isDm = app.get().role === 'dm';

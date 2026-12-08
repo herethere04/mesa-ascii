@@ -4,6 +4,7 @@ import { createPc } from '../game/templates';
 import { migrateSheet, sheetToCreature, type CharacterSheet } from '../game/dnd/ficha';
 import { blockGrid } from '../game/grid';
 import { app, events, ui } from '../store';
+import { freezeAt, present, resetStage } from '../ui/present';
 import { makeLocalTransport, makePeerTransport, type Msg, type Transport } from './transport';
 
 // Sessão de rede. O mestre é o anfitrião e dono do estado ("autoridade").
@@ -59,18 +60,20 @@ function autosave() {
 
 // ------------------------------------------------------------------ anfitrião (mestre)
 
-function routeEvents(evs: GameEvent[]) {
+/** Para quem cada evento vai: manda aos jogadores e devolve os que o mestre vê aqui. */
+function sendEvents(evs: GameEvent[]): GameEvent[] {
   const me = app.get();
+  const local: GameEvent[] = [];
   for (const e of evs) {
     const to = 'to' in e ? e.to : 'all';
     // mestre vê tudo que é 'all' ou 'dm'
-    if (to === 'all' || to === 'dm') events.emit(e);
+    if (to === 'all' || to === 'dm' || to === me.playerKey) local.push(e);
     if (!transport) continue;
     for (const [peer, key] of peerToKey) {
       if (to === 'all' || to === key) transport.send({ type: 'event', event: e }, peer);
     }
-    if (to === me.playerKey && to !== 'dm' && to !== 'all') events.emit(e);
   }
+  return local;
 }
 
 function broadcastState() {
@@ -79,15 +82,29 @@ function broadcastState() {
   transport.send({ type: 'state', state: g });
 }
 
+/** Ações que rolam dados na tela: a tela segura o estado de antes até o dado parar. */
+const STAGED = new Set<Intent['t']>(['attack', 'roll', 'useItem', 'steal', 'dm.startCombat', 'dm.addToCombat']);
+
 function hostApply(intent: Intent, isDm: boolean, playerKey: string): { ok: boolean; error?: string } {
   const g = app.get().game;
   if (!g) return { ok: false, error: 'sem jogo' };
+  const before = STAGED.has(intent.t) ? structuredClone(g) : null;
   const r = applyIntent(g, intent, { isDm, playerKey });
   if (r.ok) {
     g.rev++;
+    const staged = r.events.some((e) => e.k === 'dice');
+    // com dados: os jogadores recebem os eventos ANTES do estado (para segurarem a tela)
+    let local: GameEvent[];
+    if (staged) {
+      local = sendEvents(r.events);
+      broadcastState();
+    } else {
+      broadcastState();
+      local = sendEvents(r.events);
+    }
+    if (before && local.some((e) => e.k === 'dice')) freezeAt(before);
     app.set({ game: g });
-    broadcastState();
-    routeEvents(r.events);
+    local.forEach(present);
     autosave();
   }
   return r;
@@ -183,7 +200,7 @@ export async function joinGame(room: string, name: string, charName: string, cla
         app.set({ game: msg.state as GameState, ...(msg.type === 'welcome' ? { screen: 'game' as const, connecting: false } : {}) });
         welcomed = true;
       } else if (msg.type === 'event') {
-        events.emit(msg.event as GameEvent);
+        present(msg.event as GameEvent);
       } else if (msg.type === 'error') {
         events.emit({ k: 'toast', to: 'all', text: String(msg.error), tone: 'bad' });
       }
@@ -219,6 +236,7 @@ export function leaveGame() {
   transport?.close();
   transport = null;
   peerToKey.clear();
+  resetStage();
   app.set({ screen: 'menu', game: null, role: null });
   ui.set({ selectedId: null, panel: 'none', sheetId: null, lootId: null });
 }

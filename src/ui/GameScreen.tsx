@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { app, events, ui, useStore } from '../store';
+import { app, shownEvents, shownGame, stage, ui, useStore } from '../store';
 import { Renderer } from '../render/Renderer';
-import { applyVision, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
-import { TopBar, DmPanel, LogPanel, InitiativeBar, ActionBar, Decisions, ContextMenu, Toasts, HelpOverlay } from './Hud';
+import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
+import { DiceStage, TurnBanner } from './DiceStage';
+import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, ContextMenu, Toasts, HelpOverlay } from './Hud';
 import { SheetModal, LootModal, StealModal, CombatStartModal, RulesModal, SceneModal } from './Modals';
 
 export function GameScreen() {
@@ -25,31 +26,35 @@ export function GameScreen() {
     setDisplayPositions((id) => r.displayTile(id));
     r.onTilesMoved = () => applyVision(r);
     const sync = () => {
-      const g = app.get().game;
+      const g = shownGame();
       if (!g) return;
       r.sync(g);
       updateView(r);
     };
     sync();
     // foca no meu personagem
-    const g = app.get().game;
+    const g = shownGame();
     if (g) {
       const mine = myCreatures(g).find((c) => c.sceneId === g.activeSceneId);
       if (mine) { r.focus(mine.x, mine.y, true); ui.set({ selectedId: mine.id }); }
     }
-    const un1 = app.subscribe(sync);
+    // durante a rolagem dos dados a tela fica no estado congelado; quando o dado para, sincroniza
+    let lastShown: unknown = null;
+    const un1 = app.subscribe(() => { if (!stage.get().frozen) sync(); });
+    const un6 = stage.subscribe(() => { const f = stage.get().frozen; if (f !== lastShown) { lastShown = f; sync(); } });
     const un2 = ui.subscribe(() => updateView(r));
-    const un3 = events.on((e) => {
+    const un3 = shownEvents.on((e) => {
       if (e.k === 'move') r.animateMove(e.id, e.path);
       else if (e.k === 'hit') r.hit(e.id, e.amount, e.crit);
       else if (e.k === 'miss') r.floatText(e.id, 'errou', 'miss');
       else if (e.k === 'attack') r.lunge(e.id, e.target);
       else if (e.k === 'openLoot') ui.set({ lootId: e.container });
       else if (e.k === 'combatPrompt' && app.get().role === 'dm') ui.set({ panel: 'combatStart', combatPreselect: e.ids });
+      else if (e.k === 'turn') onTurn(r, e.id, e.name, e.round);
     });
     let lastScene = app.get().game?.activeSceneId;
     const un4 = app.subscribe(() => {
-      const gg = app.get().game;
+      const gg = shownGame();
       if (gg && gg.activeSceneId !== lastScene) {
         lastScene = gg.activeSceneId;
         const mine = myCreatures(gg).find((c) => c.sceneId === gg.activeSceneId);
@@ -63,12 +68,12 @@ export function GameScreen() {
       const u = ui.get();
       if (k === 'escape') ui.set({ panel: 'none', contextMenu: null, lootId: null, stealTargetId: null, ...(u.tool !== 'select' ? { tool: 'select' } : {}) });
       if (k === 'i' || k === 'c') {
-        const gg = app.get().game;
+        const gg = shownGame();
         const id = u.selectedId ?? (gg ? myCreatures(gg)[0]?.id : null);
         if (id) ui.set({ panel: u.panel === 'sheet' ? 'none' : 'sheet', sheetId: id });
       }
       if (k === 'f') {
-        const gg = app.get().game;
+        const gg = shownGame();
         const c = u.selectedId && gg ? gg.creatures[u.selectedId] : null;
         if (c) r.focus(c.x, c.y);
       }
@@ -80,7 +85,7 @@ export function GameScreen() {
     window.addEventListener('keydown', onKey);
     const un5 = ui.subscribe(() => r.setRaw(ui.get().view === 'raw'));
     setReady(true);
-    return () => { un1(); un2(); un3(); un4(); un5(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
+    return () => { un1(); un2(); un3(); un4(); un5(); un6(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
   }, []);
 
   return (
@@ -90,12 +95,16 @@ export function GameScreen() {
         <>
           <TopBar renderer={rRef.current} />
           {role === 'dm' && <DmPanel />}
-          <LogPanel />
-          <InitiativeBar />
-          <ActionBar renderer={rRef.current} />
+          <div className="rightcol">
+            <LogPanel />
+            <InitiativeTable />
+          </div>
+          <CharPanel renderer={rRef.current} />
           {role === 'dm' && <Decisions />}
           <ContextMenu />
           <Toasts />
+          <DiceStage />
+          <TurnBanner />
           <HelpOverlay />
           {panel === 'sheet' && <SheetModal />}
           {panel === 'combatStart' && <CombatStartModal />}
@@ -107,4 +116,20 @@ export function GameScreen() {
       )}
     </div>
   );
+}
+
+/** Começo de um turno: aviso grande na tela; seleciona e mostra quem joga (se for meu, ou o mestre). */
+let bannerKey = 0;
+function onTurn(r: Renderer, id: string, name: string, round: number) {
+  const g = shownGame();
+  const isDm = app.get().role === 'dm';
+  const mine = !!g && controllable(g, id) && !isDm;
+  const c = g?.creatures[id];
+  const key = ++bannerKey;
+  stage.set({ banner: { key, text: mine ? 'SUA VEZ' : `Vez de ${name}`, mine, round } });
+  setTimeout(() => { if (stage.get().banner?.key === key) stage.set({ banner: null }); }, 1900);
+  if (c && (mine || isDm)) {
+    ui.set({ selectedId: id, contextMenu: null });
+    r.focus(c.x, c.y);
+  }
 }

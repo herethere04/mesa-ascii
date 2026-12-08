@@ -17,12 +17,34 @@ export interface Ctx {
 export type GameEvent =
   | { k: 'toast'; to: 'all' | 'dm' | string; text: string; tone?: 'good' | 'bad' | 'info' }
   | { k: 'move'; id: string; path: { x: number; y: number }[] }
-  | { k: 'dice'; to: 'all' | 'dm' | string; who: string; label: string; value: number; detail: string; tone?: 'good' | 'bad' | 'info' }
+  | {
+      k: 'dice'; to: 'all' | 'dm' | string; who: string; label: string; value: number; detail: string; tone?: 'good' | 'bad' | 'info';
+      /** Dados rolados (para a animação); `dropped` = o dado descartado na vantagem/desvantagem. */
+      faces?: DieFace[];
+      /** Bônus somado aos dados. */
+      mod?: number;
+      /** Alvo a bater (CA ou CD) e o rótulo dele. */
+      vs?: number; vsLabel?: string;
+      outcome?: 'hit' | 'miss' | 'crit' | 'fumble' | 'pass' | 'fail' | 'heal';
+      /** Rolagens de iniciativa do mesmo combate aparecem juntas. */
+      group?: 'init';
+      /** Criatura que rolou. */
+      id?: string;
+    }
+  | { k: 'turn'; id: string; name: string; round: number }
   | { k: 'hit'; id: string; amount: number; crit: boolean }
   | { k: 'miss'; id: string }
   | { k: 'attack'; id: string; target: string }
   | { k: 'openLoot'; to: string; container: string }
   | { k: 'combatPrompt'; to: 'dm'; ids: string[] };
+
+export interface DieFace { sides: number; value: number; dropped?: boolean }
+
+const d20Faces = (r: { value: number; rolls: number[] }): DieFace[] => {
+  // na vantagem/desvantagem, marca como descartado o dado que não foi usado
+  let used = false;
+  return r.rolls.map((v) => { const keep = !used && v === r.value; if (keep) used = true; return { sides: 20, value: v, dropped: !keep }; });
+};
 
 export interface Result {
   ok: boolean;
@@ -102,6 +124,24 @@ export function attackInfo(c: Creature, hand: 'main' | 'off' | number = 'main') 
   };
 }
 
+/** Ordena por iniciativa; empate: maior Destreza (regra padrão) e, se ainda empatar, sorteio fixo. */
+function sortOrder(s: GameState, order: Combatant[]) {
+  const tie = new Map(order.map((o) => [o.creatureId, Math.random()]));
+  order.sort((a, b) => {
+    if (b.initiative !== a.initiative) return b.initiative - a.initiative;
+    if (s.rules.initiativeTies === 'dex') {
+      const d = (s.creatures[b.creatureId]?.abilities.dex ?? 0) - (s.creatures[a.creatureId]?.abilities.dex ?? 0);
+      if (d) return d;
+    }
+    return (tie.get(b.creatureId) ?? 0) - (tie.get(a.creatureId) ?? 0);
+  });
+}
+
+function initEvent(c: Creature, o: Combatant): GameEvent {
+  const m = mod(c.abilities.dex);
+  return { k: 'dice', to: 'all', who: c.name, id: c.id, label: 'Iniciativa', value: o.initiative, detail: `d20 ${o.roll} ${fmtMod(m)}`, faces: [{ sides: 20, value: o.roll }], mod: m, group: 'init' };
+}
+
 function startCombat(s: GameState, ids: string[], events: GameEvent[]) {
   const alive = ids.map((id) => s.creatures[id]).filter((c): c is Creature => !!c && !c.dead);
   if (!alive.length) return;
@@ -117,20 +157,13 @@ function startCombat(s: GameState, ids: string[], events: GameEvent[]) {
     const init = r + mod(c.abilities.dex);
     return { creatureId: c.id, initiative: init, roll: r };
   });
-  order.sort((a, b) => {
-    if (b.initiative !== a.initiative) return b.initiative - a.initiative;
-    if (s.rules.initiativeTies === 'dex') {
-      const d = s.creatures[b.creatureId].abilities.dex - s.creatures[a.creatureId].abilities.dex;
-      if (d) return d;
-    }
-    return Math.random() - 0.5;
-  });
+  sortOrder(s, order);
   s.combat = { round: 1, turn: 0, order, movedSquares: 0, actionUsed: false, bonusUsed: false };
   log(s, 'combat', `⚔ COMBATE! Iniciativa: ${order.map((o) => `${s.creatures[o.creatureId].name} ${o.initiative} (d20 ${o.roll}${fmtMod(mod(s.creatures[o.creatureId].abilities.dex))})`).join(' · ')}`);
-  for (const o of order) {
-    const c = s.creatures[o.creatureId];
-    events.push({ k: 'dice', to: 'all', who: c.name, label: 'Iniciativa', value: o.initiative, detail: `d20 ${o.roll} ${fmtMod(mod(c.abilities.dex))}` });
-  }
+  for (const o of order) events.push(initEvent(s.creatures[o.creatureId], o));
+  // começa por quem pode agir (pula inconscientes)
+  const first = order.findIndex((o) => !s.creatures[o.creatureId].conditions.includes('inconsciente'));
+  s.combat.turn = Math.max(0, first);
   announceTurn(s, events);
 }
 
@@ -138,14 +171,20 @@ function announceTurn(s: GameState, events: GameEvent[]) {
   const c = currentCombatant(s);
   if (!c) return;
   log(s, 'combat', `Rodada ${s.combat!.round} — vez de ${c.name}`);
-  events.push({ k: 'toast', to: 'all', text: `Vez de ${c.name}`, tone: 'info' });
+  events.push({ k: 'turn', id: c.id, name: c.name, round: s.combat!.round });
 }
 
 function nextTurn(s: GameState, events: GameEvent[]) {
   const cb = s.combat;
   if (!cb) return;
+  // tira mortos e removidos sem perder de vista quem estava na vez
+  const curId = cb.order[cb.turn]?.creatureId;
+  const before = cb.order.slice(0, cb.turn + 1).map((o) => o.creatureId);
   cb.order = cb.order.filter((o) => s.creatures[o.creatureId] && !s.creatures[o.creatureId].dead);
-  if (!cb.order.length) { s.combat = null; return; }
+  if (!cb.order.length) { s.combat = null; log(s, 'combat', 'Fim do combate (ninguém restou).'); return; }
+  const idx = cb.order.findIndex((o) => o.creatureId === curId);
+  // se quem estava na vez saiu, o "atual" passa a ser o último que já tinha agido antes dele
+  cb.turn = idx >= 0 ? idx : cb.order.filter((o) => before.includes(o.creatureId)).length - 1;
   for (let i = 0; i < cb.order.length; i++) {
     cb.turn++;
     if (cb.turn >= cb.order.length) { cb.turn = 0; cb.round++; }
@@ -158,6 +197,23 @@ function nextTurn(s: GameState, events: GameEvent[]) {
   announceTurn(s, events);
 }
 
+/** Tira uma criatura da ordem de iniciativa mantendo a vez certa. */
+function leaveCombat(s: GameState, id: string, events: GameEvent[]) {
+  const cb = s.combat;
+  if (!cb) return;
+  const idx = cb.order.findIndex((o) => o.creatureId === id);
+  if (idx < 0) return;
+  const wasCurrent = idx === cb.turn;
+  cb.order.splice(idx, 1);
+  if (!cb.order.length) { s.combat = null; log(s, 'combat', 'Fim do combate (ninguém restou).'); events.push({ k: 'toast', to: 'all', text: 'Fim do combate', tone: 'info' }); return; }
+  if (idx < cb.turn) cb.turn--;
+  if (wasCurrent) {
+    // a vez passa para o próximo da fila (que agora ocupa o mesmo índice)
+    cb.turn--;
+    nextTurn(s, events);
+  }
+}
+
 function damage(s: GameState, target: Creature, amount: number, events: GameEvent[], crit: boolean) {
   target.hp = Math.max(0, target.hp - amount);
   events.push({ k: 'hit', id: target.id, amount, crit });
@@ -166,19 +222,7 @@ function damage(s: GameState, target: Creature, amount: number, events: GameEven
     target.dead = true;
     target.conditions = ['morto'];
     log(s, 'combat', `☠ ${target.name} morreu.`);
-    if (s.combat) {
-      const idx = s.combat.order.findIndex((o) => o.creatureId === target.id);
-      if (idx >= 0) {
-        const wasCurrent = idx === s.combat.turn;
-        s.combat.order.splice(idx, 1);
-        if (idx < s.combat.turn) s.combat.turn--;
-        if (s.combat.turn >= s.combat.order.length) s.combat.turn = 0;
-        if (wasCurrent && s.combat.order.length) {
-          s.combat.movedSquares = 0; s.combat.actionUsed = false; s.combat.bonusUsed = false;
-          announceTurn(s, events);
-        }
-      }
-    }
+    leaveCombat(s, target.id, events);
   } else {
     if (!target.conditions.includes('inconsciente')) target.conditions.push('inconsciente');
     log(s, 'combat', `${target.name} caiu inconsciente!`);
@@ -242,6 +286,9 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (s.combat && s.combat.order.some((o) => o.creatureId === c.id)) {
         if (!isTurnOf(s, c.id) && !ctx.isDm) return fail('Não é o seu turno.');
         if (isTurnOf(s, c.id) && !force) budget = c.speed - s.combat.movedSquares;
+      } else if (s.combat && !ctx.isDm && c.sceneId === s.activeSceneId) {
+        // durante o combate, quem está na cena e fora da iniciativa espera o mestre colocá-lo
+        return fail('Há um combate acontecendo: peça ao mestre para entrar na iniciativa.');
       } else if (!ctx.isDm && !s.rules.freeMoveOutOfCombat && !s.canMove[c.id]) {
         return fail('O mestre ainda não liberou seu movimento.');
       }
@@ -304,21 +351,27 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       events.push({ k: 'attack', id: a.id, target: t.id });
       const advTxt = adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}, ${(adv === 'adv' ? advWhy : disWhy).join(', ')}: ${r.rolls.join('/')})`
         : advWhy.length && disWhy.length ? ` (vantagem e desvantagem se anulam: ${[...advWhy, ...disWhy].join(', ')})` : '';
-      events.push({ k: 'dice', to: 'all', who: a.name, label: `Ataque (${info.name})`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad' });
+      events.push({
+        k: 'dice', to: 'all', who: a.name, id: a.id, label: `Ataque (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad',
+        faces: d20Faces(r), mod: info.toHit, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
+      });
       if (!hit) {
         log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
         events.push({ k: 'miss', id: t.id });
         return { ok: true, events };
       }
       let dmgTotal: number, dmgText: string;
+      const faces: DieFace[] = [];
       if (crit && s.rules.crit === 'maxPlusRoll') {
         const rr = roll(info.damage);
         dmgTotal = maxOf(info.damage) + rr.total + info.dmgMod;
         dmgText = `máx ${maxOf(info.damage)} + ${rr.text} ${fmtMod(info.dmgMod)}`;
+        faces.push(...rr.dice);
       } else {
         const rr = roll(info.damage, crit);
         dmgTotal = rr.total + info.dmgMod;
         dmgText = `${rr.text} ${fmtMod(info.dmgMod)}`;
+        faces.push(...rr.dice);
       }
       dmgTotal = Math.max(1, dmgTotal);
       // resistência, imunidade e vulnerabilidade do bloco de estatísticas (só tipos simples, ex.: "fogo")
@@ -343,6 +396,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       })() : null;
       if (ex) {
         const rr = roll(ex[1], crit);
+        faces.push(...rr.dice);
         let raw = Math.max(0, rr.total), saveNote = '';
         if (save) {
           const half = /metade/i.test(ex[3]), onlyFail = /s[óo] se falhar/i.test(ex[3]);
@@ -358,7 +412,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         extraText += ` (${save.text})`;
       }
       log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
-      events.push({ k: 'dice', to: 'all', who: a.name, label: crit ? 'Dano CRÍTICO' : 'Dano', value: dmgTotal, detail: dmgText, tone: 'bad' });
+      events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: dmgTotal, detail: dmgLine, tone: 'bad', faces });
       damage(s, t, dmgTotal, events, crit);
       return { ok: true, events };
     }
@@ -557,7 +611,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         c.hp = Math.min(c.maxHp, c.hp + r.total);
         if (c.hp > 0) c.conditions = c.conditions.filter((x) => x !== 'inconsciente');
         log(s, 'system', `${c.name} usou ${d.name} e recuperou ${c.hp - before} PV (${r.text}).`);
-        events.push({ k: 'dice', to: 'all', who: c.name, label: d.name, value: r.total, detail: r.text, tone: 'good' });
+        events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: d.name, value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
       } else log(s, 'system', `${c.name} consumiu ${d.name}.`);
       return { ok: true, events };
     }
@@ -598,7 +652,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const who = playerName;
       const label = intent.label ?? intent.expr;
       log(s, intent.secret ? 'secret' : 'roll', `🎲 ${who} rolou ${label}: ${r.text}`, { who, to: intent.secret ? 'dm' : undefined });
-      events.push({ k: 'dice', to: intent.secret ? 'dm' : 'all', who, label, value: r.total, detail: r.text });
+      events.push({ k: 'dice', to: intent.secret ? 'dm' : 'all', who, label: intent.secret ? `${label} (secreto)` : label, value: r.total, detail: r.text, faces: r.dice, mod: r.mod });
       return { ok: true, events };
     }
 
@@ -623,11 +677,12 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (s.combat.order.some((o) => o.creatureId === c.id)) return fail('Já está no combate.');
       const r = rnd(20), init = r + mod(c.abilities.dex);
       const cur = s.combat.order[s.combat.turn];
-      s.combat.order.push({ creatureId: c.id, initiative: init, roll: r });
-      s.combat.order.sort((a, b) => b.initiative - a.initiative);
-      s.combat.turn = s.combat.order.indexOf(cur);
+      const entry = { creatureId: c.id, initiative: init, roll: r };
+      s.combat.order.push(entry);
+      sortOrder(s, s.combat.order);
+      s.combat.turn = Math.max(0, s.combat.order.indexOf(cur));
       log(s, 'combat', `${c.name} entra no combate com iniciativa ${init}.`);
-      events.push({ k: 'dice', to: 'all', who: c.name, label: 'Iniciativa', value: init, detail: `d20 ${r} ${fmtMod(mod(c.abilities.dex))}` });
+      events.push(initEvent(c, entry));
       return { ok: true, events };
     }
 
@@ -657,8 +712,8 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
     }
 
     case 'dm.removeCreature':
+      leaveCombat(s, intent.id, events);
       delete s.creatures[intent.id];
-      if (s.combat) s.combat.order = s.combat.order.filter((o) => o.creatureId !== intent.id);
       return { ok: true, events };
 
     case 'dm.giveItem': {
