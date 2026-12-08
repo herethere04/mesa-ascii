@@ -68,6 +68,11 @@ npm run build      # checagem de tipos + build de produção em dist/
   escuro da raça, percepção às cegas, visão verdadeira, sentido sísmico do bestiário). Jogador vê só o que
   os personagens dele enxergam (névoa de guerra, lembrança do explorado, visão no escuro em cinza);
   atacar quem não se vê dá desvantagem e ser atacado por quem não se vê dá vantagem.
+- Combate pela barra de ações do painel de baixo (Atacar, Truques, Magias, Ação bônus, Ações, Itens,
+  Mãos): cada botão lista o que dá para usar agora e depois os alvos ao alcance. Magias no motor
+  (ataque, resistência, cura, área, espaços, truques que escalam, concentração), ação bônus (poção,
+  segunda arma, Retomar o Fôlego, Ação Ardilosa, magias bônus), Disparada/Desengajar/Esquivar/Esconder,
+  ataque de oportunidade, Ataque Extra, estilos de luta, escolher o que vai em cada mão, descanso.
 - Câmera: jogador com câmera fixa que segue o próprio personagem (só zoom); mestre com câmera livre e
   opção "ver pela visão do selecionado".
 
@@ -118,6 +123,10 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-08 | Eventos do motor passam por uma fila de apresentação; a tela congela o estado anterior enquanto o dado rola | O resultado não pode aparecer antes do dado parar; o motor continua instantâneo e autoritativo. |
 | 2026-12-08 | Durante o combate, jogador fora da iniciativa não anda | Evita gente andando livre no meio do combate; o mestre põe na iniciativa. |
 | 2026-12-08 | Clique do mestre: adversário da criatura selecionada abre ações; aliado troca a seleção | O mestre ataca com monstros sem perder o controle, e ainda troca rápido entre monstros do mesmo lado. |
+| 2026-12-08 | Beber poção é ação bônus (SRD 5.2); regra da casa volta para ação (Livro do Jogador 2014) | Pedido do dono por poção na ação bônus; o SRD 5.2 já faz assim. |
+| 2026-12-08 | Magias resolvidas pelo motor a partir dos campos de `SpellDef` (ataque, resistência, dano, cura, área); as só descritivas vão para o registro e o mestre aplica | Cobre a maioria das magias de combate sem código por magia; efeitos contínuos aplicam uma vez ao conjurar. |
+| 2026-12-08 | Ataque de oportunidade automático com a reação de quem é deixado para trás; Desengajar evita; regra da casa desliga | Pedido do dono; resolver na hora evita o mestre ter que lembrar e não trava o turno. |
+| 2026-12-08 | Painel do mestre em botões com as opções abrindo ao lado | Pedido do dono; ocupa menos a tela e mostra o estado de cada seção no botão. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -245,6 +254,27 @@ transmite o novo `GameState` → todos re-renderizam.
   abre o menu de ações (atacar, furtar, ficha...) em vez de passar a controlar o alvo. Aliados continuam
   sendo selecionados no clique; "Selecionar / controlar" segue no menu. Testado no navegador.
 
+### 2026-12-08: magias, ação bônus, mãos, ataque de oportunidade e painel do mestre em botões
+- Barra de ações (`src/ui/ActionBar.tsx`) acima do painel do personagem: ⚔ Atacar, ✦ Truques, ✧ Magias,
+  ⚡ Ação bônus, » Ações, 🎒 Itens, ✋ Mãos. Cada uma abre as opções (indisponíveis aparecem apagadas com o
+  motivo) e depois a lista de alvos à vista com a distância; magias de vários alvos marcam até o máximo;
+  botões 1º/2º conjuram com espaço maior. O clique direito numa criatura também lista as magias.
+- Magias no motor (`src/game/magia.ts` + intent `cast`): ataque mágico vs CA, teste de resistência
+  (metade quando a magia diz), cura + modificador, Mísseis Mágicos, áreas (esfera, cubo, cone, linha),
+  truques escalam no 5/11/17, nível acima, espaços gastos, concentração (teste de Con ao levar dano),
+  regra da magia de ação bônus. Efeitos: Escudo da Fé, Bênção, Ajuda, Armadura Arcana, Escudo Arcano,
+  Raio Guiador (vantagem no próximo ataque), condições de magias como Imobilizar Pessoa, Luz.
+- Ação bônus e ações (intent `act`): poção como ação bônus, ataque com a segunda arma leve, Retomar o
+  Fôlego, Ação Ardilosa (Disparada/Desengajar/Esconder), Disparada, Desengajar, Esquivar, Esconder.
+  Ataque Extra no 5º nível. Estilos de luta Defesa, Arquearia e Duelismo contam.
+- Ataque de oportunidade: sair do alcance corpo a corpo de um inimigo que vê você gasta a reação dele
+  e ele ataca antes de você sair; a reação volta no turno dele; cair no caminho para o movimento.
+- Mãos: escolher mão direita/esquerda para cada arma, trocar de mão, guardar; escudo só na esquerda;
+  em combate, trocar arma é livre no seu turno, escudo gasta a ação, armadura não dá.
+- Painel do mestre virou botões (Ferramentas, Movimento, Combate, Cena, Descanso) com as opções ao
+  lado; descanso curto/longo recupera PV, espaços e habilidades.
+- Testado: motor (Hilda, Tomas e Pip contra lobos) e navegador com mestre + jogador.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -257,19 +287,20 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
 - [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
 - [ ] Revisar de perto cada modelo no ASCII e ajustar proporções.
-- [ ] Magias (espaços de magia, áreas de efeito na grade) e condições (caído, envenenado...).
+- [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
+- [ ] Magias de efeito contínuo (Raio Lunar, Guardiões Espirituais) agindo a cada turno; reações
+      como Escudo Arcano disparando sozinhas no ataque.
 - [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa
       como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
 - [ ] Conferir o ângulo inicial e a distância da câmera do jogador com os vídeos de referência.
 - [ ] Sons ambientes e de dados.
-- [ ] Ações bônus e Ataque Extra/Ataques múltiplos dos monstros contando no turno.
+- [ ] Ataques múltiplos dos monstros (Ataques Múltiplos do bloco) contando no turno.
 - [ ] Aviso quando o navegador desenha sem placa de vídeo e um modo leve para PCs fracos.
 - [ ] Editor de itens personalizados pela UI.
 - [ ] Efeitos de condições no combate (envenenado, paralisado...) e ações especiais do bestiário
       (sopros, lamento, olhar) com área e teste automáticos.
 - [ ] Subir de nível em jogo: o mestre escolhe no fim da sessão quem sobe; o jogador faz as escolhas
       do nível novo (PV, incremento, magias) na ficha.
-- [ ] Conjurar magias em combate (gastar espaços, áreas na grade, testes de resistência).
 - [ ] Efeitos mecânicos de talentos e características (Alerta, Ataque Extra, Fúria...) além do texto.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.

@@ -208,7 +208,10 @@ export function SheetModal() {
                     <span className="nm">{d.name}{it.qty > 1 ? <span className="dim"> x{it.qty}</span> : ''}</span>
                     {ctrl && (
                       <span className="acts">
-                        {d.slot && <button onClick={() => send({ t: 'equip', id: c.id, itemUid: it.uid })}>equipar</button>}
+                        {d.type === 'weapon' && !d.props?.includes('twoHanded') ? <>
+                          <button title="empunhar na mão direita" onClick={() => send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'mainHand' })}>mão dir.</button>
+                          <button title="empunhar na mão esquerda" onClick={() => send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'offHand' })}>mão esq.</button>
+                        </> : d.slot && <button onClick={() => send({ t: 'equip', id: c.id, itemUid: it.uid })}>{d.type === 'weapon' ? 'empunhar' : 'equipar'}</button>}
                         {(d.type === 'food' || d.type === 'potion') && <button onClick={() => send({ t: 'useItem', id: c.id, itemUid: it.uid })}>{d.type === 'food' ? 'comer' : 'beber'}</button>}
                         <button className="dim" onClick={() => send({ t: 'dropItem', id: c.id, itemUid: it.uid })} title="largar no chão">v</button>
                       </span>

@@ -121,6 +121,42 @@ export interface Creature {
     cantrips: string[];
     spells: string[];
   };
+  /** Classes e níveis (para características como Retomar o Fôlego e Ação Ardilosa). */
+  classes?: { id: string; level: number; sub?: string }[];
+  /** Estilos de Luta escolhidos (Defesa, Arquearia, Duelismo, Combate com Duas Armas...). */
+  styles?: string[];
+  /** Usos gastos de recursos que voltam no descanso (ex.: secondWind). */
+  used?: Record<string, number>;
+  /** Magia de concentração ativa (id). */
+  concentration?: string;
+  /** Efeitos ativos na criatura (Escudo da Fé +2 CA, Bênção, marca do Raio Guiador...). */
+  effects?: Effect[];
+}
+
+export interface Effect {
+  /** Id da magia (ou da ação, ex.: 'dodge'). */
+  spell: string;
+  name: string;
+  /** Quem causou o efeito (acaba com a concentração dele). */
+  by: string;
+  /** Bônus na CA. */
+  ac?: number;
+  /** +1d4 (Bênção) ou −1d4 (Perdição) em ataques e testes de resistência. */
+  d4?: 1 | -1;
+  /** PV máximos extras (Ajuda). */
+  hp?: number;
+  /** Condição mostrada na criatura enquanto o efeito dura. */
+  cond?: string;
+  /** O próximo ataque contra a criatura tem vantagem (e gasta o efeito). */
+  adv?: boolean;
+  /** Ataques contra a criatura têm desvantagem (Esquivar). */
+  dodge?: boolean;
+  /** Depende da concentração de `by`. */
+  conc?: boolean;
+  /** Acaba no começo do próximo turno de `by`. */
+  ttlStart?: boolean;
+  /** Acaba depois de N finais de turno de `by`. */
+  ttlEnds?: number;
 }
 
 export type TileCode = 'g' | 'd' | 's' | 'w' | '#' | 'b' | ' ';
@@ -172,6 +208,8 @@ export interface Combatant {
   creatureId: string;
   initiative: number;
   roll: number;
+  /** Já usou a reação desde o começo do próprio turno (ataque de oportunidade). */
+  reactionUsed?: boolean;
 }
 
 export interface CombatState {
@@ -181,6 +219,18 @@ export interface CombatState {
   movedSquares: number; // gasto pelo combatente atual (em pés)
   actionUsed: boolean;
   bonusUsed: boolean;
+  /** Ataques que ainda restam da ação de Ataque (Ataque Extra). */
+  attacksLeft?: number;
+  /** Atacou com arma corpo a corpo leve neste turno (libera o ataque da outra mão). */
+  lightAttack?: boolean;
+  /** Pés extras de Disparada neste turno. */
+  dashFeet?: number;
+  /** Magia com ação bônus conjurada neste turno (só truque de 1 ação depois). */
+  bonusSpell?: boolean;
+  /** Magia de 1º nível ou mais conjurada com a ação (impede magia de ação bônus). */
+  leveledSpell?: boolean;
+  /** Usou Desengajar: o movimento deste turno não provoca ataques de oportunidade. */
+  disengaged?: boolean;
 }
 
 export interface Rules {
@@ -201,6 +251,10 @@ export interface Rules {
   };
   freeMoveOutOfCombat: boolean; // se true, jogadores andam livremente fora de combate
   foodHeals: boolean;
+  /** Beber poção: ação bônus (SRD 5.2, padrão) ou ação (Livro do Jogador 2014). */
+  potion?: 'bonus' | 'action';
+  /** Sair do alcance de um inimigo provoca ataque de oportunidade (padrão: sim). */
+  opportunityAttacks?: boolean;
 }
 
 export interface LogEntry {
@@ -247,11 +301,14 @@ export interface GameState {
 /** Ações que jogadores e mestre pedem ao anfitrião (o mestre). */
 export type Intent =
   | { t: 'move'; id: string; x: number; y: number; force?: boolean }
-  | { t: 'attack'; id: string; target: string; weapon?: 'main' | 'off' | number }
+  | { t: 'attack'; id: string; target: string; weapon?: 'main' | 'off' | number; reaction?: boolean }
   | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
   | { t: 'openContainer'; id: string; container: string }
   | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }
-  | { t: 'equip'; id: string; itemUid: string }
+  | { t: 'equip'; id: string; itemUid: string; slot?: 'mainHand' | 'offHand' }
+  | { t: 'swapHands'; id: string }
+  | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number }
+  | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind'; bonus?: boolean }
   | { t: 'unequip'; id: string; slot: Slot }
   | { t: 'useItem'; id: string; itemUid: string }
   | { t: 'dropItem'; id: string; itemUid: string }
@@ -283,4 +340,5 @@ export type Intent =
   | { t: 'dm.setRules'; rules: Rules }
   | { t: 'dm.resolveDecision'; id: string; action: 'combat' | 'ignore' }
   | { t: 'dm.heal'; id: string; amount: number }
-  | { t: 'dm.assign'; id: string; ownerKey: string | null };
+  | { t: 'dm.assign'; id: string; ownerKey: string | null }
+  | { t: 'dm.rest'; ids: string[]; kind: 'short' | 'long' };

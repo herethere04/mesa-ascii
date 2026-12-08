@@ -83,7 +83,7 @@ function broadcastState() {
 }
 
 /** Ações que rolam dados na tela: a tela segura o estado de antes até o dado parar. */
-const STAGED = new Set<Intent['t']>(['attack', 'roll', 'useItem', 'steal', 'dm.startCombat', 'dm.addToCombat']);
+const STAGED = new Set<Intent['t']>(['move', 'attack', 'roll', 'useItem', 'steal', 'dm.startCombat', 'dm.addToCombat', 'cast', 'act']);
 
 function hostApply(intent: Intent, isDm: boolean, playerKey: string): { ok: boolean; error?: string } {
   const g = app.get().game;

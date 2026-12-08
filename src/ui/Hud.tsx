@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, saveGame, send } from '../net/session';
-import { currentCombatant, attackInfo, attackOptions, visibleLog, type GameEvent } from '../game/engine';
+import { currentCombatant, attackInfo, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
+import { ActionBar } from './ActionBar';
+import { castTime, knownSpells, slotChoices, spellArea, spellKind, spellRange, targetMode } from '../game/magia';
+import { SPELL } from '../game/dnd/dados';
 import { createPortal } from 'react-dom';
 import { armorClass, mod } from '../game/templates';
 import { ITEMS, item } from '../game/items';
@@ -64,6 +67,10 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
 const TILES: [string, string, string][] = [['g', 'Grama', '"'], ['d', 'Terra', '.'], ['s', 'Piso de pedra', '#'], ['w', 'Água', '~'], ['b', 'Ponte/madeira', '='], ['#', 'Parede', '@'], [' ', 'Vazio', ' ']];
 const PROPS: [string, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
 
+type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest';
+
+const TOOL_LABEL: Record<Tool, string> = { select: 'Selecionar', paint: 'Terreno', prop: 'Objetos', npc: 'Criaturas', chest: 'Baú', erase: 'Apagar' } as Record<Tool, string>;
+
 export function DmPanel() {
   const g = useGame();
   const tool = useStore(ui, (s) => s.tool);
@@ -73,101 +80,152 @@ export function DmPanel() {
   const brush = useStore(ui, (s) => s.brush);
   const selectedId = useStore(ui, (s) => s.selectedId);
   const dmVisionId = useStore(ui, (s) => s.dmVisionId);
-  const [open, setOpen] = useState(true);
+  const [menu, setMenu] = useState<DmMenu | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [menu]);
   if (!g) return null;
   const sc = g.scenes[g.activeSceneId];
   const pcs = Object.values(g.creatures).filter((c) => c.kind === 'pc');
-  const T = (t: Tool, label: string, key: string) => (
-    <button className={tool === t ? 'on' : ''} onClick={() => ui.set({ tool: t })} title={key}>{label}</button>
+  const scenePcs = pcs.filter((c) => c.sceneId === g.activeSceneId && !c.dead);
+  const sel = selectedId ? g.creatures[selectedId] : null;
+  const freeCount = pcs.filter((c) => g.canMove[c.id]).length;
+  const T = (t: Tool, label: string) => (
+    <button className={tool === t ? 'on' : ''} onClick={() => ui.set({ tool: t })}>{label}</button>
   );
+  const B = (id: DmMenu, icon: string, label: string, status: string, cls = '') => (
+    <button className={`dm-btn ${menu === id ? 'on' : ''} ${cls}`} onClick={() => setMenu(menu === id ? null : id)}>
+      <span className="dm-ic">{icon}</span>
+      <span className="dm-l">{label}<span className="dm-s">{status}</span></span>
+      <span className="dm-arrow">›</span>
+    </button>
+  );
+  const AMBIENT: Record<string, string> = { night: 'noite', dusk: 'entardecer', day: 'dia', dungeon: 'masmorra' };
+
+  let fly: ReactNode = null;
+  if (menu === 'tools') fly = (
+    <>
+      <h4>Ferramentas</h4>
+      <div className="grid2">
+        {T('select', '> Selecionar')}
+        {T('paint', '# Terreno')}
+        {T('prop', '* Objetos')}
+        {T('npc', '@ Criaturas')}
+        {T('chest', '$ Baú')}
+        {T('erase', 'x Apagar')}
+      </div>
+      {tool === 'select' && <div className="hint">clique numa criatura para selecionar; clique num adversário dela para agir</div>}
+      {tool === 'paint' && (
+        <>
+          <div className="grid2">
+            {TILES.map(([k, n, ic]) => <button key={k} className={paintTile === k ? 'on' : ''} onClick={() => ui.set({ paintTile: k })}><span className="ic">{ic}</span> {n}</button>)}
+          </div>
+          <label className="dim">pincel {brush}<input type="range" min={1} max={5} value={brush} onChange={(e) => ui.set({ brush: +e.target.value })} /></label>
+          <div className="hint">clique e arraste no mapa</div>
+        </>
+      )}
+      {tool === 'prop' && <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={propKind === k ? 'on' : ''} onClick={() => ui.set({ propKind: k })}>{n}</button>)}</div>}
+      {tool === 'npc' && <NpcPicker current={npcTemplate} />}
+      {tool === 'chest' && <div className="hint">clique para colocar um baú com loot aleatório</div>}
+      {tool === 'erase' && <div className="hint">clique para remover objetos/baús</div>}
+    </>
+  );
+  else if (menu === 'move') fly = (
+    <>
+      <h4>Movimento dos jogadores</h4>
+      <div className="row">
+        <button onClick={() => send({ t: 'dm.setCanMoveAll', allowed: true })}>liberar todos</button>
+        <button onClick={() => send({ t: 'dm.setCanMoveAll', allowed: false })}>travar todos</button>
+      </div>
+      {pcs.length === 0 && <div className="hint">nenhum jogador ainda</div>}
+      {pcs.map((c) => (
+        <div key={c.id} className="pcrow">
+          <span className={g.players[c.ownerKey ?? '']?.online ? '' : 'dim'}>{c.name}</span>
+          <button className={g.canMove[c.id] ? 'on' : ''} onClick={() => send({ t: 'dm.setCanMove', id: c.id, allowed: !g.canMove[c.id] })}>
+            {g.canMove[c.id] ? 'pode andar' : 'travado'}
+          </button>
+        </div>
+      ))}
+      {g.rules.freeMoveOutOfCombat && <div className="hint">regra da casa: fora de combate todos andam livremente</div>}
+    </>
+  );
+  else if (menu === 'combat') fly = (
+    <>
+      <h4>Combate</h4>
+      {!g.combat ? (
+        <button className="danger wide" onClick={() => { ui.set({ panel: 'combatStart', combatPreselect: [] }); setMenu(null); }}>⚔ Iniciar combate</button>
+      ) : (
+        <>
+          <div className="dim small">Rodada {g.combat.round} · vez de <span className="gold">{currentCombatant(g)?.name ?? '—'}</span></div>
+          <div className="row">
+            <button className="primary" onClick={() => send({ t: 'dm.nextTurn' })}>próximo turno ›</button>
+            <button className="danger" onClick={() => { if (confirm('Encerrar o combate?')) send({ t: 'dm.endCombat' }); }}>encerrar</button>
+          </div>
+          {sel && !sel.dead && !g.combat.order.some((o) => o.creatureId === sel.id) && (
+            <button className="wide" onClick={() => send({ t: 'dm.addToCombat', id: sel.id })}>+ colocar {sel.name} no combate</button>
+          )}
+        </>
+      )}
+      <div className="hint">clique numa criatura e depois num adversário dela para atacar; as ações ficam na barra de baixo</div>
+    </>
+  );
+  else if (menu === 'scene') fly = (
+    <>
+      <h4>Cena</h4>
+      <select value={g.activeSceneId} onChange={(e) => { if (confirm('Trocar de cena e levar os jogadores junto?')) send({ t: 'dm.setScene', sceneId: e.target.value, movePlayers: true }); }}>
+        {Object.values(g.scenes).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+      <div className="dim small">Ambiente</div>
+      <div className="grid2">
+        {Object.entries(AMBIENT).map(([k, n]) => <button key={k} className={sc.ambient === k ? 'on' : ''} onClick={() => send({ t: 'dm.setAmbient', ambient: k as typeof sc.ambient })}>{n}</button>)}
+      </div>
+      <div className="row">
+        <button className={sc.weather === 'rain' ? 'on' : ''} onClick={() => send({ t: 'dm.setWeather', weather: sc.weather === 'rain' ? 'clear' : 'rain' })}>chuva</button>
+        {sc.ambient === 'night' && (
+          <button className={sc.moonlight ? 'on' : ''} title="Lua cheia brilhante: a noite fica em penumbra em vez de escuridão" onClick={() => send({ t: 'dm.setMoonlight', on: !sc.moonlight })}>lua cheia</button>
+        )}
+      </div>
+      <button className={`wide ${dmVisionId ? 'on' : ''}`} disabled={!dmVisionId && !selectedId}
+        title="Mostra a mesa como a criatura selecionada enxerga (névoa, penumbra, visão no escuro)"
+        onClick={() => ui.set({ dmVisionId: dmVisionId ? null : selectedId })}>
+        {dmVisionId ? `vendo como ${g.creatures[dmVisionId]?.name ?? '?'} (voltar)` : 'ver pela visão do selecionado'}
+      </button>
+      <div className="row">
+        <button onClick={() => ui.set({ panel: 'scenes' })}>+ nova cena</button>
+        <button onClick={() => ui.set({ panel: 'rules' })}>regras da casa</button>
+      </div>
+    </>
+  );
+  else if (menu === 'rest') fly = (
+    <>
+      <h4>Descanso</h4>
+      <div className="dim small">Personagens na cena: {scenePcs.map((c) => c.name).join(', ') || 'nenhum'}</div>
+      <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'short' })}>☕ Descanso curto (1 hora)</button>
+      <div className="hint">volta Retomar o Fôlego e os espaços de pacto do bruxo</div>
+      <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => { if (confirm('Descanso longo para o grupo?')) send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'long' }); }}>🌙 Descanso longo (8 horas)</button>
+      <div className="hint">todos os PV, espaços de magia e habilidades; acabam magias ativas</div>
+      {sel && <button className="wide" disabled={!!g.combat} onClick={() => send({ t: 'dm.rest', ids: [sel.id], kind: 'long' })}>só {sel.name}: descanso longo</button>}
+      {g.combat && <div className="hint">não dá para descansar durante o combate</div>}
+    </>
+  );
+
   return (
-    <div className={`dmpanel ${open ? '' : 'closed'}`}>
-      <div className="phead" onClick={() => setOpen(!open)}>MESTRE {open ? '[-]' : '[+]'}</div>
-      {open && (
-        <div className="pbody">
-          <section>
-            <h4>Ferramentas</h4>
-            <div className="grid2">
-              {T('select', '> Selecionar', '')}
-              {T('paint', '# Terreno', '')}
-              {T('prop', '* Objetos', '')}
-              {T('npc', '@ Criaturas', '')}
-              {T('chest', '$ Baú', '')}
-              {T('erase', 'x Apagar', '')}
-            </div>
-            {tool === 'paint' && (
-              <>
-                <div className="grid2">
-                  {TILES.map(([k, n, ic]) => <button key={k} className={paintTile === k ? 'on' : ''} onClick={() => ui.set({ paintTile: k })}><span className="ic">{ic}</span> {n}</button>)}
-                </div>
-                <label className="dim">pincel {brush}<input type="range" min={1} max={5} value={brush} onChange={(e) => ui.set({ brush: +e.target.value })} /></label>
-                <div className="hint">clique e arraste no mapa</div>
-              </>
-            )}
-            {tool === 'prop' && <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={propKind === k ? 'on' : ''} onClick={() => ui.set({ propKind: k })}>{n}</button>)}</div>}
-            {tool === 'npc' && <NpcPicker current={npcTemplate} />}
-            {tool === 'chest' && <div className="hint">clique para colocar um baú com loot aleatório</div>}
-            {tool === 'erase' && <div className="hint">clique para remover objetos/baús</div>}
-          </section>
-
-          <section>
-            <h4>Movimento dos jogadores</h4>
-            <div className="row">
-              <button onClick={() => send({ t: 'dm.setCanMoveAll', allowed: true })}>liberar todos</button>
-              <button onClick={() => send({ t: 'dm.setCanMoveAll', allowed: false })}>travar todos</button>
-            </div>
-            {pcs.length === 0 && <div className="hint">nenhum jogador ainda</div>}
-            {pcs.map((c) => (
-              <div key={c.id} className="pcrow">
-                <span className={g.players[c.ownerKey ?? '']?.online ? '' : 'dim'}>{c.name}</span>
-                <button className={g.canMove[c.id] ? 'on' : ''} onClick={() => send({ t: 'dm.setCanMove', id: c.id, allowed: !g.canMove[c.id] })}>
-                  {g.canMove[c.id] ? 'pode andar' : 'travado'}
-                </button>
-              </div>
-            ))}
-          </section>
-
-          <section>
-            <h4>Combate</h4>
-            {!g.combat ? (
-              <button className="danger wide" onClick={() => ui.set({ panel: 'combatStart', combatPreselect: [] })}>⚔ Iniciar combate</button>
-            ) : (
-              <div className="row">
-                <button onClick={() => send({ t: 'dm.nextTurn' })}>próximo turno</button>
-                <button className="danger" onClick={() => send({ t: 'dm.endCombat' })}>encerrar</button>
-              </div>
-            )}
-          </section>
-
-          <section>
-            <h4>Cena</h4>
-            <select value={g.activeSceneId} onChange={(e) => { if (confirm('Trocar de cena e levar os jogadores junto?')) send({ t: 'dm.setScene', sceneId: e.target.value, movePlayers: true }); }}>
-              {Object.values(g.scenes).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-            <div className="row">
-              <select value={sc.ambient} onChange={(e) => send({ t: 'dm.setAmbient', ambient: e.target.value as typeof sc.ambient })}>
-                <option value="night">noite</option>
-                <option value="dusk">entardecer</option>
-                <option value="day">dia</option>
-                <option value="dungeon">masmorra</option>
-              </select>
-              <button className={sc.weather === 'rain' ? 'on' : ''} onClick={() => send({ t: 'dm.setWeather', weather: sc.weather === 'rain' ? 'clear' : 'rain' })}>chuva</button>
-              {sc.ambient === 'night' && (
-                <button className={sc.moonlight ? 'on' : ''} title="Lua cheia brilhante: a noite fica em penumbra em vez de escuridão" onClick={() => send({ t: 'dm.setMoonlight', on: !sc.moonlight })}>lua cheia</button>
-              )}
-            </div>
-            <div className="row">
-              <button className={dmVisionId ? 'on' : ''} disabled={!dmVisionId && !selectedId}
-                title="Mostra a mesa como a criatura selecionada enxerga (névoa, penumbra, visão no escuro)"
-                onClick={() => ui.set({ dmVisionId: dmVisionId ? null : selectedId })}>
-                {dmVisionId ? `vendo como ${g.creatures[dmVisionId]?.name ?? '?'} (voltar)` : 'ver pela visão do selecionado'}
-              </button>
-            </div>
-            <div className="row">
-              <button onClick={() => ui.set({ panel: 'scenes' })}>+ nova cena</button>
-              <button onClick={() => ui.set({ panel: 'rules' })}>regras da casa</button>
-            </div>
-          </section>
+    <div className="dmpanel">
+      <div className="phead">MESTRE</div>
+      <div className="dm-btns">
+        {B('tools', '✎', 'Ferramentas', TOOL_LABEL[tool] ?? tool)}
+        {B('move', '⚑', 'Movimento', pcs.length ? `${freeCount}/${pcs.length} liberados` : 'sem jogadores')}
+        {B('combat', '⚔', 'Combate', g.combat ? `rodada ${g.combat.round}` : 'fora de combate', g.combat ? 'hot' : '')}
+        {B('scene', '☾', 'Cena', `${sc.name} · ${AMBIENT[sc.ambient] ?? sc.ambient}${sc.weather === 'rain' ? ' · chuva' : ''}`)}
+        {B('rest', '☕', 'Descanso', 'curto ou longo')}
+      </div>
+      {fly && (
+        <div className="dm-fly">
+          <button className="dm-x link" onClick={() => setMenu(null)} title="fechar (Esc)">✕</button>
+          {fly}
         </div>
       )}
     </div>
@@ -278,7 +336,7 @@ export function InitiativeTable() {
                 <div className="econ">
                   <span className={cb.actionUsed ? 'used' : 'free'}>● ação</span>
                   <span className={cb.bonusUsed ? 'used' : 'free'}>● bônus</span>
-                  <span className={cur.speed - cb.movedSquares > 0 ? 'free' : 'used'}>● mov {ft(Math.max(0, cur.speed - cb.movedSquares))}</span>
+                  <span className={moveLeft(cb, cur) > 0 ? 'free' : 'used'}>● mov {ft(moveLeft(cb, cur))}</span>
                 </div>
               )}
               <div className="row">
@@ -345,6 +403,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
   return (
     <div className={`charpanel ${myTurn ? 'myturn' : ''}`}>
+      {ctrl && <ActionBar g={g} c={c} isDm={isDm} renderer={renderer} />}
       <div className="cp-id" onClick={() => renderer.focus(c.x, c.y)} title="centralizar">
         <div className="cp-name">{c.name}</div>
         <div className="dim small">{[c.raceName, c.className, c.kind === 'pc' ? `nv ${c.level}` : ''].filter(Boolean).join(' · ')}</div>
@@ -356,6 +415,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
           <span title="Classe de Armadura">🛡 CA <b>{armorClass(c)}</b></span>
           <span title="Deslocamento">» {ft(c.speed)}</span>
           {c.conditions.length > 0 && <span className="cond">{c.conditions.join(', ')}</span>}
+          {c.concentration && <span className="conc" title="Concentração: sofrer dano pede teste de Constituição">◎ {SPELL[c.concentration]?.name ?? c.concentration}</span>}
         </div>
       </div>
 
@@ -388,9 +448,9 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         {inCombat && cb ? (
           <div className="econ">
             {myTurn ? <>
-              <span className={cb.actionUsed ? 'used' : 'free'} title="Ação: atacar, usar poção, furtar">● ação</span>
+              <span className={cb.actionUsed && !cb.attacksLeft ? 'used' : 'free'} title="Ação: atacar, conjurar, Disparada, Esquivar...">● ação{cb.attacksLeft ? ` (+${cb.attacksLeft} ataque)` : ''}</span>
               <span className={cb.bonusUsed ? 'used' : 'free'}>● bônus</span>
-              <span className={c.speed - cb.movedSquares > 0 ? 'free' : 'used'}>● {ft(Math.max(0, c.speed - cb.movedSquares))}</span>
+              <span className={moveLeft(cb, c) > 0 ? 'free' : 'used'}>● {ft(moveLeft(cb, c))}</span>
             </> : <span className="dim">aguardando a vez</span>}
           </div>
         ) : ctrl ? <div className="dim small">{budget.can ? 'clique no chão para andar' : budget.why}</div> : null}
@@ -481,6 +541,20 @@ export function ContextMenu() {
         items.push([`⚔ ${info.name} (${d > info.longRange ? 'fora de alcance' : `${fmtMod(info.toHit)}`})`, () => send({ t: 'attack', id: actor.id, target: t.id, weapon: key })]);
       }
       items.push([`✋ Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
+      // magias que dá para lançar nesse alvo (o menor espaço livre)
+      const { cantrips, spells } = knownSpells(actor);
+      for (const sp of [...cantrips, ...spells]) {
+        const mode = targetMode(sp), k = spellKind(sp);
+        if (mode !== 'creature' && mode !== 'area') continue;
+        if (castTime(sp) === 'long' || castTime(sp) === 'reaction') continue;
+        const friendly = k === 'heal' || k === 'buff';
+        if (friendly === (t.hostile !== actor.hostile)) continue;
+        const slot = sp.level ? slotChoices(actor, sp.level).find((x) => x.left > 0)?.level : 0;
+        if (slot === undefined) continue;
+        const area = spellArea(sp);
+        const far = !area?.fromSelf && d > spellRange(sp);
+        items.push([`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${slot}º)` : ''}${far ? ' — fora de alcance' : ''}`, () => send({ t: 'cast', id: actor.id, spell: sp.id, targets: [t.id], level: slot || undefined })]);
+      }
     } else items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
   }
   if (box && actor) items.push([`$ Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id })]);
@@ -539,7 +613,9 @@ export function HelpOverlay() {
     <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
-  clique direito ......... ações no alvo (atacar, furtar, saquear)
+  clique direito ......... ações no alvo (atacar, magias, furtar, saquear)
+  barra de baixo ......... Atacar, Truques, Magias, Ação bônus, Ações,
+                           Itens e Mãos: clique para ver as opções
   arrastar c/ direito .... girar e inclinar a câmera   Q / E ... girar
   roda do mouse .......... zoom
   I ...................... ficha e inventário

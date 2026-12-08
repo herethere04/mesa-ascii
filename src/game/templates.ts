@@ -196,6 +196,9 @@ export function armorClass(c: Creature): number {
   if (c.naturalAc && (!a || c.naturalAc > ac)) ac = c.naturalAc;
   const s = off ? ITEMS_ARMOR(off.itemId) : undefined;
   if (s && s.kind === 'shield') ac += s.base;
+  // Estilo de Luta Defesa: +1 vestindo armadura; magias como Escudo da Fé
+  if (a && a.kind !== 'shield' && c.styles?.includes('Defesa')) ac += 1;
+  for (const e of c.effects ?? []) ac += e.ac ?? 0;
   return ac;
 }
 

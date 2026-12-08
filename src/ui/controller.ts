@@ -3,7 +3,7 @@ import type { GameState, PropKind, TileCode } from '../game/types';
 import { app, events, shownGame, ui } from '../store';
 import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
-import { currentCombatant } from '../game/engine';
+import { currentCombatant, moveLeft } from '../game/engine';
 import { dist, pathTo, reachable, type Reach } from '../game/grid';
 import { canSee, lightGrid, partyVision, SEEN_GRAY } from '../game/vision';
 import type { Creature } from '../game/types';
@@ -128,7 +128,7 @@ export function moveBudget(g: GameState, id: string): { can: boolean; feet: numb
   if (g.combat && g.combat.order.some((o) => o.creatureId === id)) {
     const cur = currentCombatant(g);
     if (cur?.id !== id) return { can: isDm, feet: isDm ? 9999 : 0, why: 'Aguarde seu turno' };
-    const left = c.speed - g.combat.movedSquares;
+    const left = moveLeft(g.combat, c);
     return left > 0 ? { can: true, feet: left } : { can: isDm, feet: isDm ? 9999 : 0, why: 'Sem deslocamento neste turno' };
   }
   if (c.conditions.includes('inconsciente')) return { can: false, feet: 0, why: `${c.name} está inconsciente` };

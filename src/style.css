@@ -643,3 +643,52 @@ textarea { width: 100%; resize: vertical; }
 .turnbanner.mine .tb-text { color: var(--gold); font-size: 40px; text-shadow: 0 0 22px rgba(201, 163, 90, 0.7), 0 0 3px #000; }
 @keyframes banner { 0% { opacity: 0; transform: translate(-50%, 10px) scale(0.96); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -8px); } }
 @keyframes stagepop { from { transform: translateX(-50%) scale(0.9); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+
+/* ---------------------------------------------------------------- barra de ações do personagem */
+.charpanel > .cp-bar { position: absolute; left: 0; right: 0; bottom: 100%; padding: 0 0 5px; border: none; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.cp-bar > * { pointer-events: auto; }
+.ab-btns { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.ab-btns button { background: var(--panel2); padding: 5px 11px; font-size: 12.5px; letter-spacing: 0.02em; }
+.ab-btns button.ready { border-color: #8a6a3a; color: #f3e6cc; }
+.ab-btns button.on { background: #2a1a12; color: var(--gold); border-color: var(--gold); }
+.ab-pop { background: var(--panel2); border: 1px solid var(--line2); width: 440px; max-width: calc(100vw - 30px); max-height: 46vh; overflow: auto; padding: 6px; margin-bottom: 5px; box-shadow: 0 6px 30px rgba(0, 0, 0, 0.7); }
+.ab-list { display: flex; flex-direction: column; gap: 2px; }
+.ab-opt { display: flex; flex-direction: column; align-items: flex-start; text-align: left; border-color: transparent; padding: 4px 8px; width: 100%; }
+.ab-opt:hover { border-color: var(--line2); }
+.ab-opt .ab-l { color: #f3e6cc; }
+.ab-opt .ab-s { color: var(--dim); font-size: 11px; }
+.ab-opt.off, .ab-opt:disabled { opacity: 0.45; cursor: not-allowed; }
+.ab-opt.off:hover { background: transparent; border-color: transparent; }
+.ab-opt.tgt.foe .ab-l { color: #ff9a8a; }
+.ab-opt.tgt.ally .ab-l { color: #b8d8a8; }
+.ab-opt.on { border-color: var(--gold); background: rgba(230, 192, 104, 0.08); }
+.ab-lvl { color: var(--gold); font-size: 11px; letter-spacing: 0.08em; margin: 6px 0 2px; padding-left: 4px; display: flex; gap: 8px; align-items: baseline; }
+.ab-lvl .pips { color: var(--gold); letter-spacing: 1px; }
+.ab-spell { display: flex; align-items: center; gap: 4px; }
+.ab-spell .ab-opt { flex: 1; }
+.ab-up { display: flex; gap: 2px; }
+.ab-up button { padding: 1px 5px; font-size: 11px; }
+.ab-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 2px 4px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.ab-head b { color: var(--gold); font-weight: normal; }
+.ab-note { color: var(--dim); padding: 1px 8px; font-size: 11.5px; }
+.ab-hand { margin-bottom: 4px; }
+.cp-stats .conc { color: #a8c8ff; }
+button.wide { width: 100%; margin-top: 6px; }
+.charpanel > .cp-bar + div { border-left: none; }
+
+/* ---------------------------------------------------------------- painel do mestre: botões com opções ao lado */
+.dmpanel { width: 200px; overflow: visible; max-height: none; }
+.dm-btns { display: flex; flex-direction: column; gap: 3px; padding: 6px; }
+.dm-btn { display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; width: 100%; }
+.dm-btn .dm-ic { color: var(--gold); width: 16px; text-align: center; font-size: 14px; }
+.dm-btn .dm-l { flex: 1; display: flex; flex-direction: column; color: #f3e6cc; line-height: 1.25; }
+.dm-btn .dm-s { color: var(--dim); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.dm-btn .dm-arrow { color: var(--dim); }
+.dm-btn.on { background: #2a1a12; border-color: var(--gold); }
+.dm-btn.on .dm-arrow { color: var(--gold); }
+.dm-btn.hot { border-color: #7a2a24; }
+.dm-btn.hot .dm-s { color: #ff9a8a; }
+.dm-fly { position: absolute; left: calc(100% + 6px); top: 0; width: 250px; max-height: calc(100vh - 160px); overflow: auto; background: var(--panel2); border: 1px solid var(--line2); padding: 10px 10px 12px; box-shadow: 0 6px 30px rgba(0, 0, 0, 0.7); display: flex; flex-direction: column; gap: 5px; }
+.dm-fly select { width: 100%; }
+.dm-fly .dm-x { position: absolute; right: 4px; top: 4px; text-decoration: none; }
+.dm-fly .grid2 { margin: 0; }

@@ -584,6 +584,8 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     hostile: false,
     conditions: [],
     sheetId: s.id,
+    classes: s.classes.map((e) => ({ id: e.classId, level: e.level, sub: e.subclass })),
+    styles: Object.entries(s.choices).filter(([k]) => /Estilo de Luta/.test(k)).flatMap(([, v]) => v),
     raceName: [race?.name, raceOf(s).sub?.id !== 'padrao' ? raceOf(s).sub?.name : null].filter(Boolean).join(' · '),
     // sentidos da raça (Visão no Escuro 18 m, Superior 36 m...); humanos ficam com visão normal
     senses: darkvision(s) ? { darkvision: darkvision(s) } : {},

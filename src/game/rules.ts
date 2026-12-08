@@ -19,6 +19,8 @@ export const DEFAULT_RULES: Rules = {
   },
   freeMoveOutOfCombat: false,
   foodHeals: true,
+  potion: 'bonus',
+  opportunityAttacks: true,
 };
 
 export interface RuleField {
@@ -38,6 +40,8 @@ export const RULE_FIELDS: RuleField[] = [
   { path: 'corpsesLootable', label: 'Saquear corpos', help: 'Jogadores podem pegar itens de NPCs mortos.', type: 'bool' },
   { path: 'freeMoveOutOfCombat', label: 'Movimento livre fora de combate', help: 'Se ligado, jogadores andam sem esperar o mestre liberar.', type: 'bool' },
   { path: 'foodHeals', label: 'Comida recupera PV', help: 'Comidas com cura (pão, ensopado) recuperam PV.', type: 'bool' },
+  { path: 'potion', label: 'Beber poção', help: 'SRD 5.2: beber ou dar uma poção é ação bônus. No Livro do Jogador (2014) é a ação Usar um Objeto.', type: 'select', options: [['bonus', 'Ação bônus (SRD 5.2)'], ['action', 'Ação (Usar um Objeto, 2014)']] },
+  { path: 'opportunityAttacks', label: 'Ataque de oportunidade', help: 'Sair do alcance corpo a corpo de um inimigo deixa ele atacar uma vez com a reação. Desengajar evita.', type: 'bool' },
   { path: 'steal.dc', label: 'Furto: CD', help: 'Percepção passiva do alvo (10 + bônus) ou disputa (alvo rola Percepção).', type: 'select', options: [['passivePerception', 'Percepção passiva'], ['contest', 'Disputa (alvo rola)']] },
   { path: 'steal.maxWeight', label: 'Furto: peso máximo (lb)', help: 'Itens mais pesados que isto não podem ser furtados.', type: 'number' },
   { path: 'steal.allowEquipped', label: 'Furto: itens equipados', help: 'Permite furtar amuletos e armas leves equipadas.', type: 'bool' },

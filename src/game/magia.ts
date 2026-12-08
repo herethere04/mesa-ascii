@@ -1,0 +1,228 @@
+import type { Creature, GameState } from './types';
+import type { SpellDef } from './dnd/tipos';
+import { SPELL } from './dnd/dados';
+import { DND_CLASS } from './dnd/dados';
+import { dist } from './grid';
+
+// Regras de conjuração usadas pelo motor e pela interface: tempo de conjuração, alcance,
+// espaços de magia, dano/cura com nível acima, área e alvos. Tudo puro (sem DOM).
+
+export type CastTime = 'action' | 'bonus' | 'reaction' | 'long';
+
+export function castTime(sp: SpellDef): CastTime {
+  const t = sp.castingTime.toLowerCase();
+  if (t.includes('bônus')) return 'bonus';
+  if (t.includes('reação')) return 'reaction';
+  if (/^1 ação/.test(t)) return 'action';
+  return 'long';
+}
+
+export const CAST_LABEL: Record<CastTime, string> = { action: 'ação', bonus: 'ação bônus', reaction: 'reação', long: 'fora de combate' };
+
+export const isSelf = (sp: SpellDef) => /^pessoal/i.test(sp.range);
+export const isTouch = (sp: SpellDef) => /^toque/i.test(sp.range);
+
+/** Alcance em quadrados (toque = 1; pessoal = 0). */
+export function spellRange(sp: SpellDef): number {
+  if (isTouch(sp)) return 1;
+  if (isSelf(sp)) return 0;
+  if (sp.rangeSq) return sp.rangeSq;
+  const m = sp.range.match(/([\d,]+)\s*m/);
+  return m ? Math.max(1, Math.round(parseFloat(m[1].replace(',', '.')) / 1.5)) : 1;
+}
+
+/** Área da magia (em quadrados). */
+export interface Area { shape: 'sphere' | 'cube' | 'cone' | 'line'; size: number; fromSelf: boolean }
+
+export function spellArea(sp: SpellDef): Area | null {
+  const src = sp.area ?? (isSelf(sp) ? sp.range.match(/\(([^)]+)\)/)?.[1] : undefined);
+  if (!src) return null;
+  const m = src.match(/([\d,]+)\s*m/);
+  if (!m) return null;
+  const size = Math.max(1, Math.round(parseFloat(m[1].replace(',', '.')) / 1.5));
+  const fromSelf = isSelf(sp);
+  if (/cone/i.test(src)) return { shape: 'cone', size, fromSelf: true };
+  if (/linha/i.test(src)) return { shape: 'line', size, fromSelf: true };
+  if (/cubo/i.test(src)) return { shape: 'cube', size, fromSelf };
+  return { shape: 'sphere', size, fromSelf };
+}
+
+/** Criaturas pegas pela área, mirando no quadrado (tx, ty). */
+export function areaVictims(s: GameState, caster: Creature, area: Area, tx: number, ty: number): Creature[] {
+  const all = Object.values(s.creatures).filter((o) => o.sceneId === caster.sceneId && !o.dead);
+  const dx = tx - caster.x, dy = ty - caster.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  return all.filter((o) => {
+    if (area.fromSelf && o.id === caster.id) return false;
+    const ox = o.x - caster.x, oy = o.y - caster.y;
+    switch (area.shape) {
+      case 'sphere':
+        return area.fromSelf ? dist(o.x, o.y, caster.x, caster.y) <= area.size : dist(o.x, o.y, tx, ty) <= area.size;
+      case 'cube': {
+        if (!area.fromSelf) return dist(o.x, o.y, tx, ty) <= Math.floor(area.size / 2);
+        // cubo saindo de você na direção do alvo
+        const along = ox * ux + oy * uy, side = Math.abs(-ox * uy + oy * ux);
+        return along > 0 && along <= area.size + 0.5 && side <= area.size / 2 + 0.5;
+      }
+      case 'cone': {
+        const d = Math.hypot(ox, oy);
+        if (!d || d > area.size + 0.5) return false;
+        return (ox * ux + oy * uy) / d >= Math.cos(Math.PI / 6) - 0.02;
+      }
+      case 'line': {
+        const along = ox * ux + oy * uy, side = Math.abs(-ox * uy + oy * ux);
+        return along > 0 && along <= area.size + 0.5 && side <= 0.75;
+      }
+    }
+  });
+}
+
+/** Grau do truque pelo nível do personagem (5º, 11º e 17º aumentam o dano). */
+export const cantripTier = (level: number) => (level >= 17 ? 4 : level >= 11 ? 3 : level >= 5 ? 2 : 1);
+
+/** Multiplica a quantidade de dados ("1d8" → "2d8"; "3d4+3" → "6d4+6"). */
+function timesDice(expr: string, k: number) {
+  if (k === 1) return expr;
+  return expr.replace(/(\d+)d(\d+)/g, (_, n, f) => `${+n * k}d${f}`).replace(/([+-])(\d+)(?!d)/g, (_, sg, n) => `${sg}${+n * k}`);
+}
+
+/** Dados extras por nível acima ("+1d6 por nível acima do 3º"). */
+function perLevel(sp: SpellDef): string | null {
+  const m = sp.higher?.match(/\+\s*(\d+d\d+)[^.;]*?por nível acima/i);
+  return m ? m[1] : null;
+}
+
+function addDice(expr: string, extra: string, times: number) {
+  if (times <= 0) return expr;
+  const [n, f] = extra.split('d').map(Number);
+  const re = new RegExp(`(\\d+)d${f}(?!\\d)`);
+  if (re.test(expr)) return expr.replace(re, (_, k) => `${+k + n * times}d${f}`);
+  return `${expr}+${n * times}d${f}`;
+}
+
+/** Dano da magia no nível do espaço usado (ou no nível do personagem, se for truque). */
+export function spellDamage(sp: SpellDef, c: Creature, slot: number): string | null {
+  if (!sp.damage) return null;
+  if (sp.level === 0) return timesDice(sp.damage, cantripTier(c.level));
+  const pl = perLevel(sp);
+  return pl ? addDice(sp.damage, pl, slot - sp.level) : sp.damage;
+}
+
+export function spellHeal(sp: SpellDef, slot: number): string | null {
+  if (!sp.heal) return null;
+  const pl = perLevel(sp);
+  return pl ? addDice(sp.heal, pl, slot - sp.level) : sp.heal;
+}
+
+/** Soma o modificador de conjuração na cura? (a descrição fala em "modificador"). */
+export const healAddsMod = (sp: SpellDef) => /mod(ificador|\.) de conjuração/i.test(sp.desc);
+
+const NUM: Record<string, number> = { uma: 1, um: 1, duas: 2, dois: 2, três: 3, quatro: 4, cinco: 5, seis: 6, dez: 10, doze: 12 };
+
+/** Quantas criaturas a magia afeta (sem área). */
+export function maxTargets(sp: SpellDef, slot: number): number {
+  if (sp.id === 'magic_missile') return 3 + Math.max(0, slot - 1);
+  const m = sp.desc.match(/[Aa]té (\d+|uma|duas|três|quatro|cinco|seis|dez|doze) criaturas/);
+  let n = m ? (NUM[m[1]] ?? +m[1]) : 1;
+  if (/\+\s*1 (alvo|criatura) por nível/i.test(sp.higher ?? '')) n += Math.max(0, slot - sp.level);
+  return n;
+}
+
+/** Como a magia age quando conjurada. */
+export type SpellKind = 'attack' | 'save' | 'heal' | 'auto' | 'buff' | 'light' | 'utility';
+
+/** Magias de efeito que o motor aplica de verdade (o resto vai para o registro e o mestre decide). */
+export const BUFFS: Record<string, { ac?: number; d4?: 1 | -1; hp?: number; cond?: string; ttlStart?: boolean; self?: boolean }> = {
+  shield_of_faith: { ac: 2, cond: 'Escudo da Fé' },
+  shield: { ac: 5, cond: 'Escudo Arcano', ttlStart: true, self: true },
+  bless: { d4: 1, cond: 'abençoado' },
+  aid: { hp: 5, cond: 'Ajuda' },
+  mage_armor: { ac: 3, cond: 'Armadura Arcana' },
+  // proteções em aliados: quem tenta atacar faz o teste (o mestre rola quando acontecer)
+  sanctuary: { cond: 'Santuário' },
+  protection_from_evil_and_good: { cond: 'Proteção contra o Bem e o Mal' },
+  death_ward: { cond: 'Proteção contra a Morte' },
+};
+
+/** Magias de resistência que impõem uma condição a quem falha. */
+const SAVE_COND: Record<string, string> = {
+  hold_person: 'paralisado', hold_monster: 'paralisado', command: 'comandado', sleep: 'inconsciente',
+  bane: 'perdição', charm_person: 'enfeitiçado', cause_fear: 'amedrontado', fear: 'amedrontado',
+  blindness_deafness: 'cego', entangle: 'impedido', web: 'impedido', tashas_hideous_laughter: 'caído (rindo)',
+  faerie_fire: 'contornado', slow: 'lento', hypnotic_pattern: 'enfeitiçado', banishment: 'banido',
+};
+export const saveCondition = (sp: SpellDef) => SAVE_COND[sp.id] ?? sp.name;
+
+export function spellKind(sp: SpellDef): SpellKind {
+  if (sp.id === 'light') return 'light';
+  if (BUFFS[sp.id]) return 'buff';
+  // "Seu próximo acerto..." (golpes de paladino e afins): o mestre aplica
+  if (/^(seu |o )?próximo/i.test(sp.desc)) return 'utility';
+  if (sp.attack && sp.damage) return 'attack';
+  if (sp.save) return 'save';
+  if (sp.heal && sp.heal !== '1') return 'heal';
+  if (sp.damage && !sp.attack) return 'auto';
+  return 'utility';
+}
+
+/** Se a magia mira em alguém (e em quem: inimigo, aliado, qualquer um). */
+export function targetMode(sp: SpellDef): 'none' | 'self' | 'creature' | 'area' {
+  const k = spellKind(sp);
+  if (spellArea(sp)) return spellArea(sp)!.fromSelf && spellArea(sp)!.shape === 'sphere' ? 'self' : 'area';
+  if (k === 'light') return 'self';
+  if (isSelf(sp)) return 'self';
+  if (k === 'utility') return 'none';
+  if (k === 'buff' && BUFFS[sp.id]?.self) return 'self';
+  return 'creature';
+}
+
+/** Espaços livres a partir do nível da magia: [{nível, sobrando, pacto}]. */
+export function slotChoices(c: Creature, spellLevel: number): { level: number; left: number; pact: boolean }[] {
+  const sc = c.spellcasting;
+  if (!sc || spellLevel === 0) return [];
+  const out: { level: number; left: number; pact: boolean }[] = [];
+  sc.slots.forEach((n, i) => { if (i + 1 >= spellLevel && n > 0) out.push({ level: i + 1, left: n - (sc.used[i] ?? 0), pact: false }); });
+  sc.pactSlots?.forEach((n, i) => { if (i + 1 >= spellLevel && n > 0) out.push({ level: i + 1, left: n - (sc.pactUsed?.[i] ?? 0), pact: true }); });
+  return out;
+}
+
+/** Magias e truques que a criatura conhece (com a definição). */
+export function knownSpells(c: Creature): { cantrips: SpellDef[]; spells: SpellDef[] } {
+  const sc = c.spellcasting;
+  if (!sc) return { cantrips: [], spells: [] };
+  const get = (ids: string[]) => ids.map((id) => SPELL[id]).filter((x): x is SpellDef => !!x);
+  return {
+    cantrips: get(sc.cantrips).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    spells: get(sc.spells).filter((x) => x.level > 0).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'pt-BR')),
+  };
+}
+
+/** CD e ataque da classe que conjura a magia (multiclasse). */
+export function castingStats(c: Creature, sp: SpellDef): { dc: number; attack: number; ability: string } {
+  const sc = c.spellcasting!;
+  const src = sc.sources?.find((x) => sp.classes.some((id) => DND_CLASS[id]?.name === x.className));
+  return src ? { dc: src.dc, attack: src.attack, ability: src.ability } : { dc: sc.dc, attack: sc.attack, ability: sc.ability };
+}
+
+/** Níveis de classe da criatura (fichas antigas só têm o nome: "Guerreiro 2 / Mago 1"). */
+export function classLevels(c: Creature): { id: string; level: number; sub?: string }[] {
+  if (c.classes?.length) return c.classes;
+  if (!c.className || c.kind !== 'pc') return [];
+  const byName = (n: string) => Object.values(DND_CLASS).find((d) => d.name.toLowerCase() === n.trim().toLowerCase())?.id;
+  const parts = c.className.split('/').map((p) => p.trim().match(/^(.+?)(?:\s+(\d+))?$/));
+  return parts.flatMap((m) => {
+    const id = m && byName(m[1]);
+    return id ? [{ id, level: m![2] ? +m![2] : c.level }] : [];
+  });
+}
+
+export const classLevel = (c: Creature, id: string) => classLevels(c).find((e) => e.id === id)?.level ?? 0;
+
+/** Ataques por ação de Ataque (Ataque Extra). */
+export function attacksPerAction(c: Creature): number {
+  const f = classLevel(c, 'fighter');
+  let n = f >= 20 ? 4 : f >= 11 ? 3 : f >= 5 ? 2 : 1;
+  for (const id of ['barbarian', 'paladin', 'ranger', 'monk']) if (classLevel(c, id) >= 5) n = Math.max(n, 2);
+  return n;
+}

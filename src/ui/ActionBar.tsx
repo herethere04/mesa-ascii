@@ -1,0 +1,365 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { send } from '../net/session';
+import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
+import { ITEMS, item } from '../game/items';
+import { dist } from '../game/grid';
+import { fmtMod } from '../game/dice';
+import { mod } from '../game/templates';
+import {
+  CAST_LABEL, castingStats, castTime, classLevel, healAddsMod, knownSpells, maxTargets, slotChoices, spellArea, spellDamage,
+  spellHeal, spellKind, spellRange, targetMode,
+} from '../game/magia';
+import type { SpellDef } from '../game/dnd/tipos';
+import type { Creature, GameState } from '../game/types';
+import { visibleToMe } from './controller';
+import type { Renderer } from '../render/Renderer';
+
+// Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
+// (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
+// aparece a lista de alvos ao alcance.
+
+type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items' | 'hands';
+
+type Step =
+  | { kind: 'attack'; weapon: 'main' | 'off' | number; label: string; range: number; longRange: number; hostile: true }
+  | { kind: 'cast'; sp: SpellDef; level: number };
+
+const m = (sq: number) => `${(sq * 1.5).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
+const AB: Record<string, string> = { str: 'For', dex: 'Des', con: 'Con', int: 'Int', wis: 'Sab', cha: 'Car' };
+
+/** Resumo curto de uma magia: tempo · alcance · teste/ataque · dano/cura. */
+export function spellLine(sp: SpellDef, c: Creature, level = sp.level): string {
+  const st = c.spellcasting ? castingStats(c, sp) : null;
+  const k = spellKind(sp);
+  const parts: string[] = [CAST_LABEL[castTime(sp)]];
+  parts.push(sp.area && !sp.range.includes(sp.area) ? `${sp.range} · ${sp.area}` : sp.range);
+  if (k === 'attack' && st) parts.push(`ataque ${fmtMod(st.attack)}`);
+  if (k === 'save' && st) parts.push(`${AB[sp.save!]} CD ${st.dc}`);
+  const dmg = spellDamage(sp, c, Math.max(1, level));
+  if (dmg && k !== 'utility') parts.push(`${dmg} ${sp.damageType ?? ''}`.trim());
+  const heal = spellHeal(sp, Math.max(1, level));
+  if (heal && k === 'heal') parts.push(`cura ${heal}${healAddsMod(sp) && st ? fmtMod(mod(c.abilities[st.ability as keyof typeof c.abilities])) : ''}`);
+  if (sp.concentration) parts.push('concentração');
+  return parts.join(' · ');
+}
+
+/** Criaturas que dá para escolher como alvo (vistas, vivas, na mesma cena), mais perto primeiro. */
+function candidates(g: GameState, c: Creature, isDm: boolean, allies: boolean): Creature[] {
+  return Object.values(g.creatures)
+    .filter((t) => t.sceneId === c.sceneId && !t.dead && (isDm || t.id === c.id || visibleToMe(g, t)))
+    .sort((a, b) => {
+      const fa = (a.hostile === c.hostile) === allies ? 0 : 1, fb = (b.hostile === c.hostile) === allies ? 0 : 1;
+      return fa - fb || dist(c.x, c.y, a.x, a.y) - dist(c.x, c.y, b.x, b.y);
+    });
+}
+
+export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature; isDm: boolean; renderer: Renderer }) {
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [step, setStep] = useState<Step | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const box = useRef<HTMLDivElement>(null);
+  const close = () => { setMenu(null); setStep(null); setPicked([]); };
+  useEffect(close, [c.id]);
+  useEffect(() => {
+    if (!menu) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (step) { setStep(null); setPicked([]); } else close(); } };
+    const down = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(); };
+    window.addEventListener('keydown', key);
+    window.addEventListener('mousedown', down);
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('mousedown', down); };
+  }, [menu, step]);
+
+  if (c.dead) return null;
+  const cb = g.combat;
+  const inFight = !!cb?.order.some((o) => o.creatureId === c.id);
+  const myTurn = !!cb && currentCombatant(g)?.id === c.id;
+  const waiting = inFight && !myTurn && !isDm;
+  const down = c.conditions.includes('inconsciente');
+  const actionFree = isDm || !inFight || (myTurn && !cb!.actionUsed);
+  const attackFree = actionFree || (myTurn && !!cb!.attacksLeft);
+  const bonusFree = isDm || !inFight || (myTurn && !cb!.bonusUsed);
+  const { cantrips, spells } = knownSpells(c);
+  const sc = c.spellcasting;
+  const rogue = classLevel(c, 'rogue') >= 2;
+  const fighter = classLevel(c, 'fighter') >= 1;
+  const potionBonus = (g.rules.potion ?? 'bonus') === 'bonus';
+  const potions = c.inventory.filter((it) => ITEMS[it.itemId]?.type === 'potion');
+  const bonusSpells = [...cantrips, ...spells].filter((sp) => castTime(sp) === 'bonus');
+
+  const why = (free: boolean) => (down ? `${c.name} está inconsciente` : waiting ? 'não é o seu turno' : !free ? 'já usada neste turno' : '');
+
+  /** Opção de lista. */
+  const Opt = ({ label, sub, onClick, off, title }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; title?: string }) => (
+    <button className={`ab-opt ${off ? 'off' : ''}`} disabled={!!off} title={off || title} onClick={onClick}>
+      <span className="ab-l">{label}</span>
+      {(sub || off) && <span className="ab-s">{off || sub}</span>}
+    </button>
+  );
+
+  const cast = (sp: SpellDef, level: number) => {
+    const mode = targetMode(sp);
+    if (mode === 'self' || mode === 'none') { send({ t: 'cast', id: c.id, spell: sp.id, level: level || undefined }); close(); return; }
+    setStep({ kind: 'cast', sp, level });
+    setPicked([]);
+  };
+
+  const spellOff = (sp: SpellDef): string => {
+    const t = castTime(sp);
+    if (down) return `${c.name} está inconsciente`;
+    if (t === 'long') return inFight ? `leva ${sp.castingTime}` : '';
+    if (t === 'reaction') return '';
+    if (waiting) return 'não é o seu turno';
+    if (inFight && !isDm) {
+      if (t === 'action' && !actionFree) return 'ação já usada';
+      if (t === 'bonus' && !bonusFree) return 'ação bônus já usada';
+      if (t === 'bonus' && (cb!.leveledSpell || cb!.bonusSpell)) return 'já conjurou outra magia';
+      if (t === 'action' && sp.level > 0 && cb!.bonusSpell) return 'depois de magia bônus, só truque';
+    }
+    if (sp.level > 0 && !slotChoices(c, sp.level).some((s) => s.left > 0)) return 'sem espaços';
+    return '';
+  };
+
+  // ---------------------------------------------------------------- passo 2: escolher alvo
+  let body: ReactNode = null;
+  if (step) {
+    const isCast = step.kind === 'cast';
+    const sp = isCast ? step.sp : null;
+    const k = sp ? spellKind(sp) : 'attack';
+    const friendly = k === 'heal' || k === 'buff';
+    const range = sp ? spellRange(sp) : step.kind === 'attack' ? step.longRange : 1;
+    const max = sp ? (targetMode(sp) === 'area' ? 1 : maxTargets(sp, Math.max(1, step.kind === 'cast' ? step.level : 1))) : 1;
+    const area = sp ? spellArea(sp) : null;
+    const allowSelf = !!sp && (friendly || max > 1);
+    const list = candidates(g, c, isDm, friendly).filter((t) => t.id !== c.id || allowSelf);
+    const go = (ids: string[]) => {
+      if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon });
+      else send({ t: 'cast', id: c.id, spell: step.sp.id, targets: ids, level: step.level || undefined });
+      close();
+    };
+    body = (
+      <>
+        <div className="ab-head">
+          <button className="link" onClick={() => { setStep(null); setPicked([]); }}>‹ voltar</button>
+          <b>{step.kind === 'attack' ? step.label : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
+          <span className="dim">{sp && targetMode(sp) === 'area' ? 'mire numa criatura (centro da área)' : max > 1 ? `escolha até ${max} alvos` : 'escolha o alvo'}</span>
+        </div>
+        <div className="ab-list">
+          {list.length === 0 && <div className="dim">ninguém à vista</div>}
+          {list.map((t) => {
+            const d = dist(c.x, c.y, t.x, t.y);
+            // área a partir de você (cone, linha): o alvo só dá a direção
+            const far = t.id !== c.id && !area?.fromSelf && d > range;
+            const long = step.kind === 'attack' && d > step.range && d <= step.longRange;
+            const on = picked.includes(t.id);
+            const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp} PV` : t.hp < t.maxHp / 2 ? 'ferido' : '';
+            return (
+              <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''} ${far ? 'off' : ''}`} disabled={far}
+                onMouseEnter={() => renderer.focus(t.x, t.y)}
+                onClick={() => {
+                  if (max <= 1) return go([t.id]);
+                  setPicked((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : p.length < max ? [...p, t.id] : p));
+                }}>
+                <span className="ab-l">{max > 1 ? (on ? '☑ ' : '☐ ') : ''}{t.id === c.id ? `${t.name} (você)` : t.name}</span>
+                <span className="ab-s">{m(d)}{far ? ' · fora de alcance' : long ? ' · desvantagem (longe)' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
+              </button>
+            );
+          })}
+        </div>
+        {max > 1 && <button className="primary wide" disabled={!picked.length} onClick={() => go(picked)}>conjurar em {picked.length || '…'}</button>}
+      </>
+    );
+  } else if (menu === 'attack') {
+    const opts = attackOptions(c);
+    body = (
+      <div className="ab-list">
+        {opts.map(({ key, info }) => (
+          <Opt key={String(key)} label={`⚔ ${info.name}`} off={why(attackFree)}
+            sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType} · ${info.ranged ? `${m(info.range)}/${m(info.longRange)}` : info.range > 1 ? 'alcance 3 m' : 'corpo a corpo'}`}
+            onClick={() => setStep({ kind: 'attack', weapon: key, label: info.name, range: info.range, longRange: info.longRange, hostile: true })} />
+        ))}
+        {myTurn && !!cb?.attacksLeft && <div className="dim small">Ataque Extra: mais {cb.attacksLeft} ataque{cb.attacksLeft > 1 ? 's' : ''} nesta ação.</div>}
+        {offhandReady(c) && <div className="dim small">Com duas armas leves, o ataque da mão esquerda fica em “Ação bônus”.</div>}
+      </div>
+    );
+  } else if (menu === 'cantrips' || menu === 'spells') {
+    const list = menu === 'cantrips' ? cantrips : spells;
+    const levels = [...new Set(list.map((s) => s.level))];
+    body = (
+      <div className="ab-list">
+        {sc && <div className="dim small">CD {sc.dc} · ataque {fmtMod(sc.attack)}{c.concentration ? ` · concentrado em ${[...cantrips, ...spells].find((x) => x.id === c.concentration)?.name ?? c.concentration}` : ''}</div>}
+        {list.length === 0 && <div className="dim">{menu === 'cantrips' ? 'Nenhum truque.' : 'Nenhuma magia preparada.'}</div>}
+        {levels.map((lv) => (
+          <div key={lv}>
+            {lv > 0 && <div className="ab-lvl">{lv}º nível <SlotPips c={c} level={lv} /></div>}
+            {list.filter((s) => s.level === lv).map((sp) => {
+              const off = spellOff(sp);
+              const ups = slotChoices(c, sp.level).filter((s) => s.left > 0);
+              const higher = [...new Set(ups.map((s) => s.level))];
+              return (
+                <div key={sp.id} className="ab-spell">
+                  <Opt label={`${menu === 'cantrips' ? '✦' : '✧'} ${sp.name}`} sub={spellLine(sp, c)} off={off} title={sp.desc} onClick={() => cast(sp, sp.level ? higher[0] ?? sp.level : 0)} />
+                  {!off && higher.length > 1 && (
+                    <span className="ab-up">{higher.map((l) => <button key={l} title={`conjurar com espaço de ${l}º nível${sp.higher ? ': ' + sp.higher : ''}`} onClick={() => cast(sp, l)}>{l}º</button>)}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    );
+  } else if (menu === 'bonus') {
+    const bw = why(bonusFree);
+    const offItem = item(c.equipment.offHand);
+    body = (
+      <div className="ab-list">
+        {offhandReady(c) && (() => {
+          const info = attackInfo(c, 'off');
+          const needs = inFight && !isDm && !cb?.lightAttack ? 'ataque antes com a mão direita' : '';
+          return <Opt label={`⚔ ${offItem!.name} (mão esquerda)`} off={bw || needs} sub={`${fmtMod(info.toHit)} · ${info.damage}${c.styles?.includes('Combate com Duas Armas') && info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`}
+            onClick={() => setStep({ kind: 'attack', weapon: 'off', label: `${offItem!.name} (mão esquerda)`, range: info.range, longRange: info.longRange, hostile: true })} />;
+        })()}
+        {fighter && <Opt label="❤ Retomar o Fôlego" off={bw || ((c.used?.secondWind ?? 0) >= 1 ? 'já usado (volta no descanso)' : '')} sub={`recupera 1d10+${classLevel(c, 'fighter')} PV`} onClick={() => { send({ t: 'act', id: c.id, act: 'secondWind' }); close(); }} />}
+        {rogue && <>
+          <Opt label="» Disparada (Ação Ardilosa)" off={inFight ? bw : 'só em combate'} sub={`+${m(c.speed / 5)} de deslocamento`} onClick={() => { send({ t: 'act', id: c.id, act: 'dash', bonus: true }); close(); }} />
+          <Opt label="↶ Desengajar (Ação Ardilosa)" off={inFight ? bw : 'só em combate'} sub="sair sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage', bonus: true }); close(); }} />
+          <Opt label="◌ Esconder (Ação Ardilosa)" off={bw} sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide', bonus: true }); close(); }} />
+        </>}
+        {potionBonus && potions.map((it) => (
+          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} off={bw} sub={ITEMS[it.itemId].heal ? `cura ${ITEMS[it.itemId].heal}` : undefined}
+            onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
+        ))}
+        {bonusSpells.map((sp) => (
+          <Opt key={sp.id} label={`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${sp.level}º)` : ''}`} sub={spellLine(sp, c)} off={spellOff(sp)} title={sp.desc}
+            onClick={() => cast(sp, sp.level ? slotChoices(c, sp.level).find((s) => s.left > 0)?.level ?? sp.level : 0)} />
+        ))}
+        {!offhandReady(c) && !fighter && !rogue && !(potionBonus && potions.length) && !bonusSpells.length && (
+          <div className="dim">Nada para fazer com a ação bônus agora. (Ela vem de classe, magia ou de beber poção.)</div>
+        )}
+      </div>
+    );
+  } else if (menu === 'actions') {
+    const aw = why(actionFree);
+    const fightOnly = inFight ? aw : 'só em combate';
+    body = (
+      <div className="ab-list">
+        <Opt label="» Disparada" off={fightOnly} sub={`+${m(c.speed / 5)} de deslocamento neste turno`} onClick={() => { send({ t: 'act', id: c.id, act: 'dash' }); close(); }} />
+        <Opt label="↶ Desengajar" off={fightOnly} sub="sair de perto sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage' }); close(); }} />
+        <Opt label="◇ Esquivar" off={fightOnly} sub="ataques contra você com desvantagem até seu próximo turno" onClick={() => { send({ t: 'act', id: c.id, act: 'dodge' }); close(); }} />
+        <Opt label="◌ Esconder" off={aw} sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide' }); close(); }} />
+        {!potionBonus && potions.map((it) => (
+          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}`} off={aw} sub="Usar um Objeto" onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
+        ))}
+      </div>
+    );
+  } else if (menu === 'items') {
+    const usable = c.inventory.filter((it) => ['potion', 'food'].includes(ITEMS[it.itemId]?.type ?? ''));
+    const gear = c.inventory.filter((it) => ITEMS[it.itemId]?.slot);
+    const rest = c.inventory.filter((it) => !usable.includes(it) && !gear.includes(it));
+    const potionCost = potionBonus ? bonusFree : actionFree;
+    body = (
+      <div className="ab-list">
+        {usable.length > 0 && <div className="ab-lvl">Consumíveis</div>}
+        {usable.map((it) => {
+          const d = ITEMS[it.itemId];
+          const potion = d.type === 'potion';
+          return <Opt key={it.uid} label={`${d.icon} ${potion ? 'Beber' : 'Comer'} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`}
+            off={inFight ? why(potion ? potionCost : actionFree) : ''}
+            sub={`${d.heal && (potion || g.rules.foodHeals) ? `cura ${d.heal} · ` : ''}${inFight ? (potion && potionBonus ? 'ação bônus' : 'ação') : 'fora de combate'}`}
+            onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />;
+        })}
+        {gear.length > 0 && <div className="ab-lvl">Armas e equipamento</div>}
+        {gear.map((it) => {
+          const d = ITEMS[it.itemId];
+          const hand = d.slot === 'mainHand' || d.slot === 'offHand';
+          return (
+            <div key={it.uid} className="ab-spell">
+              <Opt label={`${d.icon} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} sub={d.damage ? `${d.damage} ${d.damageType ?? ''}${d.props?.includes('light') ? ' · leve' : ''}${d.props?.includes('twoHanded') ? ' · duas mãos' : ''}` : d.armor ? `CA ${d.armor.kind === 'shield' ? '+' : ''}${d.armor.base}` : d.desc}
+                off={waiting ? 'não é o seu turno' : inFight && !hand && !isDm ? 'não dá no combate' : ''}
+                onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid }); close(); }} />
+              {hand && d.type === 'weapon' && !d.props?.includes('twoHanded') && !waiting && (
+                <span className="ab-up">
+                  <button title="empunhar na mão direita" onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'mainHand' }); close(); }}>dir.</button>
+                  <button title="empunhar na mão esquerda" onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'offHand' }); close(); }}>esq.</button>
+                </span>
+              )}
+            </div>
+          );
+        })}
+        {rest.length > 0 && <div className="ab-lvl">Outros</div>}
+        {rest.map((it) => <div key={it.uid} className="ab-note">{ITEMS[it.itemId]?.icon} {ITEMS[it.itemId]?.name}{it.qty > 1 ? ` x${it.qty}` : ''}</div>)}
+        {c.inventory.length === 0 && <div className="dim">Mochila vazia.</div>}
+        <div className="dim small">{c.gold} po · ficha completa no botão “ficha [I]”</div>
+      </div>
+    );
+  } else if (menu === 'hands') {
+    const main = item(c.equipment.mainHand), off = item(c.equipment.offHand);
+    const holdable = c.inventory.filter((it) => { const d = ITEMS[it.itemId]; return d?.slot === 'mainHand' || d?.slot === 'offHand'; });
+    const hw = waiting ? 'não é o seu turno' : '';
+    const Hand = ({ slot, d }: { slot: 'mainHand' | 'offHand'; d: ReturnType<typeof item> }) => {
+      const opts = holdable.filter((it) => {
+        const x = ITEMS[it.itemId];
+        if (slot === 'mainHand') return x.armor?.kind !== 'shield';
+        return !x.props?.includes('twoHanded');
+      });
+      return (
+        <div className="ab-hand">
+          <div className="ab-lvl">{slot === 'mainHand' ? 'Mão direita' : 'Mão esquerda'}: <span className="gold">{d ? `${d.icon} ${d.name}` : slot === 'offHand' && main?.props?.includes('twoHanded') ? '(arma de duas mãos)' : 'vazia'}</span>
+            {d && <button className="link" disabled={!!hw} onClick={() => { send({ t: 'unequip', id: c.id, slot }); close(); }}>guardar</button>}
+          </div>
+          {opts.map((it) => {
+            const x = ITEMS[it.itemId];
+            return <Opt key={it.uid} label={`${x.icon} ${x.name}`} off={hw}
+              sub={`${x.damage ? `${x.damage} ${x.damageType ?? ''}` : x.armor ? `+${x.armor.base} CA` : ''}${x.props?.includes('light') ? ' · leve' : ''}${x.props?.includes('twoHanded') ? ' · usa as duas mãos' : ''}${x.armor?.kind === 'shield' && inFight ? ' · gasta a ação' : ''}${slot === 'offHand' && off?.armor?.kind === 'shield' && x.armor?.kind !== 'shield' && inFight ? ' · tirar o escudo gasta a ação' : ''}`}
+              onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot }); close(); }} />;
+          })}
+          {!opts.length && <div className="dim small">nada na mochila para esta mão</div>}
+        </div>
+      );
+    };
+    body = (
+      <div className="ab-list">
+        <Hand slot="mainHand" d={main} />
+        <Hand slot="offHand" d={off} />
+        {(main || off) && off?.armor?.kind !== 'shield' && !main?.props?.includes('twoHanded') && (
+          <Opt label="⇄ Trocar de mão" off={hw} sub="passa a arma da direita para a esquerda e vice-versa" onClick={() => { send({ t: 'swapHands', id: c.id }); close(); }} />
+        )}
+        {offhandReady(c) && <div className="dim small">Duas armas leves: dá para atacar com a esquerda usando a ação bônus.</div>}
+        {inFight && <div className="dim small">Em combate: trocar armas é livre no seu turno; escudo gasta a ação; armadura não dá.</div>}
+      </div>
+    );
+  }
+
+  const B = (id: Menu, label: string, cls = '', title?: string) => (
+    <button className={`${menu === id ? 'on' : ''} ${cls}`} title={title} onClick={() => { setStep(null); setPicked([]); setMenu(menu === id ? null : id); }}>{label}</button>
+  );
+  const hasSpells = !!sc && (cantrips.length > 0 || spells.length > 0);
+  return (
+    <div className="cp-bar" ref={box}>
+      {(menu || step) && <div className="ab-pop">{body}</div>}
+      <div className="ab-btns">
+        {B('attack', '⚔ Atacar', attackFree && !waiting ? 'ready' : '', 'ataques com arma')}
+        {hasSpells && cantrips.length > 0 && B('cantrips', '✦ Truques')}
+        {hasSpells && spells.length > 0 && B('spells', '✧ Magias')}
+        {B('bonus', '⚡ Ação bônus', bonusFree && !waiting && inFight ? 'ready' : '')}
+        {B('actions', '» Ações', '', 'Disparada, Desengajar, Esquivar, Esconder')}
+        {!c.stat?.attacks.length && B('items', '🎒 Itens')}
+        {!c.stat?.attacks.length && B('hands', '✋ Mãos', '', 'o que vai em cada mão')}
+      </div>
+    </div>
+  );
+}
+
+/** Espaços de magia de um nível: ◆ livres, ◇ gastos. */
+export function SlotPips({ c, level }: { c: Creature; level: number }) {
+  const sc = c.spellcasting;
+  if (!sc) return null;
+  const n = sc.slots[level - 1] ?? 0, u = sc.used[level - 1] ?? 0;
+  const pn = sc.pactSlots?.[level - 1] ?? 0, pu = sc.pactUsed?.[level - 1] ?? 0;
+  return (
+    <span className="pips">
+      {n > 0 && <>{'◆'.repeat(Math.max(0, n - u))}<span className="dim">{'◇'.repeat(Math.min(n, u))}</span></>}
+      {pn > 0 && <span title="pacto"> ⬢{pn - pu}/{pn}</span>}
+    </span>
+  );
+}
