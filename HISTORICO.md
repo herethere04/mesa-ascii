@@ -117,6 +117,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-07 | Personagens prontos (3º nível) entram uma vez na biblioteca de todo jogador | Pedido do dono, para testar sem criar ficha; apagáveis e reponíveis. |
 | 2026-12-08 | Eventos do motor passam por uma fila de apresentação; a tela congela o estado anterior enquanto o dado rola | O resultado não pode aparecer antes do dado parar; o motor continua instantâneo e autoritativo. |
 | 2026-12-08 | Durante o combate, jogador fora da iniciativa não anda | Evita gente andando livre no meio do combate; o mestre põe na iniciativa. |
+| 2026-12-08 | Clique do mestre: adversário da criatura selecionada abre ações; aliado troca a seleção | O mestre ataca com monstros sem perder o controle, e ainda troca rápido entre monstros do mesmo lado. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -238,6 +239,11 @@ transmite o novo `GameState` → todos re-renderizam.
 - Painel do personagem embaixo: PV, CA, deslocamento, mão direita/esquerda (arma com bônus e dano,
   escudo, tocha acesa), armadura, luz e ações do turno. Jogador vê só o próprio; mestre, o selecionado.
 - Testado: motor (turnos com remoções e mortes) e navegador com mestre + jogador.
+
+### 2026-12-08: clique do mestre num adversário abre as ações
+- Com uma criatura selecionada, o clique do mestre num adversário dela (marcação "hostil" diferente)
+  abre o menu de ações (atacar, furtar, ficha...) em vez de passar a controlar o alvo. Aliados continuam
+  sendo selecionados no clique; "Selecionar / controlar" segue no menu. Testado no navegador.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).

@@ -236,6 +236,12 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
   const box = containerAt(g, x, y);
   const sel = u.selectedId ? g.creatures[u.selectedId] : null;
 
+  // mestre controlando uma criatura: clicar num adversário dela abre as ações (atacar etc.),
+  // em vez de passar a controlar o alvo. Aliados continuam sendo selecionados com o clique.
+  if (isDm && c && sel && c.id !== sel.id && !sel.dead && !!c.hostile !== !!sel.hostile) {
+    ui.set({ contextMenu: { x: p.clientX, y: p.clientY, cell: p.cell } });
+    return;
+  }
   if (c && controllable(g, c.id) && !c.dead && (!sel || sel.id !== c.id || isDm)) {
     if (!sel || sel.id !== c.id) { ui.set({ selectedId: c.id }); updateView(r); return; }
   }
