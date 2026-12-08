@@ -3,6 +3,7 @@ import type { SpellDef } from './dnd/tipos';
 import { SPELL } from './dnd/dados';
 import { DND_CLASS } from './dnd/dados';
 import { dist } from './grid';
+import { multiattackCount } from './dnd/monstros';
 
 // Regras de conjuração usadas pelo motor e pela interface: tempo de conjuração, alcance,
 // espaços de magia, dano/cura com nível acima, área e alvos. Tudo puro (sem DOM).
@@ -219,8 +220,9 @@ export function classLevels(c: Creature): { id: string; level: number; sub?: str
 
 export const classLevel = (c: Creature, id: string) => classLevels(c).find((e) => e.id === id)?.level ?? 0;
 
-/** Ataques por ação de Ataque (Ataque Extra). */
+/** Ataques por ação de Ataque: Ataques Múltiplos do bloco de estatísticas ou Ataque Extra da classe. */
 export function attacksPerAction(c: Creature): number {
+  if (c.stat) return multiattackCount(c.stat);
   const f = classLevel(c, 'fighter');
   let n = f >= 20 ? 4 : f >= 11 ? 3 : f >= 5 ? 2 : 1;
   for (const id of ['barbarian', 'paladin', 'ranger', 'monk']) if (classLevel(c, id) >= 5) n = Math.max(n, 2);

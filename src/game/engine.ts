@@ -137,13 +137,14 @@ function adjustDamage(t: Creature, amount: number, type: string): [number, strin
 function spend(s: GameState, ctx: Ctx, c: Creature, what: 'action' | 'bonus'): string | null {
   const cb = s.combat;
   if (!cb || !cb.order.some((o) => o.creatureId === c.id)) return null;
-  if (!isTurnOf(s, c.id)) return ctx.isDm ? null : 'Não é o seu turno.';
+  // vale também para o mestre: monstro na iniciativa só age na própria vez, uma ação por turno
+  if (!isTurnOf(s, c.id)) return ctx.isDm ? `Não é a vez de ${c.name}.` : 'Não é o seu turno.';
   if (what === 'action') {
-    if (cb.actionUsed && !ctx.isDm) return 'Você já usou sua ação neste turno.';
+    if (cb.actionUsed) return `${ctx.isDm ? c.name : 'Você'} já usou a ação neste turno.`;
     cb.actionUsed = true;
     cb.attacksLeft = 0;
   } else {
-    if (cb.bonusUsed && !ctx.isDm) return 'Você já usou sua ação bônus neste turno.';
+    if (cb.bonusUsed) return `${ctx.isDm ? c.name : 'Você'} já usou a ação bônus neste turno.`;
     cb.bonusUsed = true;
   }
   return null;
@@ -519,15 +520,15 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const offhand = intent.weapon === 'off';
       const reaction = !!ctx.internal && !!intent.reaction;
       const cb = !reaction && s.combat && isTurnOf(s, a.id) ? s.combat : null;
-      if (s.combat && !isTurnOf(s, a.id) && !ctx.isDm && s.combat.order.some((o) => o.creatureId === a.id)) return fail('Não é o seu turno.');
+      if (!reaction && s.combat && !isTurnOf(s, a.id) && s.combat.order.some((o) => o.creatureId === a.id)) return fail(ctx.isDm ? `Não é a vez de ${a.name}.` : 'Não é o seu turno.');
       if (offhand) {
         // Combater com Duas Armas: ação bônus, depois de atacar com a arma leve da outra mão
         if (!offhandReady(a)) return fail('Para atacar com a outra mão, empunhe duas armas leves de corpo a corpo.');
-        if (cb && !ctx.isDm) {
+        if (cb) {
           if (!cb.lightAttack) return fail('Primeiro ataque com a arma da mão direita (ação de Ataque).');
           if (cb.bonusUsed) return fail('Você já usou sua ação bônus neste turno.');
         }
-      } else if (cb && !ctx.isDm && cb.actionUsed && !(cb.attacksLeft ?? 0)) return fail('Você já usou sua ação neste turno.');
+      } else if (cb && cb.actionUsed && !(cb.attacksLeft ?? 0)) return fail(`${ctx.isDm ? a.name : 'Você'} já usou a ação neste turno.`);
       const info = attackInfo(a, intent.weapon ?? 'main');
       const dd = dist(a.x, a.y, t.x, t.y);
       if (dd > info.longRange) return fail(`${t.name} está fora de alcance (${dd} quadrados).`);
@@ -642,8 +643,8 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (dist(thief.x, thief.y, victim.x, victim.y) > 1) return fail('Chegue ao lado do alvo para furtar.');
       const R = s.rules.steal;
       if (s.combat && s.combat.order.some((o) => o.creatureId === thief.id)) {
-        if (!isTurnOf(s, thief.id) && !ctx.isDm) return fail('Não é o seu turno.');
-        if (R.costsActionInCombat && s.combat.actionUsed && !ctx.isDm) return fail('Você já usou sua ação.');
+        if (!isTurnOf(s, thief.id)) return fail(ctx.isDm ? `Não é a vez de ${thief.name}.` : 'Não é o seu turno.');
+        if (R.costsActionInCombat && s.combat.actionUsed) return fail('Já usou a ação neste turno.');
         if (R.costsActionInCombat && isTurnOf(s, thief.id)) s.combat.actionUsed = true;
       }
       const options = stealableItems(s, victim);
@@ -891,8 +892,8 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const cb = inFight && isTurnOf(s, c.id) ? s.combat : null;
       if (inFight) {
         if (time === 'long') return fail(`${sp.name} leva ${sp.castingTime}: não dá no meio do combate.`);
-        if (time !== 'reaction' && !cb && !ctx.isDm) return fail('Não é o seu turno.');
-        if (cb && !ctx.isDm) {
+        if (time !== 'reaction' && !cb) return fail(ctx.isDm ? `Não é a vez de ${c.name}.` : 'Não é o seu turno.');
+        if (cb) {
           // magia de ação bônus: no mesmo turno, só mais um truque de 1 ação
           if (time === 'bonus' && cb.leveledSpell) return fail('Depois de uma magia de 1º nível ou mais na ação, não dá para conjurar outra na ação bônus.');
           if (time === 'action' && sp.level > 0 && cb.bonusSpell) return fail('Depois de uma magia de ação bônus, neste turno só dá para conjurar um truque.');

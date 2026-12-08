@@ -193,6 +193,20 @@ export function avgDamage(expr: string): number {
  * Estimativa do Nível de Desafio pelo método do Guia do Mestre: ND defensivo (PV, ajustado pela CA)
  * e ofensivo (dano por rodada, ajustado pelo bônus de ataque), e a média dos dois.
  */
+const COUNT: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, 'três': 3, tres: 3, quatro: 4, cinco: 5, seis: 6 };
+
+/**
+ * Quantos ataques a ação de Ataques Múltiplos dá, lido do texto do bloco:
+ * "Faz dois ataques..." = 2, "três ataques" = 3, "Usa o Raio de Fogo duas vezes" = 2,
+ * "Usa o Olhar Pavoroso e faz um ataque..." = 1. Sem Ataques Múltiplos, 1.
+ */
+export function multiattackCount(m: Pick<MonsterDef, 'multiattack'>): number {
+  if (!m.multiattack) return 1;
+  const r = m.multiattack.match(/\b(um|uma|dois|duas|três|tres|quatro|cinco|seis|\d+)\s+(?:ataques?|vezes)\b/i);
+  if (!r) return 2;
+  return COUNT[r[1].toLowerCase()] ?? Math.max(1, parseInt(r[1], 10) || 1);
+}
+
 export function estimateCr(m: MonsterDef): { defensive: number; offensive: number; cr: number; dpr: number; hp: number } {
   const idx = (cr: number) => CR_TABLE.findIndex((r) => r.cr === cr);
   const hp = avgHp(m.hp) * (m.resist?.length || m.immune?.length ? (m.cr <= 4 ? 2 : m.cr <= 10 ? 1.5 : m.cr <= 16 ? 1.25 : 1) : 1);
@@ -201,7 +215,7 @@ export function estimateCr(m: MonsterDef): { defensive: number; offensive: numbe
   d = clampIdx(d + Math.trunc((m.ac - CR_TABLE[d].ac) / 2));
   // dano por rodada: maior ataque × número de ataques do Ataque Múltiplo (estimado pelo texto)
   const per = m.attacks.map((a) => avgDamage(a.damage));
-  const count = m.multiattack ? Math.max(2, (m.multiattack.match(/\b(dois|duas|tr[eê]s|quatro)\b/i)?.[1] ?? '').toLowerCase().startsWith('tr') ? 3 : /quatro/i.test(m.multiattack) ? 4 : 2) : 1;
+  const count = multiattackCount(m);
   const sorted = [...per].sort((a, b) => b - a);
   const dpr = sorted.slice(0, count).reduce((t, x) => t + x, 0) + (count > sorted.length ? (sorted[0] ?? 0) * (count - sorted.length) : 0);
   let o = CR_TABLE.findIndex((r) => dpr <= r.dmg[1]);

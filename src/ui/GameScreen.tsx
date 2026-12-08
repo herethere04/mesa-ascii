@@ -66,6 +66,9 @@ export function GameScreen() {
       if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
       const k = e.key.toLowerCase();
       const u = ui.get();
+      // Esc com nada aberto: o mestre tira a seleção
+      if (k === 'escape' && app.get().role === 'dm' && u.selectedId && u.panel === 'none' && !u.contextMenu && u.tool === 'select'
+        && !document.querySelector('.ab-pop, .dm-fly')) ui.set({ selectedId: null });
       if (k === 'escape') ui.set({ panel: 'none', contextMenu: null, lootId: null, stealTargetId: null, ...(u.tool !== 'select' ? { tool: 'select' } : {}) });
       if (k === 'i' || k === 'c') {
         const gg = shownGame();

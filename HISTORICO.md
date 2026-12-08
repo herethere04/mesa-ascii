@@ -128,6 +128,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-08 | Ataque de oportunidade automático com a reação de quem é deixado para trás; Desengajar evita; regra da casa desliga | Pedido do dono; resolver na hora evita o mestre ter que lembrar e não trava o turno. |
 | 2026-12-08 | Painel do mestre em botões com as opções abrindo ao lado | Pedido do dono; ocupa menos a tela e mostra o estado de cada seção no botão. |
 | 2026-12-08 | Arma arremessada vai para o chão ao lado do alvo (saco "Itens no chão") | Segue a regra de que a arma sai da mão; recuperar é saquear o chão, sem mecânica nova. |
+| 2026-12-08 | Criaturas do mestre seguem a mesma economia de turno dos jogadores | Pedido do dono: o monstro faz só o que a ficha permite. |
+| 2026-12-08 | Ataques Múltiplos contam a quantidade pelo texto do bloco, sem conferir quais ataques | Cobre todo o bestiário sem campo novo; a combinação (mordida + garras) fica com o mestre. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -285,6 +287,16 @@ transmite o novo `GameState` → todos re-renderizam.
   atributo do corpo a corpo); a arma cai no chão ao lado do alvo. Aparece também no clique direito.
 - Testado: motor (arremesso a 5 quadrados) e navegador com mestre + jogador.
 
+### 2026-12-08: mestre segue a economia de ações, Ataques Múltiplos pela ficha e desselecionar
+- Bug: o motor deixava o mestre ignorar "ação já usada", então um esqueleto controlado por ele atacou
+  três vezes. Agora criatura na iniciativa só age na própria vez, com uma ação e uma ação bônus, mesmo
+  controlada pelo mestre (ataque, magia, poção, furto, ações). O mestre ainda reposiciona e ajusta PV.
+- Ataques Múltiplos lidos do texto do bloco (`multiattackCount` em `monstros.ts`): "Faz dois ataques" = 2,
+  "três ataques" = 3, "Usa o Raio de Fogo duas vezes" = 2, "Usa o Olhar... e faz um ataque" = 1; sem o
+  bloco, 1 ataque por ação. Conferido nos 47 monstros que têm. O menu Atacar mostra o texto e quantos restam.
+- Mestre: botão "✕ desselecionar" no painel de baixo e Esc (com nada aberto) tiram a seleção.
+- Testado: motor (esqueleto 1, troll 3, múmia 1 ataque por ação) e navegador.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -304,7 +316,7 @@ transmite o novo `GameState` → todos re-renderizam.
       como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
 - [ ] Conferir o ângulo inicial e a distância da câmera do jogador com os vídeos de referência.
 - [ ] Sons ambientes e de dados.
-- [ ] Ataques múltiplos dos monstros (Ataques Múltiplos do bloco) contando no turno.
+- [ ] Ataques Múltiplos: conferir quais ataques (um de mordida e dois de garra) e ações como Olhar Pavoroso.
 - [ ] Aviso quando o navegador desenha sem placa de vídeo e um modo leve para PCs fracos.
 - [ ] Editor de itens personalizados pela UI.
 - [ ] Efeitos de condições no combate (envenenado, paralisado...) e ações especiais do bestiário

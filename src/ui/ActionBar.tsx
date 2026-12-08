@@ -6,7 +6,7 @@ import { dist } from '../game/grid';
 import { fmtMod } from '../game/dice';
 import { mod } from '../game/templates';
 import {
-  CAST_LABEL, castingStats, castTime, classLevel, healAddsMod, knownSpells, maxTargets, slotChoices, spellArea, spellDamage,
+  attacksPerAction, CAST_LABEL, castingStats, castTime, classLevel, healAddsMod, knownSpells, maxTargets, slotChoices, spellArea, spellDamage,
   spellHeal, spellKind, spellRange, targetMode,
 } from '../game/magia';
 import type { SpellDef } from '../game/dnd/tipos';
@@ -145,11 +145,12 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
   const cb = g.combat;
   const inFight = !!cb?.order.some((o) => o.creatureId === c.id);
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
-  const waiting = inFight && !myTurn && !isDm;
+  const waiting = inFight && !myTurn;
+  const notTurn = isDm ? `não é a vez de ${c.name}` : 'não é o seu turno';
   const down = c.conditions.includes('inconsciente');
-  const actionFree = isDm || !inFight || (myTurn && !cb!.actionUsed);
+  const actionFree = !inFight || (myTurn && !cb!.actionUsed);
   const attackFree = actionFree || (myTurn && !!cb!.attacksLeft);
-  const bonusFree = isDm || !inFight || (myTurn && !cb!.bonusUsed);
+  const bonusFree = !inFight || (myTurn && !cb!.bonusUsed);
   const { cantrips, spells } = knownSpells(c);
   const sc = c.spellcasting;
   const rogue = classLevel(c, 'rogue') >= 2;
@@ -158,7 +159,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
   const potions = c.inventory.filter((it) => ITEMS[it.itemId]?.type === 'potion');
   const bonusSpells = [...cantrips, ...spells].filter((sp) => castTime(sp) === 'bonus');
 
-  const why = (free: boolean) => (down ? `${c.name} está inconsciente` : waiting ? 'não é o seu turno' : !free ? 'já usada neste turno' : '');
+  const why = (free: boolean) => (down ? `${c.name} está inconsciente` : waiting ? notTurn : !free ? 'já usada neste turno' : '');
 
 
   const cast = (sp: SpellDef, level: number) => {
@@ -173,8 +174,8 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
     if (down) return `${c.name} está inconsciente`;
     if (t === 'long') return inFight ? `leva ${sp.castingTime}` : '';
     if (t === 'reaction') return '';
-    if (waiting) return 'não é o seu turno';
-    if (inFight && !isDm) {
+    if (waiting) return notTurn;
+    if (inFight) {
       if (t === 'action' && !actionFree) return 'ação já usada';
       if (t === 'bonus' && !bonusFree) return 'ação bônus já usada';
       if (t === 'bonus' && (cb!.leveledSpell || cb!.bonusSpell)) return 'já conjurou outra magia';
@@ -243,7 +244,12 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
             desc={attackDesc(c, key, info)}
             onClick={() => setStep({ kind: 'attack', weapon: key, label: info.name, range: info.range, longRange: info.longRange, hostile: true })} />
         ))}
-        {myTurn && !!cb?.attacksLeft && <div className="dim small">Ataque Extra: mais {cb.attacksLeft} ataque{cb.attacksLeft > 1 ? 's' : ''} nesta ação.</div>}
+        {c.stat && (
+          <div className="dim small">{c.stat.multiattack
+            ? <>Ataques Múltiplos ({attacksPerAction(c)} por ação): {c.stat.multiattack}</>
+            : 'Um ataque por ação (o bloco não tem Ataques Múltiplos).'}</div>
+        )}
+        {myTurn && !!cb?.attacksLeft && <div className="small gold">Ainda {cb.attacksLeft === 1 ? 'resta 1 ataque' : `restam ${cb.attacksLeft} ataques`} nesta ação ({c.stat ? 'Ataques Múltiplos' : 'Ataque Extra'}).</div>}
         {offhandReady(c) && <div className="dim small">Com duas armas leves, o ataque da mão esquerda fica em “Ação bônus”.</div>}
       </div>
     );
@@ -281,7 +287,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
       <div className="ab-list">
         {offhandReady(c) && (() => {
           const info = attackInfo(c, 'off');
-          const needs = inFight && !isDm && !cb?.lightAttack ? 'ataque antes com a mão direita' : '';
+          const needs = inFight && !cb?.lightAttack ? 'ataque antes com a mão direita' : '';
           return <Opt label={`⚔ ${offItem!.name} (mão esquerda)`} off={bw || needs} desc={<>Combater com Duas Armas: depois de atacar com uma arma leve na mão direita, ataca com a arma leve da esquerda usando a ação bônus.<br />{attackDesc(c, 'off', info)}</>} sub={`${fmtMod(info.toHit)} · ${info.damage}${c.styles?.includes('Combate com Duas Armas') && info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`}
             onClick={() => setStep({ kind: 'attack', weapon: 'off', label: `${offItem!.name} (mão esquerda)`, range: info.range, longRange: info.longRange, hostile: true })} />;
         })()}
@@ -341,7 +347,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           return (
             <div key={it.uid} className="ab-spell">
               <Opt label={`${d.icon} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} desc={itemDesc(d)} sub={d.damage ? `${d.damage} ${d.damageType ?? ''}${d.props?.includes('light') ? ' · leve' : ''}${d.props?.includes('twoHanded') ? ' · duas mãos' : ''}` : d.armor ? `CA ${d.armor.kind === 'shield' ? '+' : ''}${d.armor.base}` : d.desc}
-                off={waiting ? 'não é o seu turno' : inFight && !hand && !isDm ? 'não dá no combate' : ''}
+                off={waiting ? notTurn : inFight && !hand && !isDm ? 'não dá no combate' : ''}
                 onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid }); close(); }} />
               {hand && d.type === 'weapon' && !d.props?.includes('twoHanded') && !waiting && (
                 <span className="ab-up">
@@ -361,7 +367,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
   } else if (menu === 'hands') {
     const main = item(c.equipment.mainHand), off = item(c.equipment.offHand);
     const holdable = c.inventory.filter((it) => { const d = ITEMS[it.itemId]; return d?.slot === 'mainHand' || d?.slot === 'offHand'; });
-    const hw = waiting ? 'não é o seu turno' : '';
+    const hw = waiting ? notTurn : '';
     const Hand = ({ slot, d }: { slot: 'mainHand' | 'offHand'; d: ReturnType<typeof item> }) => {
       const opts = holdable.filter((it) => {
         const x = ITEMS[it.itemId];

@@ -456,6 +456,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         ) : ctrl ? <div className="dim small">{budget.can ? 'clique no chão para andar' : budget.why}</div> : null}
         <div className="cp-btns">
           <button onClick={() => ui.set({ panel: 'sheet', sheetId: c.id })}>ficha [I]</button>
+          {isDm && <button title="Tira a seleção (Esc)" onClick={() => ui.set({ selectedId: null, contextMenu: null })}>✕ desselecionar</button>}
           {ctrl && !c.dead && (c.light
             ? <button onClick={() => send({ t: 'light', id: c.id, source: null })}>apagar {LIGHT_SOURCES[c.light].name.toLowerCase()}</button>
             : lights.slice(0, 2).map((l) => <button key={l} onClick={() => send({ t: 'light', id: c.id, source: l })} title={`Luz plena ${(LIGHT_SOURCES[l].bright * 0.3).toLocaleString('pt-BR')} m + penumbra ${(LIGHT_SOURCES[l].dim * 0.3).toLocaleString('pt-BR')} m`}>acender {LIGHT_SOURCES[l].name.toLowerCase()}</button>))}
@@ -641,6 +642,7 @@ ou confie na visão no escuro da sua raça (em cinza).
   WASD / setas ........... mover câmera     Q / E ..... girar
   I ...................... ficha e inventário
   F ...................... focar no selecionado
+  Esc .................... desselecionar (ou botão no painel de baixo)
   Tab .................... alternar ASCII / 3D
   /r 1d20+5 no chat ...... rolar dados
 
