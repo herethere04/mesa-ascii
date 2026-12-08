@@ -294,7 +294,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Ataques Múltiplos lidos do texto do bloco (`multiattackCount` em `monstros.ts`): "Faz dois ataques" = 2,
   "três ataques" = 3, "Usa o Raio de Fogo duas vezes" = 2, "Usa o Olhar... e faz um ataque" = 1; sem o
   bloco, 1 ataque por ação. Conferido nos 47 monstros que têm. O menu Atacar mostra o texto e quantos restam.
-- Mestre: botão "✕ desselecionar" no painel de baixo e Esc (com nada aberto) tiram a seleção.
+- Mestre: um quadradinho vermelho ✕ no fim da barra de ações (depois de Mãos) e o Esc (com nada
+  aberto) tiram a seleção.
 - Testado: motor (esqueleto 1, troll 3, múmia 1 ataque por ação) e navegador.
 
 ## Ainda não testado

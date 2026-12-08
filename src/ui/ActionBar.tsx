@@ -12,6 +12,7 @@ import {
 import type { SpellDef } from '../game/dnd/tipos';
 import type { AttackKey, Creature, GameState } from '../game/types';
 import { visibleToMe } from './controller';
+import { ui } from '../store';
 import type { Renderer } from '../render/Renderer';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
@@ -417,6 +418,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         {B('actions', '» Ações', '', 'Disparada, Desengajar, Esquivar, Esconder')}
         {!c.stat?.attacks.length && B('items', '🎒 Itens')}
         {!c.stat?.attacks.length && B('hands', '✋ Mãos', '', 'o que vai em cada mão')}
+        {isDm && <button className="ab-desel" title="desselecionar (Esc)" aria-label="desselecionar" onClick={() => { close(); ui.set({ selectedId: null, contextMenu: null }); }}>✕</button>}
       </div>
     </div>
   );
