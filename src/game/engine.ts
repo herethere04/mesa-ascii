@@ -1,4 +1,4 @@
-import type { Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Slot } from './types';
+import type { AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Slot } from './types';
 import { ITEMS, inst, item, newUid } from './items';
 import { d20, fmtMod, maxOf, rnd, roll } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
@@ -165,12 +165,15 @@ const isTurnOf = (s: GameState, id: string) => !!s.combat && currentCombatant(s)
 const addressOf = (c: Creature) => (c.ownerKey ? c.ownerKey : 'dm');
 
 /** Ataques disponíveis: os do bloco de estatísticas (bestiário) ou a arma empunhada. */
-export function attackOptions(c: Creature): { key: 'main' | number; info: ReturnType<typeof attackInfo> }[] {
+export function attackOptions(c: Creature): { key: AttackKey; info: ReturnType<typeof attackInfo> }[] {
   if (c.stat?.attacks.length) return c.stat.attacks.map((_, i) => ({ key: i, info: attackInfo(c, i) }));
-  return [{ key: 'main', info: attackInfo(c, 'main') }];
+  const out: { key: AttackKey; info: ReturnType<typeof attackInfo> }[] = [{ key: 'main', info: attackInfo(c, 'main') }];
+  // arma de arremesso na mão direita (adaga, machadinha, lança): também dá para jogar
+  if (item(c.equipment.mainHand)?.props?.includes('thrown')) out.push({ key: 'thrown', info: attackInfo(c, 'thrown') });
+  return out;
 }
 
-export function attackInfo(c: Creature, hand: 'main' | 'off' | number = 'main') {
+export function attackInfo(c: Creature, hand: AttackKey = 'main') {
   // criatura do bestiário: usa os números do bloco de estatísticas
   const sa = c.stat?.attacks.length ? c.stat.attacks[typeof hand === 'number' ? hand : 0] ?? c.stat.attacks[0] : undefined;
   if (sa) {
@@ -183,6 +186,8 @@ export function attackInfo(c: Creature, hand: 'main' | 'off' | number = 'main') 
     };
   }
   if (typeof hand === 'number') hand = 'main';
+  const thrown = hand === 'thrown';
+  if (thrown) hand = 'main';
   const w = item(hand === 'main' ? c.equipment.mainHand : c.equipment.offHand);
   const isWeapon = w && w.type === 'weapon';
   const props = (isWeapon && w.props) || [];
@@ -193,7 +198,15 @@ export function attackInfo(c: Creature, hand: 'main' | 'off' | number = 'main') 
   // Estilos de Luta: Arquearia (+2 para acertar à distância) e Duelismo (+2 de dano com uma arma só)
   const other = item(hand === 'main' ? c.equipment.offHand : c.equipment.mainHand);
   const archery = ranged && c.styles?.includes('Arquearia') ? 2 : 0;
-  const duel = isWeapon && !ranged && !props.includes('twoHanded') && other?.type !== 'weapon' && c.styles?.includes('Duelismo') ? 2 : 0;
+  const duel = isWeapon && !ranged && !thrown && !props.includes('twoHanded') && other?.type !== 'weapon' && c.styles?.includes('Duelismo') ? 2 : 0;
+  if (thrown && isWeapon) {
+    // arremesso: ataque à distância com o mesmo atributo do corpo a corpo (6/18 m na adaga e na machadinha)
+    const near = w.range ?? 4;
+    return {
+      name: `${w.name} (arremesso)`, toHit: abil + c.prof, damage: w.damage ?? '1', dmgMod: abil, damageType: w.damageType ?? '',
+      ranged: true, range: near, longRange: near * 3, extra: undefined as string | undefined,
+    };
+  }
   return {
     name: isWeapon ? w.name : 'Desarmado',
     toHit: abil + c.prof + archery,
@@ -374,6 +387,16 @@ export function stealableItems(s: GameState, victim: Creature) {
   return list;
 }
 
+/** Deixa um item no chão (saco "Itens no chão" daquele quadrado). */
+function dropOnGround(s: GameState, sceneId: string, x: number, y: number, it: ItemInstance) {
+  let sack = Object.values(s.containers).find((b) => b.sceneId === sceneId && b.x === x && b.y === y && b.kind === 'sack');
+  if (!sack) {
+    sack = { id: newUid('b'), name: 'Itens no chão', kind: 'sack', sceneId, x, y, rot: 0, items: [], gold: 0, open: true };
+    s.containers[sack.id] = sack;
+  }
+  sack.items.push(it);
+}
+
 /** Com que ataque corpo a corpo a criatura reage (null se só ataca à distância). */
 function meleeKey(o: Creature): 'main' | number | null {
   if (o.stat?.attacks.length) {
@@ -549,6 +572,11 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad',
         faces: d20Faces(r), mod: info.toHit + bl.v, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
       });
+      if (intent.weapon === 'thrown') {
+        // a arma arremessada fica no chão, ao lado do alvo
+        const it = a.equipment.mainHand;
+        if (it) { a.equipment.mainHand = null; dropOnGround(s, t.sceneId, t.x, t.y, it); }
+      }
       if (!hit) {
         log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
         events.push({ k: 'miss', id: t.id });
@@ -844,12 +872,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
       const it = removeFromInventory(c, intent.itemUid);
       if (!it) return fail('Item não encontrado.');
-      let sack = Object.values(s.containers).find((b) => b.sceneId === c.sceneId && b.x === c.x && b.y === c.y && b.kind === 'sack');
-      if (!sack) {
-        sack = { id: newUid('b'), name: 'Itens no chão', kind: 'sack', sceneId: c.sceneId, x: c.x, y: c.y, rot: 0, items: [], gold: 0, open: true };
-        s.containers[sack.id] = sack;
-      }
-      sack.items.push(it);
+      dropOnGround(s, c.sceneId, c.x, c.y, it);
       log(s, 'system', `${c.name} largou ${ITEMS[it.itemId].name} no chão.`);
       return { ok: true, events };
     }

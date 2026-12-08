@@ -665,7 +665,7 @@ textarea { width: 100%; resize: vertical; }
 .ab-lvl { color: var(--gold); font-size: 11px; letter-spacing: 0.08em; margin: 6px 0 2px; padding-left: 4px; display: flex; gap: 8px; align-items: baseline; }
 .ab-lvl .pips { color: var(--gold); letter-spacing: 1px; }
 .ab-spell { display: flex; align-items: center; gap: 4px; }
-.ab-spell .ab-opt { flex: 1; }
+.ab-spell .ab-row { flex: 1; }
 .ab-up { display: flex; gap: 2px; }
 .ab-up button { padding: 1px 5px; font-size: 11px; }
 .ab-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 2px 4px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
@@ -692,3 +692,11 @@ button.wide { width: 100%; margin-top: 6px; }
 .dm-fly select { width: 100%; }
 .dm-fly .dm-x { position: absolute; right: 4px; top: 4px; text-decoration: none; }
 .dm-fly .grid2 { margin: 0; }
+.ab-row { display: flex; flex-wrap: wrap; align-items: stretch; border: 1px solid transparent; }
+.ab-row .ab-opt { flex: 1; width: auto; }
+.ab-row.open { border-color: var(--line2); background: rgba(0, 0, 0, 0.25); }
+.ab-info { align-self: center; width: 20px; height: 20px; padding: 0; margin: 0 4px; border-radius: 50%; font-size: 11px; line-height: 18px; color: var(--dim); border-color: var(--line); }
+.ab-info:hover { color: var(--gold); border-color: var(--gold); }
+.ab-row.open .ab-info { color: var(--gold); border-color: var(--gold); }
+.ab-desc { flex-basis: 100%; padding: 2px 10px 8px 10px; font-size: 11.5px; line-height: 1.45; color: #d8ccb6; }
+.ab-desc b { color: var(--gold); font-weight: normal; }

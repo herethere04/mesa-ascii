@@ -299,9 +299,12 @@ export interface GameState {
 }
 
 /** Ações que jogadores e mestre pedem ao anfitrião (o mestre). */
+/** Com o que atacar: mão direita, esquerda, arremessar a arma da direita ou o ataque N do bloco. */
+export type AttackKey = 'main' | 'off' | 'thrown' | number;
+
 export type Intent =
   | { t: 'move'; id: string; x: number; y: number; force?: boolean }
-  | { t: 'attack'; id: string; target: string; weapon?: 'main' | 'off' | number; reaction?: boolean }
+  | { t: 'attack'; id: string; target: string; weapon?: AttackKey; reaction?: boolean }
   | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
   | { t: 'openContainer'; id: string; container: string }
   | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }

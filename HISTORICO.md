@@ -127,6 +127,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-08 | Magias resolvidas pelo motor a partir dos campos de `SpellDef` (ataque, resistência, dano, cura, área); as só descritivas vão para o registro e o mestre aplica | Cobre a maioria das magias de combate sem código por magia; efeitos contínuos aplicam uma vez ao conjurar. |
 | 2026-12-08 | Ataque de oportunidade automático com a reação de quem é deixado para trás; Desengajar evita; regra da casa desliga | Pedido do dono; resolver na hora evita o mestre ter que lembrar e não trava o turno. |
 | 2026-12-08 | Painel do mestre em botões com as opções abrindo ao lado | Pedido do dono; ocupa menos a tela e mostra o estado de cada seção no botão. |
+| 2026-12-08 | Arma arremessada vai para o chão ao lado do alvo (saco "Itens no chão") | Segue a regra de que a arma sai da mão; recuperar é saquear o chão, sem mecânica nova. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -274,6 +275,15 @@ transmite o novo `GameState` → todos re-renderizam.
 - Painel do mestre virou botões (Ferramentas, Movimento, Combate, Cena, Descanso) com as opções ao
   lado; descanso curto/longo recupera PV, espaços e habilidades.
 - Testado: motor (Hilda, Tomas e Pip contra lobos) e navegador com mestre + jogador.
+
+### 2026-12-08: descrições nas opções e ataque de arremesso
+- Cada opção da barra de ações (magias, truques, ataques, ações, ações bônus, itens) ganhou um botão
+  **?** que abre a descrição dentro da própria caixa: texto da magia, nível maior, escola/tempo/alcance/
+  componentes/duração; números do ataque e o que cada propriedade da arma faz; efeito extra dos ataques
+  do bestiário; regra das ações; texto e números dos itens.
+- Arremesso: adaga, machadinha ou lança na mão direita dão um segundo ataque à distância (6/18 m, mesmo
+  atributo do corpo a corpo); a arma cai no chão ao lado do alvo. Aparece também no clique direito.
+- Testado: motor (arremesso a 5 quadrados) e navegador com mestre + jogador.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).

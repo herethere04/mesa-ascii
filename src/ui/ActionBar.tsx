@@ -10,7 +10,7 @@ import {
   spellHeal, spellKind, spellRange, targetMode,
 } from '../game/magia';
 import type { SpellDef } from '../game/dnd/tipos';
-import type { Creature, GameState } from '../game/types';
+import type { AttackKey, Creature, GameState } from '../game/types';
 import { visibleToMe } from './controller';
 import type { Renderer } from '../render/Renderer';
 
@@ -21,7 +21,7 @@ import type { Renderer } from '../render/Renderer';
 type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items' | 'hands';
 
 type Step =
-  | { kind: 'attack'; weapon: 'main' | 'off' | number; label: string; range: number; longRange: number; hostile: true }
+  | { kind: 'attack'; weapon: AttackKey; label: string; range: number; longRange: number; hostile: true }
   | { kind: 'cast'; sp: SpellDef; level: number };
 
 const m = (sq: number) => `${(sq * 1.5).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
@@ -51,6 +51,78 @@ function candidates(g: GameState, c: Creature, isDm: boolean, allies: boolean): 
       const fa = (a.hostile === c.hostile) === allies ? 0 : 1, fb = (b.hostile === c.hostile) === allies ? 0 : 1;
       return fa - fb || dist(c.x, c.y, a.x, a.y) - dist(c.x, c.y, b.x, b.y);
     });
+}
+
+/** Opção de lista, com um botãozinho que abre a descrição dentro da própria caixa. */
+function Opt({ label, sub, onClick, off, title, desc }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; title?: string; desc?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`ab-row ${open ? 'open' : ''}`}>
+      <button className={`ab-opt ${off ? 'off' : ''}`} disabled={!!off} title={off || title} onClick={onClick}>
+        <span className="ab-l">{label}</span>
+        {(sub || off) && <span className="ab-s">{off || sub}</span>}
+      </button>
+      {desc && (
+        <button className="ab-info" title={open ? 'esconder a descrição' : 'ver a descrição'} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{open ? '−' : '?'}</button>
+      )}
+      {open && desc && <div className="ab-desc">{desc}</div>}
+    </div>
+  );
+}
+
+const PROP_TXT: Record<string, string> = {
+  finesse: 'Acuidade: usa Força ou Destreza, a maior, no ataque e no dano.',
+  light: 'Leve: com outra arma leve na outra mão, ataca com ela usando a ação bônus.',
+  heavy: 'Pesada: criaturas Pequenas atacam com desvantagem.',
+  twoHanded: 'Duas mãos: ocupa as duas mãos (sem escudo).',
+  ranged: 'Distância: ataque com Destreza; desvantagem no alcance longo ou com inimigo ao lado.',
+  thrown: 'Arremesso: pode ser jogada como ataque à distância, com o mesmo atributo do corpo a corpo.',
+  reach: 'Alcance: ataca a até 3 m.',
+  versatile: 'Versátil: pode ser usada com uma ou duas mãos.',
+};
+
+/** Descrição de um ataque (arma, arremesso ou ataque do bloco de estatísticas). */
+function attackDesc(c: Creature, key: AttackKey, info: ReturnType<typeof attackInfo>): ReactNode {
+  const sa = typeof key === 'number' ? c.stat?.attacks[key] : undefined;
+  const reach = info.ranged ? `alcance ${m(info.range)} (longo ${m(info.longRange)}, com desvantagem)` : info.range > 1 ? `alcance ${m(info.range)}` : 'corpo a corpo (1,5 m)';
+  const dmg = `${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} de dano ${info.damageType}`;
+  if (sa) return <>{`${sa.kind === 'melee' ? 'Ataque corpo a corpo' : 'Ataque à distância'}: ${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}.`}{info.extra ? <><br /><b>Efeito:</b> {info.extra}</> : null}</>;
+  const w = item(key === 'off' ? c.equipment.offHand : c.equipment.mainHand);
+  if (!w) return `Soco, chute ou cabeçada: ${fmtMod(info.toHit)} para acertar, ${dmg}.`;
+  return (
+    <>
+      {key === 'thrown'
+        ? `Joga ${w.name.toLowerCase()} no alvo: ${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}. A arma cai no chão ao lado do alvo; pegue de volta saqueando o chão.`
+        : `${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}.${key === 'off' && !c.styles?.includes('Combate com Duas Armas') ? ' A segunda arma não soma o atributo ao dano.' : ''}`}
+      {w.desc && <><br /><span className="dim">{w.desc}</span></>}
+      {(w.props ?? []).map((p) => PROP_TXT[p] && <div key={p} className="dim">• {PROP_TXT[p]}</div>)}
+    </>
+  );
+}
+
+/** Descrição de um item: texto, propriedades e números. */
+function itemDesc(d: (typeof ITEMS)[string]): ReactNode {
+  return (
+    <>
+      {d.desc}
+      {d.heal && <div className="dim">Cura {d.heal} PV.</div>}
+      {d.armor && <div className="dim">{d.armor.kind === 'shield' ? `+${d.armor.base} na CA.` : `CA ${d.armor.base}${d.armor.dexMax === null ? ' + Des' : d.armor.dexMax ? ` + Des (máx. ${d.armor.dexMax})` : ''}.`}</div>}
+      {(d.props ?? []).map((p) => PROP_TXT[p] && <div key={p} className="dim">• {PROP_TXT[p]}</div>)}
+    </>
+  );
+}
+
+/** Descrição completa de uma magia. */
+function spellDesc(sp: SpellDef): ReactNode {
+  const k = spellKind(sp);
+  return (
+    <>
+      {sp.desc}
+      {sp.higher && <><br /><b>{sp.level ? 'Em nível maior' : 'Em níveis altos'}:</b> {sp.higher}</>}
+      <div className="dim">{sp.school} · {sp.castingTime} · {sp.range} · {sp.components} · {sp.duration}{sp.ritual ? ' · ritual' : ''}</div>
+      {k === 'utility' && <div className="dim">O efeito vai para o registro; o mestre aplica.</div>}
+    </>
+  );
 }
 
 export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature; isDm: boolean; renderer: Renderer }) {
@@ -88,13 +160,6 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
 
   const why = (free: boolean) => (down ? `${c.name} está inconsciente` : waiting ? 'não é o seu turno' : !free ? 'já usada neste turno' : '');
 
-  /** Opção de lista. */
-  const Opt = ({ label, sub, onClick, off, title }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; title?: string }) => (
-    <button className={`ab-opt ${off ? 'off' : ''}`} disabled={!!off} title={off || title} onClick={onClick}>
-      <span className="ab-l">{label}</span>
-      {(sub || off) && <span className="ab-s">{off || sub}</span>}
-    </button>
-  );
 
   const cast = (sp: SpellDef, level: number) => {
     const mode = targetMode(sp);
@@ -175,6 +240,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         {opts.map(({ key, info }) => (
           <Opt key={String(key)} label={`⚔ ${info.name}`} off={why(attackFree)}
             sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType} · ${info.ranged ? `${m(info.range)}/${m(info.longRange)}` : info.range > 1 ? 'alcance 3 m' : 'corpo a corpo'}`}
+            desc={attackDesc(c, key, info)}
             onClick={() => setStep({ kind: 'attack', weapon: key, label: info.name, range: info.range, longRange: info.longRange, hostile: true })} />
         ))}
         {myTurn && !!cb?.attacksLeft && <div className="dim small">Ataque Extra: mais {cb.attacksLeft} ataque{cb.attacksLeft > 1 ? 's' : ''} nesta ação.</div>}
@@ -197,7 +263,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
               const higher = [...new Set(ups.map((s) => s.level))];
               return (
                 <div key={sp.id} className="ab-spell">
-                  <Opt label={`${menu === 'cantrips' ? '✦' : '✧'} ${sp.name}`} sub={spellLine(sp, c)} off={off} title={sp.desc} onClick={() => cast(sp, sp.level ? higher[0] ?? sp.level : 0)} />
+                  <Opt label={`${menu === 'cantrips' ? '✦' : '✧'} ${sp.name}`} sub={spellLine(sp, c)} off={off} desc={spellDesc(sp)} onClick={() => cast(sp, sp.level ? higher[0] ?? sp.level : 0)} />
                   {!off && higher.length > 1 && (
                     <span className="ab-up">{higher.map((l) => <button key={l} title={`conjurar com espaço de ${l}º nível${sp.higher ? ': ' + sp.higher : ''}`} onClick={() => cast(sp, l)}>{l}º</button>)}</span>
                   )}
@@ -216,21 +282,21 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         {offhandReady(c) && (() => {
           const info = attackInfo(c, 'off');
           const needs = inFight && !isDm && !cb?.lightAttack ? 'ataque antes com a mão direita' : '';
-          return <Opt label={`⚔ ${offItem!.name} (mão esquerda)`} off={bw || needs} sub={`${fmtMod(info.toHit)} · ${info.damage}${c.styles?.includes('Combate com Duas Armas') && info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`}
+          return <Opt label={`⚔ ${offItem!.name} (mão esquerda)`} off={bw || needs} desc={<>Combater com Duas Armas: depois de atacar com uma arma leve na mão direita, ataca com a arma leve da esquerda usando a ação bônus.<br />{attackDesc(c, 'off', info)}</>} sub={`${fmtMod(info.toHit)} · ${info.damage}${c.styles?.includes('Combate com Duas Armas') && info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`}
             onClick={() => setStep({ kind: 'attack', weapon: 'off', label: `${offItem!.name} (mão esquerda)`, range: info.range, longRange: info.longRange, hostile: true })} />;
         })()}
-        {fighter && <Opt label="❤ Retomar o Fôlego" off={bw || ((c.used?.secondWind ?? 0) >= 1 ? 'já usado (volta no descanso)' : '')} sub={`recupera 1d10+${classLevel(c, 'fighter')} PV`} onClick={() => { send({ t: 'act', id: c.id, act: 'secondWind' }); close(); }} />}
+        {fighter && <Opt label="❤ Retomar o Fôlego" off={bw || ((c.used?.secondWind ?? 0) >= 1 ? 'já usado (volta no descanso)' : '')} sub={`recupera 1d10+${classLevel(c, 'fighter')} PV`} desc="Guerreiro: com a ação bônus, recupera 1d10 + nível de guerreiro em PV. Uma vez; volta num descanso curto ou longo."  onClick={() => { send({ t: 'act', id: c.id, act: 'secondWind' }); close(); }} />}
         {rogue && <>
-          <Opt label="» Disparada (Ação Ardilosa)" off={inFight ? bw : 'só em combate'} sub={`+${m(c.speed / 5)} de deslocamento`} onClick={() => { send({ t: 'act', id: c.id, act: 'dash', bonus: true }); close(); }} />
-          <Opt label="↶ Desengajar (Ação Ardilosa)" off={inFight ? bw : 'só em combate'} sub="sair sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage', bonus: true }); close(); }} />
-          <Opt label="◌ Esconder (Ação Ardilosa)" off={bw} sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide', bonus: true }); close(); }} />
+          <Opt label="» Disparada (Ação Ardilosa)" off={inFight ? bw : 'só em combate'} desc="Ladino: a Ação Ardilosa deixa usar Disparada, Desengajar ou Esconder com a ação bônus. Disparada soma de novo o seu deslocamento neste turno."  sub={`+${m(c.speed / 5)} de deslocamento`} onClick={() => { send({ t: 'act', id: c.id, act: 'dash', bonus: true }); close(); }} />
+          <Opt label="↶ Desengajar (Ação Ardilosa)" off={inFight ? bw : 'só em combate'} desc="Pelo resto do turno, sair de perto dos inimigos não provoca ataques de oportunidade."  sub="sair sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage', bonus: true }); close(); }} />
+          <Opt label="◌ Esconder (Ação Ardilosa)" off={bw} desc="Rola Destreza (Furtividade). O mestre compara com a Percepção de quem procura você; sem estar fora de vista, não dá para se esconder."  sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide', bonus: true }); close(); }} />
         </>}
         {potionBonus && potions.map((it) => (
-          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} off={bw} sub={ITEMS[it.itemId].heal ? `cura ${ITEMS[it.itemId].heal}` : undefined}
+          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} off={bw} sub={ITEMS[it.itemId].heal ? `cura ${ITEMS[it.itemId].heal}` : undefined} desc={itemDesc(ITEMS[it.itemId])}
             onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
         {bonusSpells.map((sp) => (
-          <Opt key={sp.id} label={`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${sp.level}º)` : ''}`} sub={spellLine(sp, c)} off={spellOff(sp)} title={sp.desc}
+          <Opt key={sp.id} label={`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${sp.level}º)` : ''}`} sub={spellLine(sp, c)} off={spellOff(sp)} desc={spellDesc(sp)}
             onClick={() => cast(sp, sp.level ? slotChoices(c, sp.level).find((s) => s.left > 0)?.level ?? sp.level : 0)} />
         ))}
         {!offhandReady(c) && !fighter && !rogue && !(potionBonus && potions.length) && !bonusSpells.length && (
@@ -243,12 +309,12 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
     const fightOnly = inFight ? aw : 'só em combate';
     body = (
       <div className="ab-list">
-        <Opt label="» Disparada" off={fightOnly} sub={`+${m(c.speed / 5)} de deslocamento neste turno`} onClick={() => { send({ t: 'act', id: c.id, act: 'dash' }); close(); }} />
-        <Opt label="↶ Desengajar" off={fightOnly} sub="sair de perto sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage' }); close(); }} />
-        <Opt label="◇ Esquivar" off={fightOnly} sub="ataques contra você com desvantagem até seu próximo turno" onClick={() => { send({ t: 'act', id: c.id, act: 'dodge' }); close(); }} />
-        <Opt label="◌ Esconder" off={aw} sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide' }); close(); }} />
+        <Opt label="» Disparada" off={fightOnly} desc="Gasta a ação para andar de novo o seu deslocamento neste turno."  sub={`+${m(c.speed / 5)} de deslocamento neste turno`} onClick={() => { send({ t: 'act', id: c.id, act: 'dash' }); close(); }} />
+        <Opt label="↶ Desengajar" off={fightOnly} desc="Gasta a ação: pelo resto do turno, sair do alcance dos inimigos não provoca ataques de oportunidade."  sub="sair de perto sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage' }); close(); }} />
+        <Opt label="◇ Esquivar" off={fightOnly} desc="Gasta a ação: até o começo do seu próximo turno, ataques contra você têm desvantagem se você vê o atacante."  sub="ataques contra você com desvantagem até seu próximo turno" onClick={() => { send({ t: 'act', id: c.id, act: 'dodge' }); close(); }} />
+        <Opt label="◌ Esconder" off={aw} desc="Gasta a ação e rola Destreza (Furtividade). O mestre compara com a Percepção de quem procura você."  sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide' }); close(); }} />
         {!potionBonus && potions.map((it) => (
-          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}`} off={aw} sub="Usar um Objeto" onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
+          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}`} off={aw} sub="Usar um Objeto" desc={itemDesc(ITEMS[it.itemId])} onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
       </div>
     );
@@ -263,7 +329,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         {usable.map((it) => {
           const d = ITEMS[it.itemId];
           const potion = d.type === 'potion';
-          return <Opt key={it.uid} label={`${d.icon} ${potion ? 'Beber' : 'Comer'} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`}
+          return <Opt key={it.uid} label={`${d.icon} ${potion ? 'Beber' : 'Comer'} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} desc={itemDesc(d)}
             off={inFight ? why(potion ? potionCost : actionFree) : ''}
             sub={`${d.heal && (potion || g.rules.foodHeals) ? `cura ${d.heal} · ` : ''}${inFight ? (potion && potionBonus ? 'ação bônus' : 'ação') : 'fora de combate'}`}
             onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />;
@@ -274,7 +340,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           const hand = d.slot === 'mainHand' || d.slot === 'offHand';
           return (
             <div key={it.uid} className="ab-spell">
-              <Opt label={`${d.icon} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} sub={d.damage ? `${d.damage} ${d.damageType ?? ''}${d.props?.includes('light') ? ' · leve' : ''}${d.props?.includes('twoHanded') ? ' · duas mãos' : ''}` : d.armor ? `CA ${d.armor.kind === 'shield' ? '+' : ''}${d.armor.base}` : d.desc}
+              <Opt label={`${d.icon} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} desc={itemDesc(d)} sub={d.damage ? `${d.damage} ${d.damageType ?? ''}${d.props?.includes('light') ? ' · leve' : ''}${d.props?.includes('twoHanded') ? ' · duas mãos' : ''}` : d.armor ? `CA ${d.armor.kind === 'shield' ? '+' : ''}${d.armor.base}` : d.desc}
                 off={waiting ? 'não é o seu turno' : inFight && !hand && !isDm ? 'não dá no combate' : ''}
                 onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid }); close(); }} />
               {hand && d.type === 'weapon' && !d.props?.includes('twoHanded') && !waiting && (
@@ -309,7 +375,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           </div>
           {opts.map((it) => {
             const x = ITEMS[it.itemId];
-            return <Opt key={it.uid} label={`${x.icon} ${x.name}`} off={hw}
+            return <Opt key={it.uid} label={`${x.icon} ${x.name}`} off={hw} desc={itemDesc(x)}
               sub={`${x.damage ? `${x.damage} ${x.damageType ?? ''}` : x.armor ? `+${x.armor.base} CA` : ''}${x.props?.includes('light') ? ' · leve' : ''}${x.props?.includes('twoHanded') ? ' · usa as duas mãos' : ''}${x.armor?.kind === 'shield' && inFight ? ' · gasta a ação' : ''}${slot === 'offHand' && off?.armor?.kind === 'shield' && x.armor?.kind !== 'shield' && inFight ? ' · tirar o escudo gasta a ação' : ''}`}
               onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot }); close(); }} />;
           })}
