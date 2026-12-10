@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, saveGame, send } from '../net/session';
@@ -7,7 +7,7 @@ import { ActionBar } from './ActionBar';
 import { castTime, knownSpells, slotChoices, spellArea, spellKind, spellRange, targetMode } from '../game/magia';
 import { SPELL } from '../game/dnd/dados';
 import { createPortal } from 'react-dom';
-import { armorClass, mod } from '../game/templates';
+import { armorClass, creatureFromTemplate, mod } from '../game/templates';
 import { ITEMS, item } from '../game/items';
 import { listMonsters } from '../net/bestiary';
 import { crLabel } from '../game/dnd/monstros';
@@ -17,8 +17,9 @@ import { dist } from '../game/grid';
 import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe } from './controller';
 import { LIGHT_LABEL, LIGHT_SOURCES, lightOptions, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
-import type { Creature, GameState } from '../game/types';
-import { Ic } from './icones';
+import type { Creature, GameState, PropKind, TileCode } from '../game/types';
+import { Ic, UiIcon } from './icones';
+import { chestThumb, portrait, propThumb } from '../render/portrait';
 
 // ------------------------------------------------------------------ barra superior
 
@@ -58,8 +59,21 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
 
 // ------------------------------------------------------------------ painel do mestre
 
-const TILES: [string, string, string][] = [['g', 'Grama', '"'], ['d', 'Terra', '.'], ['s', 'Piso de pedra', '#'], ['w', 'Água', '~'], ['b', 'Ponte/madeira', '='], ['#', 'Parede', '@'], [' ', 'Vazio', ' ']];
-const PROPS: [string, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
+// terreno: amostra da textura de verdade de cada piso (as mesmas do chão 3D)
+const TEX: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob('../assets/tex/*_c.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
+    .map(([path, url]) => [path.replace(/^.*\/(.+)_c\.jpg$/, '$1'), url]),
+);
+const swatch = (tex?: string, bg?: string): CSSProperties => (tex && TEX[tex] ? { backgroundImage: `url(${TEX[tex]})` } : { background: bg ?? '#000' });
+const TILES: [TileCode, string, CSSProperties][] = [
+  ['g', 'Grama', swatch('sparse_grass')], ['d', 'Terra', swatch('forest_ground_04')], ['s', 'Piso de pedra', swatch('mossy_cobblestone')],
+  ['w', 'Água', swatch(undefined, 'radial-gradient(circle at 35% 30%, #4a6c80, #14283a 55%, #08121c)')], ['b', 'Ponte/madeira', swatch('dark_wooden_planks')],
+  ['#', 'Parede', swatch('mossy_stone_wall')], [' ', 'Vazio', swatch(undefined, '#000')],
+];
+let npcFigure: string | null | undefined;
+/** Figura 3D de uma criatura para o botão Criaturas (feita uma vez). */
+const npcThumb = () => (npcFigure === undefined ? (npcFigure = portrait(creatureFromTemplate('skeleton', '', 0, 0), 72, 96)) : npcFigure);
+const PROPS: [PropKind, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
 
 type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest' | 'horror';
 
@@ -87,9 +101,10 @@ export function DmPanel() {
   const scenePcs = pcs.filter((c) => c.sceneId === g.activeSceneId && !c.dead);
   const sel = selectedId ? g.creatures[selectedId] : null;
   const freeCount = pcs.filter((c) => g.canMove[c.id]).length;
-  const T = (t: Tool, label: string) => (
-    <button className={tool === t ? 'on' : ''} onClick={() => ui.set({ tool: t })}>{label}</button>
+  const T = (t: Tool, label: string, pic: ReactNode) => (
+    <button className={`tl-btn ${tool === t ? 'on' : ''}`} onClick={() => ui.set({ tool: t })}><span className="tl-pic">{pic}</span>{label}</button>
   );
+  const img = (url: string | null) => (url ? <img src={url} alt="" draggable={false} /> : null);
   const B = (id: DmMenu, icon: string, label: string, status: string, cls = '') => (
     <button className={`dm-btn ${menu === id ? 'on' : ''} ${cls}`} onClick={() => setMenu(menu === id ? null : id)}>
       <span className="dm-ic">{icon}</span>
@@ -100,34 +115,50 @@ export function DmPanel() {
   const AMBIENT: Record<string, string> = { night: 'noite', dusk: 'entardecer', day: 'dia', dungeon: 'masmorra' };
 
   let fly: ReactNode = null;
-  if (menu === 'tools') fly = (
-    <>
-      <h4>Ferramentas</h4>
-      <div className="grid2">
-        {T('select', '> Selecionar')}
-        {T('paint', '# Terreno')}
-        {T('prop', '* Objetos')}
-        {T('npc', '@ Criaturas')}
-        {T('chest', '$ Baú')}
-        {T('erase', 'x Apagar')}
-      </div>
-      {tool === 'select' && <div className="hint">clique numa criatura para selecionar; clique num adversário dela para agir</div>}
-      {tool === 'paint' && (
-        <>
-          <div className="grid2">
-            {TILES.map(([k, n, ic]) => <button key={k} className={paintTile === k ? 'on' : ''} onClick={() => ui.set({ paintTile: k })}><span className="ic">{ic}</span> {n}</button>)}
-          </div>
-          <label className="dim">pincel {brush}<input type="range" min={1} max={5} value={brush} onChange={(e) => ui.set({ brush: +e.target.value })} /></label>
-          <div className="hint">clique e arraste no mapa</div>
-        </>
-      )}
-      {tool === 'prop' && <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={propKind === k ? 'on' : ''} onClick={() => ui.set({ propKind: k })}>{n}</button>)}</div>}
-      {tool === 'npc' && <NpcPicker current={npcTemplate} />}
-      {tool === 'chest' && <div className="hint">clique para colocar um baú com loot aleatório</div>}
-      {tool === 'erase' && <div className="hint">clique para remover objetos/baús</div>}
-    </>
-  );
-  else if (menu === 'move') fly = (
+  // ferramentas: os botões numa caixa; as opções da ferramenta escolhida abrem numa caixa à parte, ao lado
+  let sub: ReactNode = null;
+  if (menu === 'tools') {
+    fly = (
+      <>
+        <h4>Ferramentas</h4>
+        <div className="tl-col">
+          {T('select', 'Selecionar', <UiIcon id="tool_select" />)}
+          {T('paint', 'Terreno', <span className="tl-sw" style={TILES[0][2]} />)}
+          {T('prop', 'Objetos', img(propThumb('torch', sc.ambient)))}
+          {T('npc', 'Criaturas', img(npcThumb()))}
+          {T('chest', 'Baú', img(chestThumb()))}
+          {T('erase', 'Apagar', <UiIcon id="tool_erase" />)}
+        </div>
+        {tool === 'select' && <div className="hint">clique numa criatura para selecionar; clique num adversário dela para agir</div>}
+        {tool === 'chest' && <div className="hint">clique no mapa para colocar um baú com saque aleatório</div>}
+        {tool === 'erase' && <div className="hint">clique para remover objetos e baús</div>}
+      </>
+    );
+    if (tool === 'paint') sub = (
+      <>
+        <h4>Terreno</h4>
+        <div className="grid2">
+          {TILES.map(([k, n, st]) => <button key={k} className={`tl-btn ${paintTile === k ? 'on' : ''}`} onClick={() => ui.set({ paintTile: k })}><span className="tl-pic"><span className="tl-sw" style={st} /></span>{n}</button>)}
+        </div>
+        <label className="dim">pincel {brush}<input type="range" min={1} max={5} value={brush} onChange={(e) => ui.set({ brush: +e.target.value })} /></label>
+        <div className="hint">clique e arraste no mapa</div>
+      </>
+    );
+    else if (tool === 'prop') sub = (
+      <>
+        <h4>Objetos</h4>
+        <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={`tl-btn ${propKind === k ? 'on' : ''}`} onClick={() => ui.set({ propKind: k })}><span className="tl-pic">{img(propThumb(k, sc.ambient))}</span>{n}</button>)}</div>
+        <div className="hint">clique no mapa para colocar</div>
+      </>
+    );
+    else if (tool === 'npc') sub = (
+      <>
+        <h4>Criaturas</h4>
+        <NpcPicker current={npcTemplate} />
+      </>
+    );
+  }
+  if (menu === 'move') fly = (
     <>
       <h4>Movimento dos jogadores</h4>
       <div className="row">
@@ -221,9 +252,15 @@ export function DmPanel() {
         {B('horror', '☠', 'Horror', misty ? `${misty} na névoa` : 'medo, estresse, névoa, cartas')}
       </div>
       {fly && (
-        <div className="dm-fly">
+        <div className={`dm-fly ${menu === 'tools' ? 'tools' : ''}`}>
           <button className="dm-x link" onClick={() => setMenu(null)} title="fechar (Esc)">✕</button>
           {fly}
+        </div>
+      )}
+      {sub && (
+        <div className="dm-fly dm-sub">
+          <button className="dm-x link" onClick={() => ui.set({ tool: 'select' })} title="voltar para Selecionar">✕</button>
+          {sub}
         </div>
       )}
     </div>
@@ -606,13 +643,13 @@ function NpcPicker({ current }: { current: string }) {
     .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name, 'pt-BR'));
   return (
     <div className="tlist">
-      <button className="on" onClick={() => setOpen(true)}>≡ Abrir bestiário (ver / criar / editar)</button>
+      <button className="on" onClick={() => setOpen(true)}>Abrir bestiário (ver / criar / editar)</button>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="buscar criatura" />
-      <button className={current === 'random' ? 'on' : ''} onClick={() => ui.set({ npcTemplate: 'random' })}>? NPC aleatório</button>
+      <button className={current === 'random' ? 'on' : ''} onClick={() => ui.set({ npcTemplate: 'random' })}><i className="np-mark rnd" />NPC aleatório</button>
       <div className="tlist-scroll">
         {list.map((m) => (
           <button key={m.id} className={`${current === m.id ? 'on' : ''} ${m.hostile === false ? '' : 'hostile'}`} onClick={() => ui.set({ npcTemplate: m.id })}>
-            {m.boss ? '☠ ' : m.hostile === false ? '· ' : '! '}{m.name} <span className="dim">ND {crLabel(m.cr)}</span>
+            <i className={`np-mark ${m.boss ? 'boss' : m.hostile === false ? 'calm' : 'foe'}`} title={m.boss ? 'chefe' : m.hostile === false ? 'neutro' : 'hostil'} />{m.name} <span className="dim">ND {crLabel(m.cr)}</span>
           </button>
         ))}
       </div>

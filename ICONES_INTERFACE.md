@@ -1,7 +1,10 @@
-# Ícones da interface (ficha e inventário)
+# Ícones da interface (ficha e ferramentas do mestre)
 
-Complemento do `ICONES.md`. Estes ícones não são itens: aparecem na **ficha do personagem** (folha A4) e no **inventário**
-(abas de categoria, peso, vitalidade, defesa). Todos são pequenos na tela (24 a 34 px): a silhueta precisa ser simples.
+Complemento do `ICONES.md`. Estes ícones não são itens: aparecem na **ficha do personagem** (folha A4) e nas
+**Ferramentas do mestre**. Todos são pequenos na tela (24 a 34 px): a silhueta precisa ser simples.
+
+Nas Ferramentas, o terreno já usa uma amostra da textura real de cada piso, e Objetos, Baú e Criaturas usam uma
+miniatura do próprio modelo 3D do jogo; só **Selecionar** e **Apagar** precisam de ícone desenhado (por enquanto usam as luvas e o pé de cabra).
 
 ## Como entregar
 - PNG com **fundo transparente**, proporção 1:1 (512×512), nome exato indicado (ex.: `attr_str.png`).
@@ -13,8 +16,8 @@ Complemento do `ICONES.md`. Estes ícones não são itens: aparecem na **ficha d
 
 | Arquivo | Onde aparece | Provisório |
 | --- | --- | --- |
-| `hp.png` | Pontos de Vida: faixa de números da ficha e quadro Vitalidade do inventário | ícone do item `potion_heal` |
-| `ac.png` | Classe de Armadura: faixa de números e quadro Defesa do inventário | ícone do item `shield` |
+| `hp.png` | Pontos de Vida: faixa de números da ficha | ícone do item `potion_heal` |
+| `ac.png` | Classe de Armadura: faixa de números da ficha | ícone do item `shield` |
 | `speed.png` | Deslocamento: faixa de números da ficha | ícone do item `boots` |
 | `initiative.png` | Iniciativa: faixa de números da ficha (clique rola) | nenhum (só texto) |
 | `perception.png` | Percepção passiva: faixa de números da ficha | nenhum (só texto) |
@@ -28,23 +31,19 @@ Complemento do `ICONES.md`. Estes ícones não são itens: aparecem na **ficha d
 | `unarmed.png` | Desarmado: ataque sem arma | ícone do item `gauntlets` |
 | `gear.png` | Equipamento: título da seção Equipamento | ícone do item `explorers_pack` |
 | `spells.png` | Magia: título da seção Magia | ícone do item `spellbook` |
-| `weight.png` | Peso carregado: ao lado de "37,9 kg / 60 kg" | nenhum (só texto) |
-| `cat_all.png` | Aba Tudo: primeira aba das categorias | ícone do item `explorers_pack` |
-| `cat_weapons.png` | Aba Armas: aba de armas | ícone do item `longsword` |
-| `cat_armor.png` | Aba Armaduras: aba de armaduras | ícone do item `breastplate` |
-| `cat_use.png` | Aba Consumíveis: aba de poções e comida | ícone do item `potion_heal` |
-| `cat_misc.png` | Aba Tesouros e diversos: aba de tesouros e diversos | ícone do item `ruby` |
+| `tool_select.png` | Ferramenta Selecionar: botão Selecionar nas Ferramentas do mestre | ícone do item `gloves` |
+| `tool_erase.png` | Ferramenta Apagar: botão Apagar nas Ferramentas do mestre | ícone do item `crowbar` |
 
 ## Ficha: números principais
 
 ### Pontos de Vida · `hp.png`
-Faixa de números da ficha e quadro Vitalidade do inventário · proporção 1:1 (512×512)
+Faixa de números da ficha · proporção 1:1 (512×512)
 ```
 Dark fantasy gothic RPG interface icon of an anatomical dark-red heart wrapped in a thin thorny iron band, a single blood drop at its tip. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
 ```
 
 ### Classe de Armadura · `ac.png`
-Faixa de números e quadro Defesa do inventário · proporção 1:1 (512×512)
+Faixa de números da ficha · proporção 1:1 (512×512)
 ```
 Dark fantasy gothic RPG interface icon of a heater-shaped iron shield emblem with a riveted bronze rim and a small crimson cross, seen straight on. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
 ```
@@ -131,40 +130,16 @@ Título da seção Magia · proporção 1:1 (512×512)
 Dark fantasy gothic RPG interface icon of a closed grimoire with a faint violet glowing sigil on its dark leather cover. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
 ```
 
-## Inventário
+## Ferramentas do mestre
 
-### Peso carregado · `weight.png`
-Ao lado de "37,9 kg / 60 kg" · proporção 1:1 (512×512)
+### Ferramenta Selecionar · `tool_select.png`
+Botão Selecionar nas Ferramentas do mestre · proporção 1:1 (512×512)
 ```
-Dark fantasy gothic RPG interface icon of an old bronze balance scale with two small pans, slightly unbalanced. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
-```
-
-### Aba Tudo · `cat_all.png`
-Primeira aba das categorias · proporção 1:1 (512×512)
-```
-Dark fantasy gothic RPG interface icon of an open leather satchel with assorted items peeking out. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
+Dark fantasy gothic RPG interface icon of an armored iron gauntlet with the index finger pointing forward, as if choosing something. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
 ```
 
-### Aba Armas · `cat_weapons.png`
-Aba de armas · proporção 1:1 (512×512)
+### Ferramenta Apagar · `tool_erase.png`
+Botão Apagar nas Ferramentas do mestre · proporção 1:1 (512×512)
 ```
-Dark fantasy gothic RPG interface icon of two crossed weapons, a sword and an axe, seen straight on. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
-```
-
-### Aba Armaduras · `cat_armor.png`
-Aba de armaduras · proporção 1:1 (512×512)
-```
-Dark fantasy gothic RPG interface icon of a dark steel breastplate seen from the front. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
-```
-
-### Aba Consumíveis · `cat_use.png`
-Aba de poções e comida · proporção 1:1 (512×512)
-```
-Dark fantasy gothic RPG interface icon of a round red potion flask next to a small loaf of bread. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
-```
-
-### Aba Tesouros e diversos · `cat_misc.png`
-Aba de tesouros e diversos · proporção 1:1 (512×512)
-```
-Dark fantasy gothic RPG interface icon of a small open iron-bound chest with gold coins and a red gem. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
+Dark fantasy gothic RPG interface icon of a worn wooden-handled iron scraper and a small cloud of ash and dust, as if wiping something away. Square composition, the object centered, filling about 80% of the frame. Aspect ratio 1:1 (512×512). Single isolated object, centered and fully visible with a small margin. Refined semi-realistic digital painting like premium action-RPG inventory art: very bold, simple silhouette readable at 24 px (it is shown small), few fine details, subtle wear, aged metal, old leather, bone and dark wood, muted desaturated palette (iron grey, aged bronze, bone white, deep crimson accents), soft rim light from the upper left, gentle shading on the object only. Transparent background (PNG with alpha channel); if transparency is impossible, flat pure black #000000 background. No text, no letters, no numbers, no frame, no border, no UI elements, no hands, no people, no scenery, no ground shadow.
 ```

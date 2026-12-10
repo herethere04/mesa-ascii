@@ -8,7 +8,7 @@ import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
 import { portrait } from '../render/portrait';
 import { lookKey } from '../render/builders';
-import { Coin, ItemIcon, UiIcon } from './icones';
+import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 
 const COLS = 5;
@@ -18,12 +18,12 @@ const COLS = 5;
 // Arrastar um item para um espaço equipa; arrastar do espaço para a grade guarda.
 
 type Cat = 'all' | 'weapons' | 'armor' | 'use' | 'misc';
-const CATS: { id: Cat; label: string; types: string[] }[] = [
-  { id: 'all', label: 'Tudo', types: [] },
-  { id: 'weapons', label: 'Armas', types: ['weapon', 'ammo'] },
-  { id: 'armor', label: 'Armaduras', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet'] },
-  { id: 'use', label: 'Consumíveis', types: ['potion', 'food'] },
-  { id: 'misc', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
+const CATS: { id: Cat; icon: string; label: string; types: string[] }[] = [
+  { id: 'all', icon: '✦', label: 'Tudo', types: [] },
+  { id: 'weapons', icon: '⚔', label: 'Armas', types: ['weapon', 'ammo'] },
+  { id: 'armor', icon: '⛨', label: 'Armaduras', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet'] },
+  { id: 'use', icon: '⚗', label: 'Consumíveis', types: ['potion', 'food'] },
+  { id: 'misc', icon: '❖', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
 ];
 const SECTION_OF = (d: ItemDef): Exclude<Cat, 'all'> => (CATS.find((c) => c.id !== 'all' && c.types.includes(d.type))?.id ?? 'misc') as Exclude<Cat, 'all'>;
 
@@ -189,7 +189,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         onDragOver={(e) => { if (drag?.from === 'slot') { e.preventDefault(); setOver('grid'); } }} onDrop={onDropGrid}>
         <div className="w3-cats">
           {CATS.map((k) => (
-            <button key={k.id} className={cat === k.id ? 'on' : ''} title={k.label} onClick={() => setCat(k.id)}><UiIcon id={'cat_' + k.id} /></button>
+            <button key={k.id} className={cat === k.id ? 'on' : ''} title={k.label} onClick={() => setCat(k.id)}>{k.icon}</button>
           ))}
           <span className="w3-sort">
             ordenar:
@@ -213,7 +213,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
                       onContextMenu={(e) => { e.preventDefault(); drop(it); }}>
                       <ItemIcon d={d} />
                       {it.qty > 1 && <span className="w3-qty">{it.qty}</span>}
-                      {d.attune && <span className="w3-dot" title="exige sintonização" />}
+                      {d.attune && <span className="w3-dot" title="exige sintonização">◦</span>}
                     </div>
                   ))}
                   {(() => {
@@ -229,7 +229,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         {isDm && (
           <div className="w3-give">
             <select value={give} onChange={(e) => setGive(e.target.value)}>
-              {Object.values(ITEMS).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {Object.values(ITEMS).map((d) => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}
             </select>
             <button onClick={() => send({ t: 'dm.giveItem', id: c.id, itemId: give })}>dar item</button>
           </div>
@@ -294,13 +294,13 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
               <span className="w3-gl">Vitalidade</span>
               <span className="w3-gbar"><i style={{ width: `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%` }} /></span>
               <b>{c.hp}<span className="dim">/{c.maxHp}</span>{c.tempHp ? <span className="gold"> +{c.tempHp}</span> : null}</b>
-              <span className="w3-gi"><UiIcon id="hp" /></span>
+              <span className="w3-gi">✚</span>
             </div>
             <div className="w3-gauge ac">
               <span className="w3-gl">Defesa</span>
               <span className="w3-gbar"><i style={{ width: `${Math.min(100, (armorClass(c) / 25) * 100)}%` }} /></span>
               <b>CA {armorClass(c)}</b>
-              <span className="w3-gi"><UiIcon id="ac" /></span>
+              <span className="w3-gi">⛨</span>
             </div>
           </div>
         </div>
@@ -330,7 +330,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
       {/* topo: peso e ouro (o título e as abas ficam no quadro) */}
       <div className="w3-purse">
         <span className={`w3-load ${load}`} title={`Capacidade: ${cap.factors.join(' · ')} = ${fmtKg(cap.max)}\nErguer, empurrar ou arrastar: até ${fmtKg(cap.drag)}${rules.encumbrance === 'variant' ? `\nSobrecarregado acima de ${fmtKg(cap.light)}; sobrecarga pesada acima de ${fmtKg(cap.heavy)}` : ''}\nMoedas: 100 ≈ 1 kg`}>
-          <UiIcon id="weight" /> {fmtKg(kg)} / {fmtKg(cap.max)}
+          {fmtKg(kg)} / {fmtKg(cap.max)} ⚖
         </span>
         <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{c.gold} po <Coin /></span>
         <div className="w3-loadline">

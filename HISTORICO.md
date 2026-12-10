@@ -64,6 +64,8 @@ npm run build      # checagem de tipos + build de produção em dist/
   resistências e perícias (clique rola), ataques e equipamento com ícones, magia, traços, horror e edição do mestre.
   Ícones da interface em `src/assets/interface/<id>.webp` (prompts em `ICONES_INTERFACE.md`; sem a imagem, usa
   o ícone de um item parecido ou só o texto).
+- Ferramentas do mestre com imagens: terreno com amostra da textura real, objetos/baú/criatura com miniatura do
+  próprio modelo 3D (`render/portrait.ts`); as opções da ferramenta abrem numa caixa ao lado.
 - Telas de carregamento: no site (enquanto o jogo baixa), no menu (cena do fundo surge quando pronta), ao abrir a
   mesa e ao trocar de mapa; os shaders compilam em paralelo (`Renderer.warm`) com a tela coberta.
 - Armas: proficiência pela classe e raça (sem ela, o ataque não soma o bônus de proficiência; aviso na barra e no
@@ -190,6 +192,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Montar a cena só depois que o véu de carregamento aparece, e compilar shaders com `compileAsync` antes de desenhar | Criar a cena e compilar shaders trava a página; com o véu já na tela a espera não parece travamento. |
 | 2026-12-10 | Ficha do personagem em folha A4 clara de pergaminho, fonte serifada e marcadores desenhados | Pedido do dono: parecer uma ficha de verdade e tirar o que lembrava o ASCII. |
 | 2026-12-10 | Ícones da interface com reserva no ícone de um item parecido | A ficha já fica ilustrada hoje; cada ícone próprio entra só soltando o arquivo na pasta. |
+| 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
+| 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -479,9 +483,16 @@ transmite o novo `GameState` → todos re-renderizam.
   ajustes lado a lado, Teste de Medo numa linha com atalhos de CD, névoa e maldições com formulário recolhível.
   Os menus do mestre param acima do painel do personagem (descontando o `zoom`) e rolam.
 - Inventário: arrastar de uma mão para a outra (`swapHands`); guardar um item abre a aba da categoria dele com o
-  item em destaque; botão X fecha a janela. Abas, peso, vitalidade e defesa usam ícones no lugar dos símbolos.
+  item em destaque; botão X fecha a janela.
 - Aba Personagem virou uma folha A4 de pergaminho (`ui/Ficha.tsx`), sem fonte de terminal nem símbolos ASCII.
   Novo `ICONES_INTERFACE.md` com os prompts dos 21 ícones de interface que faltam.
+
+### 2026-12-10: Ferramentas do mestre com imagens
+- O inventário voltou aos símbolos de antes (abas, vitalidade, defesa, peso), a pedido do dono.
+- Nas Ferramentas do mestre saíram os caracteres ASCII: terreno mostra a textura real de cada piso; Objetos, Baú e
+  Criaturas mostram miniaturas 3D feitas com os mesmos modelos do mapa (`propThumb`, `chestThumb` em `portrait.ts`);
+  Selecionar e Apagar usam luvas e pé de cabra até ter ícone próprio; criaturas da lista com losangos por cor.
+- Escolher Terreno, Objetos ou Criaturas abre as opções numa caixa separada ao lado das ferramentas.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
@@ -506,7 +517,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
-- [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, peso e os que hoje usam item).
+- [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).
 - [ ] Câmera baixa do jogador: a parede da frente pode esconder o personagem (deixar paredes próximas
       transparentes ou baixas, como em jogos isométricos?).
 - [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?

@@ -29,7 +29,7 @@ export function Coin() {
   return url ? <img className="ic-img coin" src={url} alt="po" draggable={false} /> : <span className="ic-glyph gold">◉</span>;
 }
 
-// Ícones da interface (ficha e inventário): src/assets/interface/<id>.webp, prompts em ICONES_INTERFACE.md.
+// Ícones da interface (ficha e ferramentas do mestre): src/assets/interface/<id>.webp, prompts em ICONES_INTERFACE.md.
 // Enquanto um não existe, usa o ícone de um item parecido (UI_FALLBACK); sem nenhum dos dois, não mostra nada.
 const UI_URL: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob('../assets/interface/*.{webp,png,jpg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
@@ -37,7 +37,7 @@ const UI_URL: Record<string, string> = Object.fromEntries(
 );
 const UI_FALLBACK: Record<string, string> = {
   hp: 'potion_heal', ac: 'shield', speed: 'boots', spells: 'spellbook', attack: 'longsword', gear: 'explorers_pack', unarmed: 'gauntlets',
-  cat_all: 'explorers_pack', cat_weapons: 'longsword', cat_armor: 'breastplate', cat_use: 'potion_heal', cat_misc: 'ruby',
+  tool_select: 'gloves', tool_erase: 'crowbar',
 };
 
 /** Ícone da interface pelo id (ver ICONES_INTERFACE.md). */
