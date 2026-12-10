@@ -177,6 +177,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Proficiência com armas guardada na peça (`weaponProfs`); sem a lista, conta como proficiente | Monstros e mesas antigas continuam funcionando; PJs ganham a lista pela ficha ou pela migração. |
 | 2026-12-10 | Saves antigos atualizados ao abrir a mesa (`migrar.ts`) e na volta do jogador | Evita recriar personagens à mão e perder PV, itens e posição. |
 | 2026-12-10 | Inventário aberto bloqueia o resto da tela | Pedido do dono: cliques no mapa por engano moviam ou selecionavam peças. |
+| 2026-12-10 | Ícones de item num só módulo (`ui/icones.tsx`), usados em todas as telas | Antes cada tela mostrava o glifo e parecia que faltavam ícones que já existiam. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -438,6 +439,14 @@ transmite o novo `GameState` → todos re-renderizam.
   de Fogo com "?", tirar/pôr escudo com a ficha aberta (mestre e jogador), clique fora bloqueado, saquinho e
   migração/volta do jogador.
 
+### 2026-12-10: ícones em todas as telas e lista do que falta
+- Os ícones só apareciam na grade do inventário; barra de ações (Itens, Mãos, poções), janela de saque, painel das
+  mãos (inclusive a luz acesa) e o cartão do item mostravam o glifo. Agora todos usam a imagem (`ui/icones.tsx`).
+- Moeda de ouro: o jogo usa `src/assets/itens/gold_coin.webp` quando existir (ouro, preços, saque); até lá, ◉.
+- Revisão dos 166 ícones: Placas Sombrias saiu como um cavaleiro inteiro e Fantasia como uma pessoa; Ídolo de Ouro
+  ficou em estilo asteca. Prompts novos, a moeda e as 3 armas que faltam (com prompts que evitam a recusa) estão no
+  novo `ICONES_FALTANDO.md`.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -461,7 +470,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
-- [ ] Ícones que faltam: `mace`, `hand_crossbow`, `heavy_crossbow` (gerar em outra IA, comprimir para `.webp`).
+- [ ] Ícones de `ICONES_FALTANDO.md`: moeda de ouro, `mace`, `hand_crossbow`, `heavy_crossbow` e refazer
+      `dark_plate`, `costume` (e talvez `gold_idol`); comprimir para `.webp` e guardar o PNG em `icones-originais`.
+- [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?
 - [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
 - [ ] Magias de efeito contínuo (Raio Lunar, Guardiões Espirituais) agindo a cada turno; reações

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
 import { dualWielder, weaponProficient } from '../game/armas';
+import { Coin, Ic } from './icones';
 import { ITEMS, item } from '../game/items';
 import { dist } from '../game/grid';
 import { fmtMod } from '../game/dice';
@@ -387,7 +388,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           <Opt label="◌ Esconder (Ação Ardilosa)" off={bw} desc="Rola Destreza (Furtividade). O mestre compara com a Percepção de quem procura você; sem estar fora de vista, não dá para se esconder."  sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide', bonus: true }); close(); }} />
         </>}
         {potionBonus && potions.map((it) => (
-          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} off={bw} sub={ITEMS[it.itemId].heal ? `cura ${ITEMS[it.itemId].heal}` : undefined} desc={itemDesc(ITEMS[it.itemId])}
+          <Opt key={it.uid} label={<><Ic d={ITEMS[it.itemId]} /> Beber {ITEMS[it.itemId].name}{it.qty > 1 ? ` (x${it.qty})` : ''}</>} off={bw} sub={ITEMS[it.itemId].heal ? `cura ${ITEMS[it.itemId].heal}` : undefined} desc={itemDesc(ITEMS[it.itemId])}
             onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
         {bonusSpells.map((sp) => (
@@ -430,7 +431,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         {pieceLeap(c) && <Opt label={pieceLeap(c) === 'knight' ? '♞ Salto do Cavalo' : '♛ Salto da Rainha'} off={waiting ? notTurn : ''} sub={`sem ação · ${pieceLeap(c) === 'knight' ? 'em L' : 'até 3 m'} · uma vez`} desc="Benefício especial da peça: pula por cima de tudo, sem provocar ataques de oportunidade, e termina num espaço livre. Uma vez por promoção. Escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'piece' } }); }} />}
         {myPromo && <Opt label={`✕ Deixar de ser ${myPromo.name}`} sub="encerra a promoção (grátis)" onClick={() => { send({ t: 'unpromote', id: c.id, target: c.id }); close(); }} />}
         {!potionBonus && potions.map((it) => (
-          <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}`} off={aw} sub="Usar um Objeto" desc={itemDesc(ITEMS[it.itemId])} onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
+          <Opt key={it.uid} label={<><Ic d={ITEMS[it.itemId]} /> Beber {ITEMS[it.itemId].name}</>} off={aw} sub="Usar um Objeto" desc={itemDesc(ITEMS[it.itemId])} onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
       </div>
     );
@@ -445,7 +446,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         {usable.map((it) => {
           const d = ITEMS[it.itemId];
           const potion = d.type === 'potion';
-          return <Opt key={it.uid} label={`${d.icon} ${potion ? 'Beber' : 'Comer'} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} desc={itemDesc(d)}
+          return <Opt key={it.uid} label={<><Ic d={d} /> {potion ? 'Beber' : 'Comer'} {d.name}{it.qty > 1 ? ` (x${it.qty})` : ''}</>} desc={itemDesc(d)}
             off={inFight ? why(potion ? potionCost : actionFree) : ''}
             sub={`${d.heal && (potion || g.rules.foodHeals) ? `cura ${d.heal} · ` : ''}${inFight ? (potion && potionBonus ? 'ação bônus' : 'ação') : 'fora de combate'}`}
             onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />;
@@ -456,7 +457,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           const hand = d.slot === 'mainHand' || d.slot === 'offHand';
           return (
             <div key={it.uid} className="ab-spell">
-              <Opt label={`${d.icon} ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''}`} desc={itemDesc(d)} sub={d.damage ? `${d.damage} ${d.damageType ?? ''}${d.props?.includes('light') ? ' · leve' : ''}${d.props?.includes('twoHanded') ? ' · duas mãos' : ''}` : d.armor ? `CA ${d.armor.kind === 'shield' ? '+' : ''}${d.armor.base}` : d.desc}
+              <Opt label={<><Ic d={d} /> {d.name}{it.qty > 1 ? ` (x${it.qty})` : ''}</>} desc={itemDesc(d)} sub={d.damage ? `${d.damage} ${d.damageType ?? ''}${d.props?.includes('light') ? ' · leve' : ''}${d.props?.includes('twoHanded') ? ' · duas mãos' : ''}` : d.armor ? `CA ${d.armor.kind === 'shield' ? '+' : ''}${d.armor.base}` : d.desc}
                 off={waiting ? notTurn : inFight && !hand && !isDm ? 'não dá no combate' : ''}
                 onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid }); close(); }} />
               {hand && d.type === 'weapon' && !d.props?.includes('twoHanded') && !waiting && (
@@ -469,9 +470,9 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           );
         })}
         {rest.length > 0 && <div className="ab-lvl">Outros</div>}
-        {rest.map((it) => <div key={it.uid} className="ab-note">{ITEMS[it.itemId]?.icon} {ITEMS[it.itemId]?.name}{it.qty > 1 ? ` x${it.qty}` : ''}</div>)}
+        {rest.map((it) => <div key={it.uid} className="ab-note"><Ic d={ITEMS[it.itemId]} /> {ITEMS[it.itemId]?.name}{it.qty > 1 ? ` x${it.qty}` : ''}</div>)}
         {c.inventory.length === 0 && <div className="dim">Mochila vazia.</div>}
-        <div className="dim small">{c.gold} po · ficha completa no botão “ficha [I]”</div>
+        <div className="dim small">{c.gold} po <Coin /> · ficha completa no botão “ficha [I]”</div>
       </div>
     );
   } else if (menu === 'hands') {
@@ -486,12 +487,12 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
       });
       return (
         <div className="ab-hand">
-          <div className="ab-lvl">{slot === 'mainHand' ? 'Mão direita' : 'Mão esquerda'}: <span className="gold">{d ? `${d.icon} ${d.name}` : slot === 'offHand' && main?.props?.includes('twoHanded') ? '(arma de duas mãos)' : 'vazia'}</span>
+          <div className="ab-lvl">{slot === 'mainHand' ? 'Mão direita' : 'Mão esquerda'}: <span className="gold">{d ? <><Ic d={d} /> {d.name}</> : slot === 'offHand' && main?.props?.includes('twoHanded') ? '(arma de duas mãos)' : 'vazia'}</span>
             {d && <button className="link" disabled={!!hw} onClick={() => { send({ t: 'unequip', id: c.id, slot }); close(); }}>guardar</button>}
           </div>
           {opts.map((it) => {
             const x = ITEMS[it.itemId];
-            return <Opt key={it.uid} label={`${x.icon} ${x.name}`} off={hw} desc={itemDesc(x)}
+            return <Opt key={it.uid} label={<><Ic d={x} /> {x.name}</>} off={hw} desc={itemDesc(x)}
               sub={`${x.damage ? `${x.damage} ${x.damageType ?? ''}` : x.armor ? `+${x.armor.base} CA` : ''}${x.props?.includes('light') ? ' · leve' : ''}${x.props?.includes('twoHanded') ? ' · usa as duas mãos' : ''}${x.armor?.kind === 'shield' && inFight ? ' · gasta a ação' : ''}${slot === 'offHand' && off?.armor?.kind === 'shield' && x.armor?.kind !== 'shield' && inFight ? ' · tirar o escudo gasta a ação' : ''}`}
               onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot }); close(); }} />;
           })}

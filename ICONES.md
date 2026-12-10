@@ -9,7 +9,8 @@ Lista de todos os 169 itens do jogo com o prompt pronto para outra IA de imagem.
   Os PNGs originais (grandes) não entram na `main`: ficam no branch `icones-originais`. O jogo usa a imagem quando o
   arquivo existe; sem ela, continua o glifo ASCII.
 - **Fundo transparente** (PNG com alfa). Os 166 atuais vieram assim; fundo preto apareceria como um quadrado preto.
-- **Faltam 3** (a IA recusou): `mace.png`, `hand_crossbow.png`, `heavy_crossbow.png`.
+- **Faltam 3** (a IA recusou): `mace.png`, `hand_crossbow.png`, `heavy_crossbow.png`. Prompts novos, a moeda de ouro
+  e os ícones a refazer estão em `ICONES_FALTANDO.md`.
 - **Proporção**: use a indicada em cada item. Se a IA não tiver 1:2 ou 1:3, gere em retrato (2:3 ou 9:16) com o objeto
   de pé no centro: a imagem é encaixada sem cortar.
 - Gere todos com a **mesma IA e o mesmo estilo**, de preferência na mesma sessão, para o conjunto ficar coerente.

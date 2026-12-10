@@ -17,6 +17,7 @@ import { controllable } from './controller';
 import { SLOTS, type ItemDef, type ItemInstance, type Rules, type Skill, type TileCode } from '../game/types';
 import { SPELL } from '../game/dnd/dados';
 import { Inventario } from './Inventario';
+import { Coin, Ic } from './icones';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
@@ -35,7 +36,7 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
 function ItemTip({ d, it }: { d: ItemDef; it?: ItemInstance }) {
   return (
     <div className="itemtip">
-      <div className="it-name">{d.icon} {d.name}{it && it.qty > 1 ? ` x${it.qty}` : ''}</div>
+      <div className="it-name"><Ic d={d} /> {d.name}{it && it.qty > 1 ? ` x${it.qty}` : ''}</div>
       <div className="dim">{TYPE_LABEL[d.type]}{d.slot ? ` · ${SLOT_LABEL[d.slot]}` : ''} · {d.weight} lb · {d.value} po</div>
       {d.damage && <div>Dano {d.damage} {d.damageType}{d.props?.length ? ` · ${d.props.join(', ')}` : ''}</div>}
       {d.armor && <div>{d.armor.kind === 'shield' ? `+${d.armor.base} CA` : `CA ${d.armor.base}${d.armor.dexMax === null ? ' + Des' : d.armor.dexMax ? ` + Des (máx ${d.armor.dexMax})` : ''}`}</div>}
@@ -242,7 +243,7 @@ export function LootModal() {
         <div className="dim small">{actor.name} está saqueando{far ? ' (longe demais!)' : ''}</div>
         {gold > 0 && (
           <div className="item">
-            <span className="ic gold">$</span><span className="nm">{gold} peças de ouro</span>
+            <span className="ic gold"><Coin /></span><span className="nm">{gold} peças de ouro</span>
             <span className="acts"><button onClick={() => send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: 'gold' })}>pegar</button></span>
           </div>
         )}
@@ -250,7 +251,7 @@ export function LootModal() {
           const d = ITEMS[it.itemId];
           return (
             <div key={it.uid} className="item" onMouseEnter={() => setHover(d)} onMouseLeave={() => setHover(null)}>
-              <span className="ic">{d.icon}</span>
+              <span className="ic"><Ic d={d} /></span>
               <span className="nm">{d.name}{it.qty > 1 ? <span className="dim"> x{it.qty}</span> : ''}</span>
               <span className="acts"><button onClick={() => send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: it.uid })}>pegar</button></span>
             </div>
@@ -300,14 +301,14 @@ export function StealModal() {
             <span className="acts"><button disabled={!near} onClick={() => go('random')}>tentar</button></span>
           </div>
           <div className="item">
-            <span className="ic gold">$</span><span className="nm">Algumas moedas de ouro</span>
+            <span className="ic gold"><Coin /></span><span className="nm">Algumas moedas de ouro</span>
             <span className="acts"><button disabled={!near} onClick={() => go('gold')}>tentar</button></span>
           </div>
           {options.map(({ it, equipped }) => {
             const d = ITEMS[it.itemId];
             return (
               <div key={it.uid} className="item" title={d.desc}>
-                <span className="ic">{d.icon}</span>
+                <span className="ic"><Ic d={d} /></span>
                 <span className="nm">{d.name} <span className="dim">{equipped ? '(equipado' + (R.equippedDisadvantage ? ', desvantagem)' : ')') : ''}</span></span>
                 <span className="acts"><button disabled={!near} onClick={() => go(it.uid)}>tentar</button></span>
               </div>

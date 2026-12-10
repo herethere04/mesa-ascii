@@ -8,20 +8,9 @@ import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
 import { portrait } from '../render/portrait';
 import { lookKey } from '../render/builders';
+import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 
-// Ícones em imagem: um arquivo por item em src/assets/itens/<id>.webp (ou .png/.jpg; lista e prompts em ICONES.md).
-// Sem o arquivo, fica o glifo ASCII.
-const ICON_URL: Record<string, string> = Object.fromEntries(
-  Object.entries(import.meta.glob('../assets/itens/*.{webp,png,jpg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
-    .map(([path, url]) => [path.replace(/^.*\/(.+)\.(webp|png|jpg)$/, '$1'), url]),
-);
-function ItemIcon({ d }: { d?: ItemDef }) {
-  if (!d) return <span className="w3-glyph" />;
-  const url = ICON_URL[d.id];
-  if (url) return <img className="w3-img" src={url} alt={d.name} draggable={false} />;
-  return <span className="w3-glyph" style={d.look?.color ? { color: d.look.color } : undefined}>{d.icon}</span>;
-}
 const COLS = 5;
 
 // Inventário no estilo dos RPGs de ação: grade por categorias à esquerda, o personagem no centro
@@ -318,7 +307,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         <span className={`w3-load ${load}`} title={`Capacidade: ${cap.factors.join(' · ')} = ${fmtKg(cap.max)}\nErguer, empurrar ou arrastar: até ${fmtKg(cap.drag)}${rules.encumbrance === 'variant' ? `\nSobrecarregado acima de ${fmtKg(cap.light)}; sobrecarga pesada acima de ${fmtKg(cap.heavy)}` : ''}\nMoedas: 100 ≈ 1 kg`}>
           {fmtKg(kg)} / {fmtKg(cap.max)} ⚖
         </span>
-        <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{c.gold} po ◉</span>
+        <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{c.gold} po <Coin /></span>
         <div className="w3-loadline">
           <span className="w3-loadbar"><i className={load} style={{ width: `${Math.min(100, (kg / cap.max) * 100)}%` }} /></span>
           <span className={`w3-loadtxt ${load}`}>{LOAD_LABEL[load]}</span>
@@ -388,7 +377,7 @@ function ItemCard({ c, d, it, slot, anchor, pinned, actions }: {
         <div className="w3-desc">{d.desc}</div>
         {d.attune && <div className="w3-prop">Exige sintonização{typeof d.attune === 'string' ? ` ${d.attune}` : ''}</div>}
         <div className="w3-rar">{RARITY_LABEL[r] ?? r}</div>
-        <div className="w3-foot"><span>{fmtKg(KG(d.weight) * (it.qty || 1))}{it.qty > 1 ? ` (${fmtKg(KG(d.weight))} cada)` : ''} ⚖</span><span>{d.value} po ◉</span><span className="dim">{gridSize(d).join('×')}</span></div>
+        <div className="w3-foot"><span>{fmtKg(KG(d.weight) * (it.qty || 1))}{it.qty > 1 ? ` (${fmtKg(KG(d.weight))} cada)` : ''} ⚖</span><span>{d.value} po <Coin /></span><span className="dim">{gridSize(d).join('×')}</span></div>
         {!pinned && <div className="w3-hint">clique: fixar · duplo clique: {slot ? 'guardar' : d.type === 'food' || d.type === 'potion' ? 'usar' : d.slot ? 'equipar' : '—'}{!slot ? ' · botão direito: largar' : ''}</div>}
       </div>
       {actions}

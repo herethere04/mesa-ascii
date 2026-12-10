@@ -18,6 +18,7 @@ import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenL
 import { LIGHT_LABEL, LIGHT_SOURCES, lightOptions, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState } from '../game/types';
+import { Ic } from './icones';
 
 // ------------------------------------------------------------------ barra superior
 
@@ -446,7 +447,7 @@ function HandSlot({ label, c, slot }: { label: string; c: Creature; slot: 'mainH
   return (
     <div className="hand">
       <span className="hl">{label}</span>
-      <span className="hv">{d ? <><span className="ic">{d.icon}</span> {d.name}</> : twoHanded ? <span className="dim">(arma de duas mãos)</span> : lightHere ? <span className="gold">{lightHere} acesa</span> : <span className="dim">vazia</span>}</span>
+      <span className="hv">{d ? <><Ic d={d} /> {d.name}</> : twoHanded ? <span className="dim">(arma de duas mãos)</span> : lightHere ? <span className="gold"><Ic d={ITEMS[LIGHT_SOURCES[c.light!].item ?? '']} /> {lightHere} acesa</span> : <span className="dim">vazia</span>}</span>
       {extra && <span className="hx dim">{extra}</span>}
     </div>
   );
