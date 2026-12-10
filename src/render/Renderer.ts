@@ -117,7 +117,7 @@ export class Renderer {
   private dragged = false;
   /** O controlador diz se o botão esquerdo pode arrastar o mapa (não com a ferramenta de terreno). */
   leftPans: () => boolean = () => true;
-  // câmera do jogador: segue o próprio personagem, ângulo fixo, só zoom
+  // câmera do jogador: segue o próprio personagem, inclinação fixa; só gira na horizontal e dá zoom
   private followId: string | null = null;
   // névoa de guerra: o que a tela enxerga em cada quadrado + o que já foi visto nesta cena
   private visTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -210,8 +210,8 @@ export class Renderer {
         this.drag.x = e.clientX; this.drag.y = e.clientY;
         if (this.drag.mode === 'rotate') {
           this.tAz -= dx * 0.006; // ângulo horizontal
-          // arrastar para cima/baixo inclina (mestre e jogador)
-          this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
+          // inclinar só na câmera livre do mestre; a do jogador fica no ângulo fixo (gira e dá zoom)
+          if (!this.followId) this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
         }
         else if (!this.followId) this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
       }
@@ -404,7 +404,7 @@ export class Renderer {
     };
     if (a === 'day') set('#a4b0bf', '#2a2a20', 1.15, '#efe6d2', 2.2, 1.05, 0.011, 0, '#252a31', '#9fb2d0', 0.35);
     else if (a === 'dusk') set('#6e3a40', '#140a08', 0.65, '#ff7a4a', 2.0, 1.1, 0.016, 0, '#1c0d0e', '#6a78c8', 0.4);
-    else if (a === 'dungeon') set('#1a1e2e', '#000000', 0.16, '#000000', 0, 1.45, 0.032, 1, '#000000', '#3a4870', 0.06);
+    else if (a === 'dungeon') set('#1a1e2e', '#05060a', 0.22, '#000000', 0, 1.45, 0.032, 1, '#000000', '#3a4870', 0.06);
     else set('#2f3d5e', '#0a0c08', 0.75, '#b3c2e6', 1.4, 1.25, 0.02, 0, '#070a10', '#6c5a8a', 0.3);
   }
 
@@ -544,8 +544,10 @@ export class Renderer {
     if (!src) { v.carry.intensity = 0; v.carry.userData.on = false; return; }
     const reach = (src.bright + src.dim) / 5;
     v.carry.color.set(c.light === 'light_spell' ? '#dfe8ff' : '#ffbf85');
-    v.carry.intensity = (sc.ambient === 'dungeon' ? 2.6 : 1.4) * Math.min(1.3, reach / 8);
-    v.carry.distance = reach * 0.75;
+    // alcance da luz 3D = luz plena + penumbra das regras (o acabamento ainda clareia conforme o nível de luz)
+    v.carry.intensity = (sc.ambient === 'dungeon' ? 4.5 : 3.2) * Math.min(1.2, reach / 8);
+    v.carry.distance = reach + 1;
+    v.carry.decay = 1.25;
     v.carry.userData.on = true;
   }
 
@@ -557,7 +559,7 @@ export class Renderer {
     if (c.kind === 'pc' || c.light) {
       // luz carregada (tocha, lanterna, magia): sempre existe nos personagens, apagada = intensidade 0
       carry = new THREE.PointLight('#ffbf85', 0, 6, 1.25);
-      carry.position.set(0.25, 2.6, 0.2);
+      carry.position.set(0.25, 2.1, 0.2);
       fig.root.add(carry);
     }
     for (const l of fig.lights) this.flickerLights.push({ l, base: l.intensity, seed: Math.random() * 100 });

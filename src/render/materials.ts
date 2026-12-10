@@ -326,7 +326,7 @@ export function wallMaterial(tex: TexSet, layer: number): THREE.MeshStandardMate
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = wR;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mat3(viewMatrix) * wN);')
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(normal.xy, uObjFlag, ${MAT.stone.toFixed(1)});');
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n gInfo = vec4(normal.xy, uObjFlag, ${MAT.stone.toFixed(1)});`);
   };
   m.customProgramCacheKey = () => 'wall-tex';
   return m;

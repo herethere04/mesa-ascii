@@ -53,7 +53,8 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Movimento controlado pelo mestre (liberar/travar quem anda); Shift = teleporte do mestre.
 - Iniciativa rolada automaticamente, ordem de turno, "SUA VEZ", movimento e ação por turno.
 - Ataques com rolagem, dano, morte, remoção da ordem de iniciativa, cadáver saqueável.
-- Inventário em tela cheia no estilo The Witcher 3 (abas Inventário/Personagem com Q/E): categorias,
+- Inventário numa janela no centro, no estilo The Witcher 3 (abas Inventário/Personagem com Q/E), com a foto do
+  modelo 3D do personagem (equipamento atual): categorias,
   ordenação, grade com tamanho por tipo de item (1×1, 1×2, 1×3, 2×2), cartão com comparação ao equipado,
   arrastar para equipar, raridade por cor, ícones opcionais em `src/assets/itens/<id>.png` (prompts em `ICONES.md`).
 - Carga (Livro do Jogador, em kg): capacidade For × 7,5 kg por tamanho, Aspecto do Urso, Força do Touro;
@@ -164,6 +165,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Nome "Mesa Sombria"; endereço e repositório continuam `mesa-ascii` | Sem ASCII o nome antigo não fazia sentido; trocar a URL quebraria o link já passado aos amigos. |
 | 2026-12-10 | Texturas e modelos prontos do Poly Haven (CC0), comprimidos e com reserva procedural | Visual realista sem custo de licença; arquivos pequenos (texturas em pilha, .glb com meshopt); o jogo funciona antes de carregarem. |
 | 2026-12-10 | Materiais de modelos .glb passam por `adopt()` em `materials.ts` | Assim escrevem o gInfo como `lit()`: grade, marcas e névoa continuam certas sobre eles. |
+| 2026-12-10 | O nível de luz das regras manda no brilho da tela | A luz 3D sozinha não bate com as regras; clarear por quadrado garante que o que a ficha diz que se vê aparece. |
+| 2026-12-10 | Câmera do jogador: só gira na horizontal e dá zoom (inclinação fixa) | Pedido do dono; substitui a decisão de 2026-12-06 que deixava o jogador inclinar. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -384,6 +387,20 @@ transmite o novo `GameState` → todos re-renderizam.
   Tentados e descartados: tronco morto "quiver" (claro demais), toco e tronco caído.
 - Créditos: texturas e pedras são do Poly Haven (polyhaven.com), licença CC0.
 
+### 2026-12-10: paredes de volta, luz conforme as regras, inventário menor e câmera fixa
+- Paredes sumidas desde o envio anterior: o shader da textura das paredes não compilava (um trecho com
+  `${...}` estava entre aspas simples). Corrigido em `materials.ts`; o templo tem paredes de novo.
+- Luz e visão: as luzes 3D (tocha do cenário, braseiro, tocha/lanterna/Luz carregadas) agora alcançam o raio
+  das regras (luz plena + penumbra). O acabamento (`post.ts`) clareia as sombras conforme o nível de visão de
+  cada quadrado, com uma curva que preserva a textura: luz plena aparece, penumbra fica mais apagada e a visão
+  no escuro mostra a escuridão em tons de cinza até o alcance (antes o mago via preto sem luz 3D por perto).
+- Inventário: janela centralizada menor (até 980×640) com o jogo visível em volta; a figura ASCII deu lugar a
+  uma "foto" do modelo 3D do personagem com o equipamento atual (`render/portrait.ts`).
+- Câmera do jogador: inclinação fixa de novo; o botão direito (ou Q/E) só gira na horizontal, e a roda dá zoom.
+  O mestre continua com câmera livre (gira, inclina e arrasta).
+- Testado no navegador com o mago (Elandril) no Templo Submerso: antes/depois do truque Luz, visão do mestre,
+  inventário e ângulos da câmera.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -400,6 +417,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Classe personalizável (um jogador pensou em homebrew).
 - [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
 - [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
+- [ ] Ficha pronta do mago sem roupa no torso (aparece na foto do inventário): vestir um manto?
+- [ ] Conferir a visão no escuro num corredor sem nenhuma tocha.
 - [ ] Mais modelos prontos CC0 (barris, caixotes, baú, estátua gótica, fogueira de pedra) com o mesmo
       carregador de `models.ts`; o baú precisa da tampa separada para abrir.
 - [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).

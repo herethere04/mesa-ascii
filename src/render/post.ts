@@ -113,19 +113,26 @@ export class PostFX {
         return floor(texelFetch(tVis, ivec2(cell), 0).r * 255.0 / 60.0 + 0.5);
       }
 
+      // clareia as sombras sem achatar: o brilho vira max(L, s·(1 − e^(−kL))) (inclinação s·k no preto,
+      // sempre crescente); a cor é escalada na mesma proporção, então a textura continua
+      float liftT(float L, float s, float k){ return max(L, s * (1.0 - exp(-L * k))); }
+      vec3 liftC(vec3 c, float L, float s, float k){ return c * (liftT(L, s, k) / max(L, 1e-4)); }
+
       // jogador: 0 nunca visto (preto), 1 lembrança, 2 visão no escuro (cinza), 3 penumbra, 4 normal.
       // mestre: escuridão e penumbra marcadas de leve (vê tudo).
+      // O nível de luz das regras manda: o que a ficha diz que se vê aparece, mesmo com a luz 3D fraca.
       vec3 visColor(vec3 c, float vl, float g2){
         if (uVisMode < 1.5) {
           if (vl < 0.5) return vec3(0.0);
-          if (vl < 1.5) return vec3(g2) * vec3(0.55, 0.6, 0.75) * 0.3;
-          if (vl < 2.5) return vec3(g2) * vec3(0.85, 0.9, 1.0) * 0.85;
-          if (vl < 3.5) return mix(vec3(g2), c, 0.6) * 0.7;
-          return c;
+          if (vl < 1.5) return vec3(liftT(g2, 0.12, 10.0)) * vec3(0.55, 0.6, 0.75) * 0.32;
+          // visão no escuro: enxerga a escuridão em tons de cinza até o alcance dela
+          if (vl < 2.5) return vec3(liftT(g2, 0.26, 12.0)) * vec3(0.78, 0.84, 1.0);
+          if (vl < 3.5) return liftC(mix(vec3(g2), c, 0.6), g2, 0.16, 12.0) * 0.8;
+          return liftC(c, g2, 0.2, 15.0);
         }
-        if (vl < 0.5) return mix(vec3(g2), c, 0.45) * vec3(0.72, 0.76, 0.9);
-        if (vl < 1.5) return mix(vec3(g2), c, 0.75) * 0.9;
-        return c;
+        if (vl < 0.5) return liftC(mix(vec3(g2), c, 0.45) * vec3(0.72, 0.76, 0.9), g2, 0.15, 12.0);
+        if (vl < 1.5) return liftC(mix(vec3(g2), c, 0.75) * 0.9, g2, 0.17, 13.0);
+        return liftC(c, g2, 0.18, 14.0);
       }
 
       // névoa com bordas suaves: mistura os 4 quadrados vizinhos perto das divisas

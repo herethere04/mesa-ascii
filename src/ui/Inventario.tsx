@@ -5,6 +5,8 @@ import { armorClass } from '../game/templates';
 import { attackOptions } from '../game/engine';
 import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
+import { portrait } from '../render/portrait';
+import { lookKey } from '../render/builders';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 
 // Ícones em imagem: um PNG por item em src/assets/itens/<id>.png (lista e prompts em ICONES.md).
@@ -72,33 +74,6 @@ function fits(d: ItemDef, slot: Slot) {
   return d.slot === slot;
 }
 
-// figura do personagem em ASCII (desenho próprio)
-const FIGURE = String.raw`
-              ______
-           .-'      '-.
-          /   .----.   \
-         |   /      \   |
-         |  |  .  .  |  |
-         |   \  --  /   |
-        _/'.  '----'  .'\_
-      .'    '-.____.-'    '.
-     /     /|        |\     \
-    /     / |   /\   | \     \
-   |     |  |  /  \  |  |     |
-   |     |  | / <> \ |  |     |
-   |    /|  |/  ||  \|  |\    |
-    \__/ |  |   ||   |  | \__/
-         |  |   ||   |  |
-         |  |   ''   |  |
-         |  |        |  |
-        /   |        |   \
-       /    |   /\   |    \
-      /     |  /  \  |     \
-     /______| /    \ |______\
-            |/      \|
-           _/        \_
-          (__)      (__)`;
-
 type Drag = { from: 'inv'; uid: string } | { from: 'slot'; slot: Slot };
 
 export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl: boolean; canSee: boolean; isDm: boolean; rules: Rules }) {
@@ -114,6 +89,9 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const cap = capacity(c);
   const load = loadOf(c, rules.encumbrance ?? 'basic');
   const atk = attackOptions(c)[0]?.info;
+  const lk = lookKey(c);
+  // "foto" do modelo 3D com o equipamento atual (refeita quando a aparência ou o equipamento mudam)
+  const photo = useMemo(() => portrait(c), [lk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useMemo(() => {
     const rows = c.inventory.map((it) => ({ it, d: ITEMS[it.itemId] })).filter((x): x is { it: ItemInstance; d: ItemDef } => !!x.d);
@@ -284,7 +262,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         </div>
 
         <div className="w3-figure">
-          <pre style={{ color: c.look?.skin }}>{FIGURE}</pre>
+          {photo ? <img className="w3-photo" src={photo} alt={c.name} draggable={false} /> : <div className="w3-photo none" />}
           <div className="w3-figname">{c.name}</div>
           {atk && <div className="w3-figatk">{atk.name} · {fmtMod(atk.toHit)} · {atk.damage}{atk.dmgMod ? fmtMod(atk.dmgMod) : ''} {atk.damageType}</div>}
         </div>
