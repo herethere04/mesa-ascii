@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from './glyphs';
+import { TEX_GLSL, type TexSet } from './textures';
 
 // Todos os materiais da cena escrevem DUAS saídas (MRT):
 //  - location 0: cor iluminada normal
@@ -83,6 +84,17 @@ export function lit(o: LitOpts): THREE.MeshStandardMaterial {
   return m;
 }
 
+/** Adota um material PBR vindo de um modelo pronto (.glb): passa a escrever gInfo como os outros. */
+export function adopt(m: THREE.MeshStandardMaterial, matId: number): THREE.MeshStandardMaterial {
+  const flag = { value: 0 };
+  m.userData.objFlag = flag;
+  m.userData.matId = matId;
+  m.userData.baseEmissive = new THREE.Color(0x000000);
+  m.onBeforeCompile = (sh) => inject(sh, matId, 'none', true, flag);
+  m.customProgramCacheKey = () => 'lit-none';
+  return m;
+}
+
 /** Material sem luz (fogo, brilhos). Sai mais forte que o branco: o bloom faz o halo. */
 export function glow(color: THREE.ColorRepresentation, mat: number = MAT.fire, opacity = 1): THREE.MeshBasicMaterial {
   const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
@@ -109,10 +121,13 @@ export interface GroundUniforms {
   uWet: { value: number };
 }
 
-export function groundMaterial(u: GroundUniforms): THREE.MeshStandardMaterial {
+/** Uniformes das texturas reais, ligados ao conjunto compartilhado. */
+export const texUniforms = (t: TexSet) => ({ tColorArr: t.color, tNormArr: t.normal, uTex: t.ready });
+
+export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
+    Object.assign(sh.uniforms, u, texUniforms(tex));
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', 'varying vec3 vWPos;\nvoid main() {')
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -121,7 +136,8 @@ export function groundMaterial(u: GroundUniforms): THREE.MeshStandardMaterial {
         uniform sampler2D tTiles; uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uTime; uniform float uDungeon; uniform float uWet;
         varying vec3 vWPos;
         ${NOISE}
-        float gMat; float gFlags; float gH; float gRough;
+        ${TEX_GLSL}
+        float gMat; float gFlags; float gH; float gRough; float gUseN; vec3 gNW;
         float tileAt(vec2 p){ ivec2 c = clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1);
           if (p.x < 0.0 || p.y < 0.0 || p.x >= uMapSize.x || p.y >= uMapSize.y) return 0.0;
           return floor(texelFetch(tTiles, c, 0).r * 255.0 + 0.5); }
@@ -197,6 +213,35 @@ export function groundMaterial(u: GroundUniforms): THREE.MeshStandardMaterial {
             gRough = 0.85;
             gMat = ${MAT.wood.toFixed(1)};
           }
+          // texturas reais (quando carregadas): mesmas coordenadas para todo piso, só muda a camada
+          gUseN = 0.0; gNW = vec3(0.0, 1.0, 0.0);
+          {
+            bool water = t > 3.5 && t < 4.5;
+            float L = t < 1.5 ? 0.0 : t < 2.5 ? 2.0 : (t < 3.5 || t > 5.5) ? ((uDungeon > 0.5 || t > 5.5) ? 4.0 : 3.0) : 5.0;
+            vec2 uv = p * 0.55;
+            vec3 tc = texColor(uv, L);
+            vec3 nr = texNR(uv, L);
+            // grama: manchas de lama com folhas
+            float k = t < 1.5 ? smoothstep(0.56, 0.76, fbm(p * 0.32 + 7.0)) : 0.0;
+            vec2 uv2 = p * 0.6 + 0.37;
+            tc = mix(tc, texColor(uv2, 1.0), k);
+            nr = mix(nr, texNR(uv2, 1.0), k);
+            // variação larga de tom (quebra a repetição) e paleta sombria por piso
+            float macro = fbm(p * 0.21 + 40.0);
+            tc *= 0.8 + 0.4 * macro;
+            vec3 tint = L < 0.5 ? vec3(0.95, 1.02, 0.78) : L < 2.5 ? vec3(0.92, 0.86, 0.80) : L < 3.5 ? vec3(0.86, 0.90, 0.82) : L < 4.5 ? vec3(0.80, 0.78, 0.78) : vec3(0.95, 0.88, 0.82);
+            tc *= tint;
+            if (t > 5.5) tc *= 0.45;
+            float use = uTex * (water ? 0.0 : 1.0);
+            c = mix(c, tc, use);
+            gRough = mix(gRough, clamp(nr.z, 0.35, 1.0), use);
+            if (use > 0.5) {
+              vec2 nxy = nr.xy * 1.35;
+              gNW = normalize(vec3(nxy.x, sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))), -nxy.y));
+              gUseN = 1.0;
+              wetR = L < 0.5 ? 0.6 : L < 2.5 ? 0.42 : 0.3;
+            }
+          }
           // chuva: tudo escurece um pouco e fica mais liso (reflete as luzes)
           float wet = uWet * wetK;
           c *= 1.0 - 0.35 * wet;
@@ -214,15 +259,75 @@ export function groundMaterial(u: GroundUniforms): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
-          vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
-          float det = dot(sx, r1);
           vec2 dh = vec2(dFdx(gH), dFdy(gH));
-          vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
-          normal = normalize(abs(det) * normal - grad);
+          if (gUseN > 0.5) {
+            // normal da textura (chão plano: tangente = +x, bitangente = -z, normal = +y)
+            normal = normalize(mat3(viewMatrix) * gNW);
+          } else {
+            vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+            float det = dot(sx, r1);
+            vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+            normal = normalize(abs(det) * normal - grad);
+          }
         }`)
       // no chão, rg guarda a posição dentro do quadrado: o acabamento acha as linhas da grade exatamente
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(fract(vWPos.x), fract(vWPos.z), gFlags, gMat);');
   };
-  m.customProgramCacheKey = () => 'ground';
+  m.customProgramCacheKey = () => 'ground-tex';
+  return m;
+}
+
+/**
+ * Parede de pedra com textura real (camada da parede), projetada pelos três eixos
+ * (caixas alinhadas ao mundo: cada face usa o plano dela).
+ */
+export function wallMaterial(tex: TexSet, layer: number): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: '#6c6a70', roughness: 0.92, metalness: 0 });
+  const flag = { value: 0 };
+  m.userData.objFlag = flag;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, texUniforms(tex), { uLayer: { value: layer }, uObjFlag: flag });
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'varying vec3 vWPos;\nvarying vec3 vWNrm;\nvoid main() {')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        #ifdef USE_INSTANCING
+          vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+          vWNrm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+        #else
+          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
+        varying vec3 vWPos; varying vec3 vWNrm; uniform float uLayer; uniform float uObjFlag;
+        ${NOISE}
+        ${TEX_GLSL}
+        vec3 wN; float wR;
+        void main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec3 an = abs(vWNrm);
+          // plano da face: topo usa xz; laterais usam (x ou z, y)
+          vec2 uv = an.y > 0.5 ? vWPos.xz : (an.x > an.z ? vWPos.zy : vWPos.xy);
+          uv *= 0.6;
+          vec3 c = texColor(uv, uLayer);
+          vec3 nr = texNR(uv, uLayer);
+          c *= (0.6 + 0.4 * fbm(vWPos.xz * 0.4 + vWPos.y * 0.3)) * vec3(0.72, 0.74, 0.70);
+          // base mais escura e úmida junto ao chão
+          c *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWPos.y));
+          vec3 proc = diffuseColor.rgb * (0.6 + 0.4 * fbm(vWPos.xz * 3.0 + vWPos.y * 2.0));
+          diffuseColor.rgb = mix(proc, c, uTex);
+          wR = mix(0.92, clamp(nr.z, 0.4, 1.0), uTex);
+          // tangentes por face, para a normal da textura
+          vec3 T = an.y > 0.5 ? vec3(1.0, 0.0, 0.0) : (an.x > an.z ? vec3(0.0, 0.0, sign(vWNrm.x)) : vec3(-sign(vWNrm.z), 0.0, 0.0));
+          vec3 B = an.y > 0.5 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+          vec2 nxy = nr.xy * 1.4 * uTex;
+          wN = normalize(vWNrm * sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))) + T * nxy.x + B * nxy.y);
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = wR;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mat3(viewMatrix) * wN);')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(normal.xy, uObjFlag, ${MAT.stone.toFixed(1)});');
+  };
+  m.customProgramCacheKey = () => 'wall-tex';
   return m;
 }

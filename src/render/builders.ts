@@ -3,6 +3,8 @@ import type { Container, Creature, ItemDef, LookMaterial, Prop } from '../game/t
 import { ITEMS } from '../game/items';
 import { MAT } from './glyphs';
 import { glow, lit, type Pattern } from './materials';
+import { fireCard } from './particles';
+import { modelPiece, pieceMesh } from './models';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
 // Silhuetas fortes leem bem de cima: por isso capas, ombreiras,
@@ -795,11 +797,9 @@ const M = {
 };
 
 function flame(scale = 1): THREE.Object3D {
+  // cartão com chama em shader dentro de um grupo (o Renderer estica o grupo para tremular)
   const g = new THREE.Group();
-  const outer = mesh(new THREE.ConeGeometry(0.09 * scale, 0.3 * scale, 7), glow('#ff6a14'), 0, 0.15 * scale, 0);
-  const inner = mesh(new THREE.ConeGeometry(0.05 * scale, 0.2 * scale, 6), glow('#ffd36a'), 0, 0.1 * scale, 0);
-  outer.castShadow = inner.castShadow = false;
-  g.add(outer, inner);
+  g.add(fireCard(scale));
   return g;
 }
 
@@ -884,6 +884,15 @@ export function buildProp(p: Prop, ambient: string): Built {
       break;
     }
     case 'rock': {
+      // pedra com musgo escaneada (quando já carregou); senão a procedural abaixo
+      const pc = modelPiece('rock', seed);
+      if (pc) {
+        const r = pieceMesh(pc, 1.0, 0.8);
+        r.rotation.y = rnd() * Math.PI * 2;
+        g.add(r);
+        g.scale.setScalar(s);
+        break;
+      }
       const geo = jitterGeom(new THREE.DodecahedronGeometry(0.42, 1), 0.2, seed);
       const r = mesh(geo, M.rock(), 0, 0.22, 0);
       r.scale.set(1.2, 0.72, 1);
@@ -922,7 +931,7 @@ export function buildProp(p: Prop, ambient: string): Built {
         const a = (i / 3) * Math.PI * 2;
         g.add(mesh(tube([[Math.cos(a) * 0.14, 0.48, Math.sin(a) * 0.14], [Math.cos(a) * 0.24, 0.25, Math.sin(a) * 0.24], [Math.cos(a) * 0.26, 0.0, Math.sin(a) * 0.26]], 0.022, 8, 5), metal));
       }
-      const coals = glow('#ff4a10', MAT.fire);
+      const coals = glow('#b8320a', MAT.fire);
       for (let i = 0; i < 6; i++) { const a = rnd() * 6.28, rr = rnd() * 0.18; const coal = mesh(jitterGeom(new THREE.DodecahedronGeometry(0.06, 0), 0.03, seed + i), coals, Math.cos(a) * rr, 0.62, Math.sin(a) * rr); coal.castShadow = false; g.add(coal); }
       for (let i = 0; i < 3; i++) { const f = flame(1.7 - i * 0.3); f.position.set((i - 1) * 0.1, 0.64, (i % 2) * 0.08); g.add(f); flames.push(f); }
       const l = new THREE.PointLight('#ff8a3a', 6.5, 9, 1.6);

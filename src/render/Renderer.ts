@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { Creature, GameState, SceneData } from '../game/types';
 import { PostFX } from './post';
-import { groundMaterial, lit, TILE_INDEX, type GroundUniforms } from './materials';
+import { groundMaterial, TILE_INDEX, wallMaterial, type GroundUniforms } from './materials';
+import { LAYER, worldTextures, type TexSet } from './textures';
+import { buildGrass } from './grass';
+import { loadModels } from './models';
+import { buildDust, buildEmbers, FX_TIME } from './particles';
 import { MAT } from './glyphs';
 import { buildContainer, buildCreature, buildProp, lookKey, type Figure } from './builders';
 import { LIGHT_SOURCES } from '../game/vision';
@@ -68,6 +72,12 @@ export class Renderer {
   /** Luz de recorte (sem sombra), do lado oposto: dá volume às figuras. */
   private rim = new THREE.DirectionalLight('#ffb98a', 0.35);
   private rainOn = false;
+  private embers: THREE.Points | null = null;
+  private fxTime = FX_TIME;
+  private dustCenter = { value: new THREE.Vector3() };
+  private dustColor = { value: new THREE.Color(0.5, 0.52, 0.58) };
+  private dustAmount = { value: 0.5 };
+  private mistBase = 0;
   private nextBolt = 8;
   private bolt = 0;
   private world = new THREE.Group();
@@ -76,7 +86,9 @@ export class Renderer {
   private creatureGroup = new THREE.Group();
   private ground: THREE.Mesh | null = null;
   private groundU: GroundUniforms;
+  private tex: TexSet;
   private walls: THREE.InstancedMesh | null = null;
+  private grass: THREE.InstancedMesh | null = null;
   private flames: THREE.Object3D[] = [];
   private flickerLights: { l: THREE.PointLight; base: number; seed: number }[] = [];
   private views = new Map<string, CreatureView>();
@@ -139,6 +151,7 @@ export class Renderer {
     this.rt.textures[1].minFilter = THREE.NearestFilter;
     this.rt.textures[1].magFilter = THREE.NearestFilter;
     this.post = new PostFX(this.gl, this.rt);
+    this.tex = worldTextures(this.gl);
     this.post.u.tVis.value = this.visTex;
 
     this.groundU = {
@@ -158,6 +171,9 @@ export class Renderer {
     this.moon.shadow.bias = -0.0006;
     this.moon.shadow.normalBias = 0.03;
     this.rim.position.set(14, 10, -12);
+    this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
+    // modelos prontos chegam depois: refaz os objetos de cena com eles
+    loadModels(() => { if (this.sceneData) this.buildProps(this.sceneData); });
     this.scene.add(this.hemi, this.moon, this.moon.target, this.rim, this.rim.target, this.world, this.propGroup, this.boxGroup, this.creatureGroup);
 
     this.bindInput();
@@ -355,14 +371,26 @@ export class Renderer {
     this.syncContainers(g, sc);
     this.syncCreatures(g, sc);
     this.rainOn = sc.weather === 'rain';
+    this.post.u.uMist.value = this.mistBase + (this.rainOn ? 0.25 : 0);
     this.post.u.uRain.value = this.rainOn ? 1 : 0;
     this.groundU.uWet.value = this.rainOn && sc.ambient !== 'dungeon' ? 1 : 0;
-    this.post.u.uGrid.value = g.combat ? 0.5 : 0.2;
+    this.post.u.uGrid.value = g.combat ? 0.45 : 0.13;
   }
 
   private applyAmbient(sc: SceneData) {
     const a = sc.ambient;
     // paleta dark fantasy: dia nublado, crepúsculo cor de sangue, noite fria de lua pálida
+    // névoa rasteira, cor dela e poeira no ar, por ambiente
+    const atm = (mist: number, mc: [number, number, number], dust: number, dc: [number, number, number]) => {
+      this.mistBase = mist;
+      (this.post.u.uMistColor.value as THREE.Vector3).set(...mc);
+      this.dustAmount.value = dust;
+      this.dustColor.value.setRGB(...dc);
+    };
+    if (a === 'day') atm(0.25, [0.34, 0.36, 0.38], 0.25, [0.9, 0.86, 0.75]);
+    else if (a === 'dusk') atm(0.45, [0.22, 0.12, 0.11], 0.45, [1.2, 0.6, 0.4]);
+    else if (a === 'dungeon') atm(0.3, [0.03, 0.032, 0.04], 0.6, [0.45, 0.45, 0.5]);
+    else atm(0.5, [0.07, 0.085, 0.11], 0.5, [0.5, 0.56, 0.7]);
     const set = (sky: string, gr: string, hi: number, sun: string, si: number, exp: number, fog: number, dungeon: number, fogColor: string, rim: string, ri: number) => {
       this.hemi.color.set(sky); this.hemi.groundColor.set(gr); this.hemi.intensity = hi;
       this.moon.color.set(sun); this.moon.intensity = si;
@@ -374,7 +402,7 @@ export class Renderer {
       f.color.set(fogColor);
       this.groundU.uDungeon.value = dungeon;
     };
-    if (a === 'day') set('#a4b0bf', '#2a2a20', 1.1, '#efe6d2', 2.1, 0.9, 0.011, 0, '#252a31', '#9fb2d0', 0.35);
+    if (a === 'day') set('#a4b0bf', '#2a2a20', 1.15, '#efe6d2', 2.2, 1.05, 0.011, 0, '#252a31', '#9fb2d0', 0.35);
     else if (a === 'dusk') set('#6e3a40', '#140a08', 0.65, '#ff7a4a', 2.0, 1.1, 0.016, 0, '#1c0d0e', '#6a78c8', 0.4);
     else if (a === 'dungeon') set('#1a1e2e', '#000000', 0.16, '#000000', 0, 1.45, 0.032, 1, '#000000', '#3a4870', 0.06);
     else set('#2f3d5e', '#0a0c08', 0.75, '#b3c2e6', 1.4, 1.25, 0.02, 0, '#070a10', '#6c5a8a', 0.3);
@@ -395,7 +423,7 @@ export class Renderer {
     const geo = new THREE.PlaneGeometry(sc.w, sc.h, 1, 1);
     geo.rotateX(-Math.PI / 2);
     geo.translate(sc.w / 2, 0, sc.h / 2);
-    this.ground = new THREE.Mesh(geo, groundMaterial(this.groundU));
+    this.ground = new THREE.Mesh(geo, groundMaterial(this.groundU, this.tex));
     this.ground.receiveShadow = true;
     this.world.add(this.ground);
     // paredes
@@ -403,13 +431,17 @@ export class Renderer {
     for (let y = 0; y < sc.h; y++) for (let x = 0; x < sc.w; x++) if (sc.tiles[y * sc.w + x] === '#') wallCells.push([x, y]);
     if (wallCells.length) {
       const H = 1.9;
-      const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, H, 1), lit({ color: '#6c6a70', mat: MAT.stone, pattern: 'blocks', roughness: 0.95 }), wallCells.length);
+      const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, H, 1), wallMaterial(this.tex, LAYER.wall), wallCells.length);
       const m = new THREE.Matrix4();
       wallCells.forEach(([x, y], i) => { m.makeTranslation(x + 0.5, H / 2, y + 0.5); wall.setMatrixAt(i, m); });
       wall.castShadow = wall.receiveShadow = true;
       this.walls = wall;
       this.world.add(wall);
     }
+    // grama 3D
+    if (this.grass) { this.grass.geometry.dispose(); (this.grass.material as THREE.Material).dispose(); this.grass.dispose(); }
+    this.grass = buildGrass(sc, this.groundU);
+    if (this.grass) this.world.add(this.grass);
     // sombra do luar cobre o mapa
     const s = Math.max(sc.w, sc.h) * 0.75;
     const cam = this.moon.shadow.camera;
@@ -432,6 +464,15 @@ export class Renderer {
       this.flames.push(...b.flames);
       b.lights.forEach((l, i) => { l.userData.prop = true; this.flickerLights.push({ l, base: l.intensity, seed: p.x * 7 + p.y * 13 + i }); });
     }
+    // brasas saindo de cada fogo do cenário
+    if (this.embers) { this.scene.remove(this.embers); this.embers.geometry.dispose(); (this.embers.material as THREE.Material).dispose(); }
+    this.propGroup.updateMatrixWorld(true);
+    const fires = this.flames.map((f) => f.getWorldPosition(new THREE.Vector3()));
+    // uma fonte por fogo (chamas muito próximas contam como uma só)
+    const src: THREE.Vector3[] = [];
+    for (const f of fires) if (!src.some((q) => q.distanceTo(f) < 0.3)) src.push(f);
+    this.embers = buildEmbers(src, this.fxTime);
+    if (this.embers) this.scene.add(this.embers);
   }
 
   private syncContainers(g: GameState, sc: SceneData) {
@@ -629,6 +670,7 @@ export class Renderer {
     const dt = Math.min(0.05, this.clock.getDelta());
     const t = this.clock.elapsedTime;
     this.groundU.uTime.value = t;
+    this.fxTime.value = t;
     // relâmpagos de vez em quando na chuva (ao ar livre)
     if (this.rainOn && this.groundU.uDungeon.value < 0.5) {
       this.nextBolt -= dt;
@@ -662,6 +704,8 @@ export class Renderer {
     this.camera.updateMatrixWorld();
     this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     this.post.u.uInvVP.value.copy(this.invVP);
+    (this.post.u.uCamPos.value as THREE.Vector3).copy(this.camera.position);
+    this.dustCenter.value.copy(this.target);
 
     // chamas e luzes tremulando
     for (const f of this.flames) {

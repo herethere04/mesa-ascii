@@ -72,9 +72,30 @@ export class PostFX {
     this.comp = pass(/* glsl */ `
       uniform sampler2D tColor, tInfo, tDepth, tVis, tBloomA, tBloomB;
       uniform vec2 uRes, uMapSize;
-      uniform float uTime, uRain, uGrid, uExposure, uVisMode, uBloom, uFlash, uDusk;
+      uniform float uTime, uRain, uGrid, uExposure, uVisMode, uBloom, uFlash, uDusk, uMist, uMistH;
+      uniform vec3 uCamPos, uMistColor;
       uniform mat4 uInvVP;
       ${HASH}
+      float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+      float fbm3(vec2 p){ return vnoise(p) * 0.55 + vnoise(p * 2.07 + 5.3) * 0.3 + vnoise(p * 4.11 + 9.1) * 0.15; }
+
+      // névoa rasteira: quanto do raio da câmera até o ponto passa abaixo da altura da névoa,
+      // com fiapos que se arrastam devagar; acende perto das luzes (usa o brilho borrado)
+      vec3 applyMist(vec3 c, vec4 wp, vec3 glow){
+        if (uMist <= 0.0 || wp.w < 0.5) return c;
+        vec3 P = wp.xyz;
+        float dist = length(P - uCamPos);
+        float below = uCamPos.y <= uMistH ? 1.0 : clamp((uMistH - P.y) / max(uCamPos.y - P.y, 1e-3), 0.0, 1.0);
+        vec2 q = P.xz * 0.28;
+        float n = fbm3(q + vec2(uTime * 0.045, uTime * 0.02));
+        float n2 = fbm3(q * 1.9 - vec2(uTime * 0.03, -uTime * 0.05) + n);
+        float wisps = smoothstep(0.45, 0.95, n * 0.6 + n2 * 0.5);
+        float dens = uMist * (0.06 + 1.3 * wisps * wisps);
+        float a = 1.0 - exp(-dist * below * dens);
+        vec3 mc = uMistColor + glow * 0.5;
+        return mix(c, mc, clamp(a, 0.0, 0.6));
+      }
 
       vec3 aces(vec3 c){ c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return clamp(c, 0.0, 1.0); }
       bool bit(float f, float b) { return mod(floor(f / b + 0.001), 2.0) > 0.5; }
@@ -137,8 +158,10 @@ export class PostFX {
         vec4 ri = texture(tInfo, vUv);
         vec4 wp = worldAt(vUv);
         vec3 hdr = texture(tColor, vUv).rgb * uExposure * (1.0 + uFlash * 2.5);
-        hdr += (texture(tBloomA, vUv).rgb * 0.55 + texture(tBloomB, vUv).rgb * 0.85) * uBloom;
+        vec3 glow = texture(tBloomA, vUv).rgb * 0.55 + texture(tBloomB, vUv).rgb * 0.85;
+        hdr += glow * uBloom;
         vec3 rc = aces(hdr);
+        rc = applyMist(rc, wp, aces(glow * 1.5) * (1.0 + uFlash * 3.0));
 
         if (bit(ri.b, 64.0)) {
           // chão: grade de 1,5 m (linhas finas, suavizadas) e as marcas de alcance/caminho/alvo
@@ -160,7 +183,9 @@ export class PostFX {
           vec3 gInk = hover > 0.5 ? vec3(1.0, 0.85, 0.35) : vec3(0.72, 0.70, 0.62);
           // linhas comuns acompanham a luz do lugar: no escuro ficam discretas
           float sceneL = dot(rc, vec3(0.299, 0.587, 0.114));
-          float gA = uGrid * (0.4 + 0.6 * smoothstep(0.0, 0.22, sceneL));
+          float lit = smoothstep(0.0, 0.22, sceneL);
+          float gA = uGrid * (0.3 + 0.7 * lit);
+          if (hover < 0.5) gInk *= 0.4 + 0.6 * lit;
           rc = mix(rc, gInk, line * clamp(gA + reach * 0.25 + hover * 0.6, 0.0, 1.0));
         }
 
@@ -211,6 +236,10 @@ export class PostFX {
       uBloom: { value: 0.9 },
       uFlash: { value: 0 },
       uDusk: { value: 0 },
+      uMist: { value: 0 },
+      uMistH: { value: 0.45 },
+      uMistColor: { value: new THREE.Vector3(0.1, 0.11, 0.13) },
+      uCamPos: { value: new THREE.Vector3() },
       uInvVP: { value: new THREE.Matrix4() },
     });
     this.u = this.comp.uniforms;

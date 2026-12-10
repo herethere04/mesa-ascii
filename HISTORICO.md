@@ -71,6 +71,8 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Visual 3D: brilho (bloom) em fogo e magia, antisserrilhado FXAA, gradação dark fantasy, vinheta, luz de
   contorno, chão com relevo (pedra, grama, terra, tábuas), água e chão molhado refletindo luzes, borda do
   mapa sumindo no escuro, névoa de guerra com bordas suaves.
+- Texturas reais (Poly Haven, CC0) no chão e nas paredes, grama 3D com vento, névoa rasteira que se arrasta,
+  poeira no ar, chamas animadas com brasas subindo e pedras com musgo escaneadas (modelos .glb comprimidos).
 - Clima: dia, crepúsculo, noite (lua cheia opcional = penumbra), masmorra; chuva (riscos, respingos no
   chão e relâmpagos ao ar livre).
 - Luz e visão (Livro do Jogador): luz plena, penumbra e escuridão por cena, tochas/braseiros do cenário e
@@ -160,6 +162,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Chuva desenhada no acabamento (riscos na tela, respingos pelo chão reconstruído) | Sem partículas na cena e sem mexer no gInfo. |
 | 2026-12-10 | Personagens prontos novos entram sozinhos na biblioteca (lista de ids já oferecidos) | Quem já tinha os três primeiros recebe o mago sem apagar nada; um pronto apagado não volta. |
 | 2026-12-10 | Nome "Mesa Sombria"; endereço e repositório continuam `mesa-ascii` | Sem ASCII o nome antigo não fazia sentido; trocar a URL quebraria o link já passado aos amigos. |
+| 2026-12-10 | Texturas e modelos prontos do Poly Haven (CC0), comprimidos e com reserva procedural | Visual realista sem custo de licença; arquivos pequenos (texturas em pilha, .glb com meshopt); o jogo funciona antes de carregarem. |
+| 2026-12-10 | Materiais de modelos .glb passam por `adopt()` em `materials.ts` | Assim escrevem o gInfo como `lit()`: grade, marcas e névoa continuam certas sobre eles. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -363,7 +367,22 @@ transmite o novo `GameState` → todos re-renderizam.
   site e o repositório continuam `mesa-ascii`, para não quebrar o link dos amigos.
 - Mapa da campanha pintado em canvas (mar, costa, campos, matas, montanhas com sombra) e planta baixa do lugar
   com pisos coloridos, luzes, objetos e criaturas como marcadores, com legenda.
-- Ponto de restauração antes dos assets 3D: etiqueta `checkpoint-antes-assets` no GitHub.
+- Ponto de restauração antes dos assets 3D: commit `734d389` (voltar com `git revert` dos commits seguintes; etiqueta local `checkpoint-antes-assets`).
+
+### 2026-12-10: efeitos 3D sombrios (texturas, grama, névoa, fogo, pedras)
+- Chão e paredes com texturas fotográficas do Poly Haven (CC0): grama rala, lama com folhas, terra da
+  floresta, calçamento com musgo, lajes de mosteiro, tábuas escuras e muro de pedra com musgo
+  (`src/assets/tex/`, cor 1024 px + normal/rugosidade 512 px, em `textures.ts`). Grama misturada com lama.
+- Grama 3D (`grass.ts`): milhares de folhas num InstancedMesh, vento no shader, seguindo a borda irregular
+  das casas de grama.
+- `particles.ts`: chama em shader (cartão virado para a câmera, forma de gota com ruído) no lugar dos cones;
+  brasas subindo de cada fogo; poeira flutuando em volta da câmera, com cor por ambiente.
+- Névoa rasteira no acabamento (`post.ts`): fiapos que se arrastam, mais densa à noite e na chuva,
+  acesa perto das luzes. A grade fica mais discreta no escuro.
+- Pedras com musgo escaneadas (`src/assets/models/`, 13 variações, ~430 KB), comprimidas com gltf-transform
+  (meshopt + webp). Carregam em segundo plano; até chegarem, aparece a pedra procedural.
+  Tentados e descartados: tronco morto "quiver" (claro demais), toco e tronco caído.
+- Créditos: texturas e pedras são do Poly Haven (polyhaven.com), licença CC0.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
@@ -381,6 +400,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Classe personalizável (um jogador pensou em homebrew).
 - [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
 - [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
+- [ ] Mais modelos prontos CC0 (barris, caixotes, baú, estátua gótica, fogueira de pedra) com o mesmo
+      carregador de `models.ts`; o baú precisa da tampa separada para abrir.
 - [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
 - [ ] Gerar os ícones de `ICONES.md` e soltar em `src/assets/itens/`.
 - [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
