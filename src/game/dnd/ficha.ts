@@ -1,5 +1,6 @@
 import type { Abilities, Ability, Creature, ItemInstance, Skill, Slot } from '../types';
 import { ITEMS, inst, newUid } from '../items';
+import { MARTIAL_RANGED, MARTIAL_WEAPONS, SIMPLE_RANGED, SIMPLE_WEAPONS } from '../armas';
 import type { ClassChoice, ClassDefFull, RaceDef, SpellcastingDef, Subclass, Subrace } from './tipos';
 import { BACKGROUND, DND_CLASS, FEAT, RACE, SPELL } from './dados';
 import { BG_FEATURES, DARK_GIFT } from './ravenloft';
@@ -545,10 +546,7 @@ export const WILDCARD_LABEL: Record<string, string> = {
   any_martial: 'arma marcial', any_martial_melee: 'arma marcial corpo a corpo', any_instrument: 'instrumento musical',
 };
 
-const SIMPLE = ['club', 'dagger', 'greatclub', 'handaxe', 'javelin', 'light_hammer', 'mace', 'quarterstaff', 'sickle', 'spear', 'light_crossbow', 'dart', 'shortbow', 'sling'];
-const SIMPLE_RANGED = ['light_crossbow', 'dart', 'shortbow', 'sling'];
-const MARTIAL = ['battleaxe', 'flail', 'glaive', 'greataxe', 'greatsword', 'halberd', 'lance', 'longsword', 'maul', 'morningstar', 'pike', 'rapier', 'scimitar', 'shortsword', 'trident', 'war_pick', 'warhammer', 'whip', 'blowgun', 'hand_crossbow', 'heavy_crossbow', 'longbow', 'net'];
-const MARTIAL_RANGED = ['blowgun', 'hand_crossbow', 'heavy_crossbow', 'longbow', 'net'];
+const SIMPLE = SIMPLE_WEAPONS, MARTIAL = MARTIAL_WEAPONS;
 
 export function wildcardOptions(id: string): string[] {
   const list =
@@ -634,6 +632,8 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     sheetId: s.id,
     classes: s.classes.map((e) => ({ id: e.classId, level: e.level, sub: e.subclass })),
     styles: Object.entries(s.choices).filter(([k]) => /Estilo de Luta/.test(k)).flatMap(([, v]) => v),
+    weaponProfs: [...new Set([...proficiencies(s).weapons, ...(race?.weaponProfs ?? []), ...(raceOf(s).sub?.weaponProfs ?? [])])],
+    feats: featsOf(s).map((f) => f.id),
     raceName: [race?.name, raceOf(s).sub?.id !== 'padrao' ? raceOf(s).sub?.name : null].filter(Boolean).join(' · '),
     // sentidos da raça (Visão no Escuro 18 m, Superior 36 m...); humanos ficam com visão normal
     senses: darkvision(s) ? { darkvision: darkvision(s) } : {},

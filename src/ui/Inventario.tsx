@@ -1,4 +1,5 @@
-import { useMemo, useState, type CSSProperties, type DragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
+import { weaponProficient } from '../game/armas';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
 import { armorClass } from '../game/templates';
@@ -80,7 +81,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const [cat, setCat] = useState<Cat>('all');
   const [sort, setSort] = useState<Sort>('tipo');
   const [sel, setSel] = useState<{ d: ItemDef; it: ItemInstance; slot?: Slot } | null>(null);
-  const [hover, setHover] = useState<{ d: ItemDef; it: ItemInstance; slot?: Slot; x: number; y: number } | null>(null);
+  const [hover, setHover] = useState<{ d: ItemDef; it: ItemInstance; slot?: Slot; rect: DOMRect } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<Slot | 'grid' | null>(null);
   const [give, setGive] = useState('potion_heal');
@@ -93,7 +94,9 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   // "foto" do modelo 3D com o equipamento atual (refeita quando a aparência ou o equipamento mudam)
   const photo = useMemo(() => portrait(c), [lk]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const list = useMemo(() => {
+  // sem useMemo: no computador do host o motor altera o inventário no lugar (mesma referência),
+  // e a lista em cache não mostrava o item recém-guardado até reabrir a ficha
+  const list = (() => {
     const rows = c.inventory.map((it) => ({ it, d: ITEMS[it.itemId] })).filter((x): x is { it: ItemInstance; d: ItemDef } => !!x.d);
     const order = CATS.map((k) => k.id);
     const key = (x: { d: ItemDef }) => order.indexOf(SECTION_OF(x.d));
@@ -102,7 +105,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         : sort === 'valor' ? b.d.value * b.it.qty - a.d.value * a.it.qty
           : sort === 'peso' ? b.d.weight * b.it.qty - a.d.weight * a.it.qty
             : key(a) - key(b) || a.d.type.localeCompare(b.d.type) || a.d.name.localeCompare(b.d.name));
-  }, [c.inventory, sort]);
+  })();
   const sections = (cat === 'all' ? CATS.filter((k) => k.id !== 'all') : CATS.filter((k) => k.id === cat))
     .map((k) => ({ k, items: list.filter((x) => SECTION_OF(x.d) === k.id) }))
     .filter((s) => cat !== 'all' || s.items.length);
@@ -126,8 +129,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
     setSel(null);
   };
   const tip = (e: RMouseEvent, d: ItemDef, it: ItemInstance, slot?: Slot) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setHover({ d, it, slot, x: r.right + 6, y: r.top });
+    setHover({ d, it, slot, rect: (e.currentTarget as HTMLElement).getBoundingClientRect() });
   };
 
   // arrastar e soltar
@@ -153,7 +155,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
     const d = item(it);
     const ok = !!dragItem && fits(dragItem, slot);
     return (
-      <div key={slot} className={`w3-slot ${d ? 'filled ' + rcls(d) : ''} ${ok ? 'can' : ''} ${over === slot ? 'over' : ''} ${sel?.slot === slot ? 'sel' : ''} ${slot === 'mainHand' || slot === 'offHand' || slot === 'chest' || slot === 'legs' ? 'tall' : ''}`}
+      <div key={slot} className={`w3-slot ${d ? 'filled ' + rcls(d) : ''} ${ok ? 'can' : ''} ${over === slot ? 'over' : ''} ${sel?.slot === slot ? 'sel' : ''} ${slot === 'mainHand' || slot === 'offHand' || slot === 'chest' || slot === 'legs' || slot === 'hands' || slot === 'feet' ? 'tall' : ''}`}
         draggable={!!d && ctrl}
         onDragStart={(e) => { e.dataTransfer.setData('text/plain', slot); setHover(null); setDrag({ from: 'slot', slot }); }} onDragEnd={() => { setDrag(null); setOver(null); }}
         onDragOver={(e) => { if (ok) { e.preventDefault(); setOver(slot); } }} onDragLeave={() => setOver(null)} onDrop={onDropSlot(slot)}
@@ -168,7 +170,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
 
   const consumables = c.inventory.filter((i) => ['potion', 'food'].includes(ITEMS[i.itemId]?.type ?? '')).slice(0, 4);
   const pockets = c.inventory.filter((i) => ITEMS[i.itemId]?.type === 'ammo').slice(0, 2);
-  const show = hover ?? (sel ? { ...sel, x: 0, y: 0 } : null);
+  const show = hover ?? (sel ? { ...sel, rect: undefined } : null);
   const pinned = !hover && !!sel;
 
   return (
@@ -271,7 +273,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
           <div className="w3-frame two">
             {slotBox('chest', 'Torso')}
             {slotBox('hands', 'Mãos')}
-            {slotBox('legs', 'Pernas')}
+            {slotBox('legs', 'Calças')}
             {slotBox('feet', 'Pés')}
           </div>
           <div className="w3-frame two">
@@ -296,7 +298,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
       </div>
 
       {/* dica do item: flutua ao lado do item sob o mouse ou fica presa ao clicar */}
-      {show && <ItemCard c={c} d={show.d} it={show.it} slot={show.slot} style={pinned ? undefined : { left: Math.min(show.x, window.innerWidth - 340), top: Math.min(show.y, window.innerHeight - 320) }} pinned={pinned}
+      {show && <ItemCard c={c} d={show.d} it={show.it} slot={show.slot} anchor={pinned ? undefined : show.rect} pinned={pinned}
         actions={pinned && ctrl ? (
           <div className="w3-acts">
             {show.slot ? <button onClick={() => { send({ t: 'unequip', id: c.id, slot: show.slot! }); setSel(null); }}>Guardar</button> : <>
@@ -331,16 +333,34 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   );
 }
 
-function ItemCard({ c, d, it, slot, style, pinned, actions }: {
-  c: Creature; d: ItemDef; it: ItemInstance; slot?: Slot; style?: CSSProperties; pinned: boolean; actions: ReactNode;
+function ItemCard({ c, d, it, slot, anchor, pinned, actions }: {
+  c: Creature; d: ItemDef; it: ItemInstance; slot?: Slot; anchor?: DOMRect; pinned: boolean; actions: ReactNode;
 }) {
+  // posição colada ao item: à direita dele (ou à esquerda, se não couber), dentro da tela.
+  // A janela do inventário tem backdrop-filter, então "fixed" aqui é relativo a ela: desconta a posição da janela.
+  const ref = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<CSSProperties | undefined>(anchor ? { left: 0, top: 0, visibility: 'hidden' } : undefined);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !anchor) { setStyle(undefined); return; }
+    // origem real do "fixed": onde o cartão está menos o left/top que ele tem agora
+    const r = el.getBoundingClientRect();
+    const box = { left: r.left - (parseFloat(el.style.left) || 0), top: r.top - (parseFloat(el.style.top) || 0) };
+    const w = el.offsetWidth, h = el.offsetHeight, gap = 8, m = 6;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let x = anchor.right + gap;
+    if (x + w > vw - m) x = anchor.left - gap - w;
+    x = Math.max(m, Math.min(x, vw - w - m));
+    const y = Math.max(m, Math.min(anchor.top, vh - h - m));
+    setStyle({ left: x - box.left, top: y - box.top });
+  }, [anchor, d.id, it.uid]);
   // comparação com o que está equipado no mesmo lugar
   const where: Slot | undefined = slot ? undefined : d.slot === 'offHand' && d.armor?.kind === 'shield' ? 'offHand' : d.slot;
   const cur = where ? item(c.equipment[where]) : undefined;
   const cmp = (a: number, b: number) => (a > b ? <span className="up">▲ {+(a - b).toFixed(1)}</span> : a < b ? <span className="down">▼ {+(b - a).toFixed(1)}</span> : null);
   const r = rarityOf(d);
   return (
-    <div className={`w3-card ${rcls(d)} ${pinned ? 'pinned' : ''}`} style={style}>
+    <div ref={ref} className={`w3-card ${rcls(d)} ${pinned ? 'pinned' : ''}`} style={style}>
       <div className="w3-card-h">
         <div className="w3-card-n">{d.name}{it.qty > 1 ? ` ×${it.qty}` : ''}</div>
         <div className="w3-card-t">{TYPE_LABEL[d.type]}{d.slot ? ` · ${SLOT_LABEL[d.slot]}` : ''}{slot ? ' · equipado' : ''}</div>
@@ -361,6 +381,7 @@ function ItemCard({ c, d, it, slot, style, pinned, actions }: {
         {d.heal && <div className="w3-stat"><b>{d.heal}</b> PV recuperados</div>}
         {d.bonus && d.damage ? <div className="w3-prop">+{d.bonus} para acertar e no dano</div> : null}
         {d.extraDamage && <div className="w3-prop">+{d.extraDamage.dice} {d.extraDamage.type}{d.extraDamage.vs === 'undead' ? ' contra mortos-vivos' : d.extraDamage.vs === 'undeadFiend' ? ' contra mortos-vivos e ínferos' : ''}</div>}
+        {d.type === 'weapon' && !weaponProficient(c, d.id) ? <div className="w3-prop" style={{ color: '#e0857a' }}>Sem proficiência: o ataque não soma o bônus de proficiência</div> : null}
         {d.props?.length ? <div className="w3-prop">{d.props.map((p) => PROP[p] ?? p).join(' · ')}{d.range ? ` · alcance ${(d.range * 1.5).toLocaleString('pt-BR')} m` : ''}</div> : null}
         {d.silvered && <div className="w3-prop">Prateada</div>}
         {d.killTempHp && <div className="w3-prop">Ao derrubar alguém: {d.killTempHp} PV temporários</div>}

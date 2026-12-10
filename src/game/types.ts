@@ -139,6 +139,10 @@ export interface Creature {
   classes?: { id: string; level: number; sub?: string }[];
   /** Estilos de Luta escolhidos (Defesa, Arquearia, Duelismo, Combate com Duas Armas...). */
   styles?: string[];
+  /** Proficiências com armas da ficha ("armas simples", "espadas curtas"...). Sem a lista, vale proficiente em tudo. */
+  weaponProfs?: string[];
+  /** Talentos da ficha (ids de FEAT: dual_wielder...). */
+  feats?: string[];
   /** Usos gastos de recursos que voltam no descanso (ex.: secondWind). */
   used?: Record<string, number>;
   /** Magia de concentração ativa (id). */

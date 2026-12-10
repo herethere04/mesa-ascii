@@ -646,7 +646,16 @@ function buildHumanoid(c: Creature, F: Figure) {
       }
     }
   }
-  if (off?.type === 'shield') {
+  if (off?.type === 'weapon') {
+    // segunda arma (Combater com Duas Armas) na mão esquerda
+    const w = weaponMesh(off);
+    if (w) {
+      w.position.set(0, -0.03, 0.01);
+      w.rotation.x = 1.15;
+      hands[0].add(w);
+      if (w.userData.fire) F.fires.push(w);
+    }
+  } else if (off?.type === 'shield') {
     const sg = shieldMesh(off);
     sg.position.set(0.055, -foreL * 0.5, 0.03);
     sg.rotation.y = 1.15;
@@ -1082,11 +1091,24 @@ export function buildContainer(b: Container): { obj: THREE.Group; lid: THREE.Obj
       }
     }
   } else {
-    const sack = mesh(jitterGeom(new THREE.SphereGeometry(0.18, 10, 8), 0.05, 3), lit({ color: '#4a3a26', mat: MAT.cloth, pattern: 'noise' }), 0, 0.14, 0);
-    sack.scale.y = 0.8;
-    g.add(sack);
-    g.add(mesh(cyl(0.05, 0.07, 0.08, 8), lit({ color: '#4a3a26', mat: MAT.cloth }), 0, 0.29, 0));
-    g.add(mesh(new THREE.TorusGeometry(0.055, 0.01, 4, 10), COMMON.darkLeather(), 0, 0.27, 0).rotateX(Math.PI / 2));
+    // saquinho de moedas largado no canto da casa (no centro, ficaria escondido sob quem está em cima)
+    const cloth = lit({ color: '#9a7646', mat: MAT.cloth, pattern: 'noise' });
+    const pouch = new THREE.Group();
+    const body = mesh(jitterGeom(new THREE.SphereGeometry(0.13, 12, 9), 0.025, 3), cloth, 0, 0.11, 0);
+    body.scale.set(1, 0.85, 1);
+    pouch.add(body);
+    pouch.add(mesh(cyl(0.035, 0.065, 0.08, 8), cloth, 0, 0.23, 0)); // boca franzida
+    pouch.add(mesh(new THREE.TorusGeometry(0.042, 0.009, 4, 10), COMMON.darkLeather(), 0, 0.22, 0).rotateX(Math.PI / 2)); // cordão
+    // moedas que escaparam brilham um pouco, para o saquinho chamar a atenção no chão escuro
+    const coin = glow('#c99a3a', MAT.gold);
+    for (const [x, z, r] of [[0.15, 0.05, 0.3], [0.1, 0.15, 1.1], [0.2, 0.13, 2]] as const) {
+      const m = mesh(cyl(0.03, 0.03, 0.008, 10), coin, x, 0.005, z);
+      m.rotation.y = r;
+      pouch.add(m);
+    }
+    pouch.position.set(0.24, 0, 0.24);
+    pouch.rotation.y = 0.6;
+    g.add(pouch);
   }
   g.position.set(b.x + 0.5, 0, b.y + 0.5);
   g.rotation.y = b.rot;

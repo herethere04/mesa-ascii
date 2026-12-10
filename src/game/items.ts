@@ -44,7 +44,7 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries(
     W({ id: 'gloves', name: 'Luvas de Couro', type: 'gloves', slot: 'hands', icon: '%', weight: 1, value: 2, desc: 'Luvas resistentes.', look: { material: 'leather', color: '#5a3d26' } }),
     W({ id: 'gauntlets', name: 'Manoplas', type: 'gloves', slot: 'hands', icon: '%', weight: 3, value: 15, desc: 'Manoplas de placas articuladas.', look: { material: 'plate', color: '#b8c0c9' } }),
     W({ id: 'boots', name: 'Botas de Viagem', type: 'boots', slot: 'feet', icon: '%', weight: 2, value: 2, desc: 'Botas de couro gastas.', look: { material: 'leather', color: '#4a3322' } }),
-    W({ id: 'greaves', name: 'Grevas Escuras', type: 'boots', slot: 'legs', icon: '%', weight: 6, value: 25, desc: 'Proteção de pernas em malha escura.', look: { material: 'chain', color: '#5d6470' } }),
+    W({ id: 'greaves', name: 'Grevas Escuras', type: 'boots', slot: 'feet', icon: '%', weight: 6, value: 25, desc: 'Botas de placas escuras que sobem até o joelho.', look: { material: 'plate', color: '#5d6470' } }),
     W({ id: 'trousers', name: 'Calças de Lã', type: 'misc', slot: 'legs', icon: '%', weight: 1, value: 0.5, desc: 'Calças simples.', look: { material: 'cloth', color: '#3a3328' } }),
     W({ id: 'amulet', name: 'Amuleto de Prata', type: 'amulet', slot: 'neck', icon: '"', weight: 0, value: 25, desc: 'Um pingente com um símbolo sagrado.', look: { material: 'gold', color: '#d8dee6' } }),
 
@@ -97,7 +97,7 @@ export function inst(itemId: string, qty = 1): ItemInstance {
 export const item = (i: ItemInstance | null | undefined): ItemDef | undefined => (i ? ITEMS[i.itemId] : undefined);
 
 export const SLOT_LABEL: Record<string, string> = {
-  head: 'Cabeça', neck: 'Pescoço', chest: 'Torso', hands: 'Mãos', legs: 'Pernas', feet: 'Pés',
+  head: 'Cabeça', neck: 'Pescoço', chest: 'Torso', hands: 'Mãos', legs: 'Calças', feet: 'Pés',
   mainHand: 'Mão principal', offHand: 'Mão secundária',
 };
 

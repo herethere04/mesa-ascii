@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
+import { dualWielder, weaponProficient } from '../game/armas';
 import { ITEMS, item } from '../game/items';
 import { dist } from '../game/grid';
 import { fmtMod } from '../game/dice';
@@ -89,7 +90,9 @@ const PROP_TXT: Record<string, string> = {
 function attackDesc(c: Creature, key: AttackKey, info: ReturnType<typeof attackInfo>): ReactNode {
   const sa = typeof key === 'number' ? c.stat?.attacks[key] : undefined;
   const reach = info.ranged ? `alcance ${m(info.range)} (longo ${m(info.longRange)}, com desvantagem)` : info.range > 1 ? `alcance ${m(info.range)}` : 'corpo a corpo (1,5 m)';
-  const dmg = `${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} de dano ${info.damageType}`;
+  // a segunda arma só soma o atributo ao dano se for negativo ou com o estilo Combate com Duas Armas
+  const dm = key === 'off' && info.dmgMod > 0 && !c.styles?.includes('Combate com Duas Armas') ? 0 : info.dmgMod;
+  const dmg = `${info.damage}${dm ? fmtMod(dm) : ''} de dano ${info.damageType}`;
   if (sa) return <>{`${sa.kind === 'melee' ? 'Ataque corpo a corpo' : 'Ataque à distância'}: ${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}.`}{info.extra ? <><br /><b>Efeito:</b> {info.extra}</> : null}</>;
   const w = item(key === 'off' ? c.equipment.offHand : c.equipment.mainHand);
   if (!w) return `Soco, chute ou cabeçada: ${fmtMod(info.toHit)} para acertar, ${dmg}.`;
@@ -98,6 +101,7 @@ function attackDesc(c: Creature, key: AttackKey, info: ReturnType<typeof attackI
       {key === 'thrown'
         ? `Joga ${w.name.toLowerCase()} no alvo: ${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}. A arma cai no chão ao lado do alvo; pegue de volta saqueando o chão.`
         : `${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}.${key === 'off' && !c.styles?.includes('Combate com Duas Armas') ? ' A segunda arma não soma o atributo ao dano.' : ''}`}
+      {!weaponProficient(c, (key === 'off' ? c.equipment.offHand : c.equipment.mainHand)?.itemId) && <div style={{ color: "#e0857a" }}>Sem proficiência com esta arma: o ataque não soma o bônus de proficiência ({fmtMod(c.prof)}).</div>}
       {w.desc && <><br /><span className="dim">{w.desc}</span></>}
       {(w.props ?? []).map((p) => PROP_TXT[p] && <div key={p} className="dim">• {PROP_TXT[p]}</div>)}
     </>
@@ -133,6 +137,9 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
   const [menu, setMenu] = useState<Menu | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  // descrição aberta na escolha do alvo (magia ou ataque)
+  const [stepDesc, setStepDesc] = useState(false);
+  useEffect(() => setStepDesc(false), [step]);
   const [special, setSpecial] = useState<BasicPiece | null>(null);
   const [mate, setMate] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -267,7 +274,9 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           <button className="link" onClick={() => { setStep(null); setPicked([]); }}>‹ voltar</button>
           <b>{step.kind === 'attack' ? step.label + (step.empower === 'heal' ? ' (+PV)' : step.empower === 'boost' ? ' (+bônus)' : '') : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
           <span className="dim">{sp && targetMode(sp) === 'area' ? 'mire numa criatura (centro da área)' : max > 1 ? `escolha até ${max} alvos` : 'escolha o alvo'}</span>
+          <button className={`ab-info ${stepDesc ? 'on' : ''}`} style={{ marginLeft: 'auto' }} title={stepDesc ? 'esconder a descrição' : 'ver a descrição'} onClick={() => setStepDesc(!stepDesc)}>{stepDesc ? '−' : '?'}</button>
         </div>
+        {stepDesc && <div className="ab-desc ab-stepdesc">{sp ? spellDesc(sp) : step.kind === 'attack' ? attackDesc(c, step.weapon, attackInfo(c, step.weapon)) : null}</div>}
         <div className="ab-list">
           {list.length === 0 && <div className="dim">ninguém à vista</div>}
           {list.map((t) => {
@@ -324,7 +333,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
             : 'Um ataque por ação (o bloco não tem Ataques Múltiplos).'}</div>
         )}
         {myTurn && !!cb?.attacksLeft && <div className="small gold">Ainda {cb.attacksLeft === 1 ? 'resta 1 ataque' : `restam ${cb.attacksLeft} ataques`} nesta ação ({c.stat ? 'Ataques Múltiplos' : 'Ataque Extra'}).</div>}
-        {offhandReady(c) && <div className="dim small">Com duas armas leves, o ataque da mão esquerda fica em “Ação bônus”.</div>}
+        {offhandReady(c) && <div className="dim small">Com uma arma em cada mão, o ataque da mão esquerda fica em “Ação bônus”.</div>}
       </div>
     );
   } else if (menu === 'cantrips' || menu === 'spells') {
@@ -364,7 +373,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         {offhandReady(c) && (() => {
           const info = attackInfo(c, 'off');
           const needs = inFight && !cb?.lightAttack ? 'ataque antes com a mão direita' : '';
-          return <Opt label={`⚔ ${offItem!.name} (mão esquerda)`} off={bw || needs} desc={<>Combater com Duas Armas: depois de atacar com uma arma leve na mão direita, ataca com a arma leve da esquerda usando a ação bônus.<br />{attackDesc(c, 'off', info)}</>} sub={`${fmtMod(info.toHit)} · ${info.damage}${c.styles?.includes('Combate com Duas Armas') && info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`}
+          return <Opt label={`⚔ ${offItem!.name} (mão esquerda)`} off={bw || needs} desc={<>Combater com Duas Armas: depois de atacar com uma arma {dualWielder(c) ? 'corpo a corpo' : 'leve'} na mão direita, ataca com a arma da esquerda usando a ação bônus.{dualWielder(c) ? ' O talento Ambidestro dispensa armas leves.' : ''}<br />{attackDesc(c, 'off', info)}</>} sub={`${fmtMod(info.toHit)} · ${info.damage}${c.styles?.includes('Combate com Duas Armas') && info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`}
             onClick={() => setStep({ kind: 'attack', weapon: 'off', label: `${offItem!.name} (mão esquerda)`, range: info.range, longRange: info.longRange, hostile: true })} />;
         })()}
         {undeadLv > 0 && <Opt label="💀 Forma do Pavor" off={bw || (c.effects?.some((e) => e.dread) ? 'já está na forma' : (c.used?.dread ?? 0) >= c.prof ? 'sem usos (volta no descanso longo)' : '')}

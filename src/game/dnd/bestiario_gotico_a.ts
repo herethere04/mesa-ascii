@@ -156,7 +156,7 @@ export const MONSTERS_GOTHIC_A: MonsterDef[] = [
     ],
     reactions: [{ name: 'Aparar', desc: '+6 de CA contra um ataque corpo a corpo que o acertaria; precisa ver o atacante e empunhar arma.' }],
     look: { body: 'skeleton', skin: '#6a6258', hair: '#ff4a1a', scale: 1.05 },
-    equip: { head: 'helm', chest: 'dark_plate', hands: 'gauntlets', legs: 'greaves', mainHand: 'longsword', offHand: 'steel_shield' },
+    equip: { head: 'helm', chest: 'dark_plate', hands: 'gauntlets', feet: 'greaves', mainHand: 'longsword', offHand: 'steel_shield' },
     loot: [['ruby', 50, 2], ['gold_idol', 40, 1], ['potion_greater', 40, 1], ['letter', 30, 1]],
     gold: [300, 1200],
     boss: true,

@@ -1,6 +1,7 @@
 import type { AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
 import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid } from './items';
+import { dualWielder, weaponProficient } from './armas';
 import { d20, fmtMod, maxOf, rnd, roll } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
 import { dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
@@ -95,11 +96,16 @@ export const speedOf = (c: Creature, rules?: Partial<Rules>) => {
 };
 export const moveLeft = (cb: CombatState, c: Creature, rules?: Partial<Rules>) => Math.max(0, speedOf(c, rules) + (cb.dashFeet ?? 0) - cb.movedSquares);
 
-/** A segunda mão pode atacar (Combater com Duas Armas)? Precisa de duas armas leves de corpo a corpo. */
+/** A segunda mão pode atacar (Combater com Duas Armas)? Precisa de duas armas leves de corpo a corpo
+ *  (com o talento Ambidestro, qualquer arma corpo a corpo de uma mão serve). */
 export function offhandReady(c: Creature) {
   const m = item(c.equipment.mainHand), o = item(c.equipment.offHand);
-  const light = (d: typeof m) => !!d && d.type === 'weapon' && !!d.props?.includes('light') && !d.props.includes('ranged');
-  return light(m) && light(o);
+  return twfWeapon(c, m) && twfWeapon(c, o);
+}
+/** Arma que serve para Combater com Duas Armas. */
+export function twfWeapon(c: Creature, d: ReturnType<typeof item>) {
+  if (!d || d.type !== 'weapon' || d.props?.includes('ranged') || d.props?.includes('twoHanded')) return false;
+  return !!d.props?.includes('light') || dualWielder(c);
 }
 
 /** Bônus de Bênção/Perdição (1d4 a mais ou a menos) para ataques e resistências. */
@@ -242,18 +248,20 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
   const other = item(hand === 'main' ? c.equipment.offHand : c.equipment.mainHand);
   const archery = ranged && c.styles?.includes('Arquearia') ? 2 : 0;
   const duel = isWeapon && !ranged && !thrown && !props.includes('twoHanded') && other?.type !== 'weapon' && c.styles?.includes('Duelismo') ? 2 : 0;
+  // sem proficiência com a arma, o ataque não soma o bônus de proficiência
+  const pb = isWeapon && !weaponProficient(c, (hand === 'main' ? c.equipment.mainHand : c.equipment.offHand)?.itemId) ? 0 : c.prof;
   const magic = isWeapon ? w.bonus ?? 0 : 0;
   if (thrown && isWeapon) {
     // arremesso: ataque à distância com o mesmo atributo do corpo a corpo (6/18 m na adaga e na machadinha)
     const near = w.range ?? 4;
     return {
-      name: `${w.name} (arremesso)`, toHit: abil + c.prof + magic, damage: w.damage ?? '1', dmgMod: abil + magic, damageType: w.damageAs ?? w.damageType ?? '',
+      name: `${w.name} (arremesso)`, toHit: abil + pb + magic, damage: w.damage ?? '1', dmgMod: abil + magic, damageType: w.damageAs ?? w.damageType ?? '',
       ranged: true, range: near, longRange: near * 3, extra: undefined as string | undefined,
     };
   }
   return {
     name: isWeapon ? w.name : c.darkGift === 'touch_of_death' ? 'Toque Mortal' : 'Desarmado',
-    toHit: abil + c.prof + archery + magic,
+    toHit: abil + pb + archery + magic,
     damage: isWeapon ? w.damage ?? '1' : '1',
     dmgMod: abil + duel + magic,
     damageType: isWeapon ? w.damageAs ?? w.damageType ?? '' : 'contundente',
@@ -455,7 +463,7 @@ export function stealableItems(s: GameState, victim: Creature) {
 function dropOnGround(s: GameState, sceneId: string, x: number, y: number, it: ItemInstance) {
   let sack = Object.values(s.containers).find((b) => b.sceneId === sceneId && b.x === x && b.y === y && b.kind === 'sack');
   if (!sack) {
-    sack = { id: newUid('b'), name: 'Itens no chão', kind: 'sack', sceneId, x, y, rot: 0, items: [], gold: 0, open: true };
+    sack = { id: newUid('b'), name: 'Saquinho largado', kind: 'sack', sceneId, x, y, rot: 0, items: [], gold: 0, open: true };
     s.containers[sack.id] = sack;
   }
   sack.items.push(it);
@@ -586,7 +594,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (!reaction && s.combat && !isTurnOf(s, a.id) && s.combat.order.some((o) => o.creatureId === a.id)) return fail(ctx.isDm ? `Não é a vez de ${a.name}.` : 'Não é o seu turno.');
       if (offhand) {
         // Combater com Duas Armas: ação bônus, depois de atacar com a arma leve da outra mão
-        if (!offhandReady(a)) return fail('Para atacar com a outra mão, empunhe duas armas leves de corpo a corpo.');
+        if (!offhandReady(a)) return fail(dualWielder(a) ? 'Para atacar com a outra mão, empunhe uma arma corpo a corpo em cada mão.' : 'Para atacar com a outra mão, empunhe duas armas leves de corpo a corpo.');
         if (cb) {
           if (!cb.lightAttack) return fail('Primeiro ataque com a arma da mão direita (ação de Ataque).');
           if (cb.bonusUsed) return fail('Você já usou sua ação bônus neste turno.');
@@ -662,7 +670,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
           if (!cb.actionUsed) { cb.actionUsed = true; cb.attacksLeft = attacksPerAction(a) - 1; }
           else cb.attacksLeft = Math.max(0, (cb.attacksLeft ?? 0) - 1);
           const w = item(a.equipment.mainHand);
-          if (!a.stat?.attacks.length && w?.props?.includes('light') && !w.props.includes('ranged')) cb.lightAttack = true;
+          if (!a.stat?.attacks.length && twfWeapon(a, w)) cb.lightAttack = true;
         }
       }
       a.facing = Math.atan2(t.x - a.x, t.y - a.y);

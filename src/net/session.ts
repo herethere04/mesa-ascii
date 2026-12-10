@@ -3,6 +3,7 @@ import { applyIntent, type GameEvent } from '../game/engine';
 import { createPc } from '../game/templates';
 import { migrateSheet, sheetToCreature, type CharacterSheet } from '../game/dnd/ficha';
 import { blockGrid } from '../game/grid';
+import { migrateState, refreshFromSheet } from '../game/migrar';
 import { app, events, ui } from '../store';
 import { freezeAt, present, resetStage } from '../ui/present';
 import { makeLocalTransport, makePeerTransport, type Msg, type Transport } from './transport';
@@ -140,6 +141,9 @@ function onHostMessage(msg: Msg, from: string) {
       g.creatures[pc.id] = pc;
       g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${pc.name}, ${pc.className}, entrou na aventura.` });
     } else {
+      // voltou com a ficha: a peça dele é atualizada com o que vem da ficha (proficiências, talentos)
+      const mine = sheet && Object.values(g.creatures).find((c) => c.ownerKey === key && (c.sheetId === sheet.id || c.kind === 'pc'));
+      if (mine && sheet) refreshFromSheet(mine, sheetToCreature(sheet, key, mine.sceneId, mine.x, mine.y));
       g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${name} entrou na mesa.` });
     }
     g.rev++;
@@ -175,6 +179,7 @@ export async function hostGame(state: GameState, room: string, online: boolean) 
         broadcastState();
       }
     });
+    migrateState(state);
     for (const p of Object.values(state.players)) p.online = false;
     app.set({ game: state, role: 'dm', roomCode: room, online, screen: 'game', connecting: false });
     saveGame(state);

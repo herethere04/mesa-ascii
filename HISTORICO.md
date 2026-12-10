@@ -57,6 +57,11 @@ npm run build      # checagem de tipos + build de produção em dist/
   modelo 3D do personagem (equipamento atual): categorias,
   ordenação, grade com tamanho por tipo de item (1×1, 1×2, 1×3, 2×2), cartão com comparação ao equipado,
   arrastar para equipar, raridade por cor, ícones em `src/assets/itens/<id>.webp` (166 de 169; prompts em `ICONES.md`).
+  Atualiza na hora ao equipar/guardar; descrição ao lado do item; enquanto aberto, só ele recebe mouse e teclado.
+  Espaços de roupa: Torso, Mãos, Calças e Pés (mesmo tamanho). Item largado vira um saquinho no canto do quadrado.
+- Armas: proficiência pela classe e raça (sem ela, o ataque não soma o bônus de proficiência; aviso na barra e no
+  inventário); Combater com Duas Armas (armas leves, ação bônus, sem atributo no dano) e talento Ambidestro
+  (armas não leves e +1 na CA). A segunda arma aparece na mão esquerda do modelo.
 - Carga (Livro do Jogador, em kg): capacidade For × 7,5 kg por tamanho, Aspecto do Urso, Força do Touro;
   regra da sala "Carga" (básica: acima da capacidade anda 1,5 m; variante: sobrecarregado −3 m e muito
   sobrecarregado −6 m com desvantagem; desligada). Pesos dos itens pelo livro.
@@ -169,6 +174,9 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Câmera do jogador: só gira na horizontal e dá zoom (inclinação fixa) | Pedido do dono; substitui a decisão de 2026-12-06 que deixava o jogador inclinar. |
 | 2026-12-10 | Ícones em `.webp` na `main`, originais num branch à parte | Os PNGs somavam 255 MB; o site e o repositório ficam leves e os originais não se perdem. |
 | 2026-12-10 | Câmera do jogador: inclinação limitada (~10°) e um eixo por arrasto | Pedido do dono; substitui a inclinação fixa da mesma data. |
+| 2026-12-10 | Proficiência com armas guardada na peça (`weaponProfs`); sem a lista, conta como proficiente | Monstros e mesas antigas continuam funcionando; PJs ganham a lista pela ficha ou pela migração. |
+| 2026-12-10 | Saves antigos atualizados ao abrir a mesa (`migrar.ts`) e na volta do jogador | Evita recriar personagens à mão e perder PV, itens e posição. |
+| 2026-12-10 | Inventário aberto bloqueia o resto da tela | Pedido do dono: cliques no mapa por engano moviam ou selecionavam peças. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -411,6 +419,25 @@ transmite o novo `GameState` → todos re-renderizam.
 - Câmera do jogador: inclina só ~10° para cima/baixo do ângulo padrão, e cada arrasto com o botão direito vale num
   eixo só (de lado gira, para cima/baixo inclina; nunca na diagonal). Mestre segue livre.
 
+### 2026-12-10: inventário fluido, duas armas, proficiência e saquinho no chão
+- Inventário: a lista não ficava em cache (o mestre altera o estado no lugar), então tirar o escudo já mostra o item;
+  a descrição aparece colada ao item e nunca sai da tela; "Pernas" virou "Calças" e Torso/Mãos/Calças/Pés têm o
+  mesmo tamanho; com ele aberto, uma camada cobre o mapa e os painéis e o teclado não mexe a câmera.
+- Grevas Escuras (ícone de bota de placas) iam no espaço das pernas: agora vão nos pés; monstros e saves antigos
+  foram ajustados.
+- Armas: novo `game/armas.ts` com as categorias de cada arma; a peça guarda `weaponProfs` e `feats` da ficha.
+  Sem proficiência, o ataque perde o bônus de proficiência. Ambidestro passou a valer. A descrição da arma da
+  mão esquerda mostrava o dano com o atributo (só o texto estava errado).
+- Escolha do alvo (magia ou ataque) ganhou o botão "?" com a descrição.
+- Largar um item: o saco do chão virou um saquinho de moedas no canto da casa (antes ficava escondido sob o
+  personagem), com moedas que brilham de leve.
+- Mesas salvas: `game/migrar.ts` deduz as proficiências dos PJs antigos pela classe/raça ao abrir a mesa, e quando
+  o jogador volta com a ficha a peça é atualizada (proficiências, talentos, estilos) sem perder PV, itens nem lugar.
+- HUD do mestre e do personagem um pouco maiores (`zoom`), registro mais baixo e inventário maior.
+- Testado no navegador: ladino com espada curta e adaga (ataque + ação bônus), montante sem proficiência, Raio
+  de Fogo com "?", tirar/pôr escudo com a ficha aberta (mestre e jogador), clique fora bloqueado, saquinho e
+  migração/volta do jogador.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -432,6 +459,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Mais modelos prontos CC0 (barris, caixotes, baú, estátua gótica, fogueira de pedra) com o mesmo
       carregador de `models.ts`; o baú precisa da tampa separada para abrir.
 - [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
+- [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
+- [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
 - [ ] Ícones que faltam: `mace`, `hand_crossbow`, `heavy_crossbow` (gerar em outra IA, comprimir para `.webp`).
 - [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.

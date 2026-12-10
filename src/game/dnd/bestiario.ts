@@ -55,7 +55,7 @@ const MONSTERS_MESA: MonsterDef[] = [
     actions: [{ name: 'Clamor da Falsa Aurora (Recarga 5–6)', desc: 'Inimigos a até 9 m: CD 15 Sab ou ficam amedrontados por 1 minuto.' }],
     reactions: [{ name: 'Aparar', desc: '+3 na CA contra um ataque corpo a corpo que veja.' }],
     look: { body: 'human', skin: '#8a7a70', hair: '#000000', scale: 1.35 },
-    equip: { chest: 'dark_plate', head: 'crown_embers', mainHand: 'ember_blade', offHand: 'steel_shield', hands: 'gauntlets', legs: 'greaves', feet: 'boots' },
+    equip: { chest: 'dark_plate', head: 'crown_embers', mainHand: 'ember_blade', offHand: 'steel_shield', hands: 'gauntlets', feet: 'greaves' },
     loot: [['potion_greater', 100, 1], ['gold_idol', 60, 1]], gold: [80, 200],
   },
 ];

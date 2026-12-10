@@ -62,10 +62,14 @@ export function GameScreen() {
         r.focus(mine?.x ?? sc.spawn.x, mine?.y ?? sc.spawn.y, true);
       }
     });
+    // inventário aberto: só ele recebe teclado e mouse (a camada .w3-block cobre o resto da tela)
+    let wasSheet = false;
+    const un7 = ui.subscribe(() => { const on = ui.get().panel === 'sheet'; if (on !== wasSheet) { wasSheet = on; r.lockInput(on); } });
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
       const k = e.key.toLowerCase();
       const u = ui.get();
+      if (u.panel === 'sheet' && k !== 'escape' && k !== 'i' && k !== 'c') return;
       // Esc cancela o salto escolhido antes de tudo
       if (k === 'escape' && u.leap) { ui.set({ leap: null }); return; }
       // Esc com nada aberto: o mestre tira a seleção
@@ -85,7 +89,7 @@ export function GameScreen() {
     };
     window.addEventListener('keydown', onKey);
     setReady(true);
-    return () => { un1(); un2(); un3(); un4(); un6(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
+    return () => { un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
   }, []);
 
   return (

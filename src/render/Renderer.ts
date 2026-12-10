@@ -87,6 +87,9 @@ export class Renderer {
   private boxGroup = new THREE.Group();
   private creatureGroup = new THREE.Group();
   private ground: THREE.Mesh | null = null;
+  /** Com uma janela que prende a atenção aberta (inventário), o teclado não move a câmera. */
+  private inputLocked = false;
+  lockInput(on: boolean) { this.inputLocked = on; if (on) this.keys.clear(); }
   private groundU: GroundUniforms;
   private tex: TexSet;
   private walls: THREE.InstancedMesh | null = null;
@@ -245,7 +248,7 @@ export class Renderer {
         : THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), 5, 60);
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
-      if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
+      if (this.inputLocked || (e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
       this.keys.add(e.key.toLowerCase());
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));

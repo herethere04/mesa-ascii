@@ -64,7 +64,9 @@ export function SheetModal() {
   const tabs: { id: 'inv' | 'char'; label: string }[] = [{ id: 'inv', label: 'Inventário' }, { id: 'char', label: 'Personagem' }];
   const cur = tabs.findIndex((t) => t.id === tab);
   const prev = tabs[(cur + tabs.length - 1) % tabs.length], next = tabs[(cur + 1) % tabs.length];
-  return (
+  return (<>
+    {/* camada que cobre mapa e painéis: com o inventário aberto, só ele recebe cliques */}
+    <div className="w3-block" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()} onWheel={(e) => e.stopPropagation()} />
     <div className="w3-screen" tabIndex={-1} ref={(el) => el?.focus()}
       onKeyDown={(e) => { if (e.key === 'Tab' || e.key === 'q' || e.key === 'e') { if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return; e.preventDefault(); setTab(e.key === 'q' ? prev.id : next.id); } }}>
       <div className="w3-top">
@@ -213,7 +215,7 @@ export function SheetModal() {
         <span className="w3-close" onClick={close}><kbd>Esc</kbd> fechar</span>
       </div>
     </div>
-  );
+  </>);
 }
 
 // ------------------------------------------------------------------ saque (baú/corpo)

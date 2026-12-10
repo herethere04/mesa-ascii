@@ -181,9 +181,9 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 .pcrow { display: flex; justify-content: space-between; align-items: center; margin: 3px 0; gap: 6px; }
 .pcrow button { min-width: 90px; }
 
-.logpanel { position: relative; width: 330px; max-height: calc(100vh - 160px); flex-shrink: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); z-index: 4; }
+.logpanel { position: relative; width: 330px; max-height: calc(100vh - 220px); flex-shrink: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); z-index: 4; }
 .logpanel.closed { width: 140px; }
-.log { flex: 1; overflow: auto; padding: 6px 9px; min-height: 120px; max-height: 46vh; }
+.log { flex: 1; overflow: auto; padding: 6px 9px; min-height: 96px; max-height: 36vh; }
 .le { margin: 2px 0; word-wrap: break-word; }
 .le.system { color: var(--dim); }
 .le.combat { color: #e8b0a0; }
@@ -709,7 +709,7 @@ button.wide { width: 100%; margin-top: 6px; }
 .w3-screen {
   --w3-font: "Bahnschrift SemiCondensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", "Liberation Sans Narrow", sans-serif;
   --w3-text: #e4ddcb; --w3-dim: #8c8472; --w3-line: #3b352c; --w3-line2: #5d5443;
-  position: absolute; inset: 0; margin: auto; width: min(980px, 94vw); height: min(640px, 90vh);
+  position: absolute; inset: 0; margin: auto; width: min(1060px, 95vw); height: min(700px, 92vh);
   z-index: 26; outline: none; display: grid; grid-template-rows: auto 1fr auto;
   background:
     radial-gradient(ellipse 60% 70% at 62% 45%, rgba(58, 52, 42, 0.5), transparent 70%),
@@ -855,3 +855,11 @@ button.wide { width: 100%; margin-top: 6px; }
 .place-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .place-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(0, 0, 0, 0.6); }
 .place-legend i.sq { border-radius: 2px; }
+
+/* painéis do mestre e do personagem um pouco maiores (zoom aumenta texto, botões e menus juntos) */
+.dmpanel { zoom: 1.12; }
+.charpanel { zoom: 1.1; }
+.ab-info.on { color: var(--gold); border-color: var(--gold); }
+.ab-stepdesc { border-bottom: 1px solid var(--line); margin-bottom: 4px; max-height: 180px; overflow-y: auto; }
+/* inventário aberto: cobre o mapa e os painéis para que só a janela receba cliques */
+.w3-block { position: fixed; inset: 0; z-index: 25; background: transparent; }
