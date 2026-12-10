@@ -13,7 +13,9 @@ import type { SpellDef } from '../game/dnd/tipos';
 import type { AttackKey, Creature, GameState } from '../game/types';
 import { visibleToMe } from './controller';
 import { ui } from '../store';
+import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft, sorceryMax, type BasicPiece, type Piece } from '../game/tabuleiro';
 import type { Renderer } from '../render/Renderer';
+import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
 // (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
@@ -22,8 +24,9 @@ import type { Renderer } from '../render/Renderer';
 type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items' | 'hands';
 
 type Step =
-  | { kind: 'attack'; weapon: AttackKey; label: string; range: number; longRange: number; hostile: true }
-  | { kind: 'cast'; sp: SpellDef; level: number };
+  | { kind: 'attack'; weapon: AttackKey; label: string; range: number; longRange: number; hostile: true; empower?: 'heal' | 'boost' }
+  | { kind: 'cast'; sp: SpellDef; level: number }
+  | { kind: 'promote'; piece: Piece };
 
 const m = (sq: number) => `${(sq * 1.5).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
 const AB: Record<string, string> = { str: 'For', dex: 'Des', con: 'Con', int: 'Int', wis: 'Sab', cha: 'Car' };
@@ -130,8 +133,10 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
   const [menu, setMenu] = useState<Menu | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [special, setSpecial] = useState<BasicPiece | null>(null);
+  const [mate, setMate] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const close = () => { setMenu(null); setStep(null); setPicked([]); };
+  const close = () => { setMenu(null); setStep(null); setPicked([]); setSpecial(null); setMate(false); };
   useEffect(close, [c.id]);
   useEffect(() => {
     if (!menu) return;
@@ -156,9 +161,11 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
   const sc = c.spellcasting;
   const rogue = classLevel(c, 'rogue') >= 2;
   const fighter = classLevel(c, 'fighter') >= 1;
+  const undeadLv = c.classes?.some((k) => k.id === 'warlock' && k.sub === 'undead') ? classLevel(c, 'warlock') : 0;
   const potionBonus = (g.rules.potion ?? 'bonus') === 'bonus';
   const potions = c.inventory.filter((it) => ITEMS[it.itemId]?.type === 'potion');
   const bonusSpells = [...cantrips, ...spells].filter((sp) => castTime(sp) === 'bonus');
+  const myPromo = promotionOf(c);
 
   const why = (free: boolean) => (down ? `${c.name} está inconsciente` : waiting ? notTurn : !free ? 'já usada neste turno' : '');
 
@@ -170,9 +177,13 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
     setPicked([]);
   };
 
+  const HARD_BLOCK = ['plane_shift', 'astral_projection', 'gate', 'banishment'];
+  const domain = g.rules.domainMagic !== false;
+  const freeLeft = (sp: SpellDef) => (sp.level > 0 && c.freeSpells?.[sp.id] ? c.freeSpells[sp.id] - (c.used?.[`free:${sp.id}`] ?? 0) : 0);
   const spellOff = (sp: SpellDef): string => {
     const t = castTime(sp);
     if (down) return `${c.name} está inconsciente`;
+    if (domain && HARD_BLOCK.includes(sp.id)) return 'não funciona no domínio';
     if (t === 'long') return inFight ? `leva ${sp.castingTime}` : '';
     if (t === 'reaction') return '';
     if (waiting) return notTurn;
@@ -182,24 +193,71 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
       if (t === 'bonus' && (cb!.leveledSpell || cb!.bonusSpell)) return 'já conjurou outra magia';
       if (t === 'action' && sp.level > 0 && cb!.bonusSpell) return 'depois de magia bônus, só truque';
     }
-    if (sp.level > 0 && !slotChoices(c, sp.level).some((s) => s.left > 0)) return 'sem espaços';
+    if (sp.level > 0 && freeLeft(sp) <= 0 && !slotChoices(c, sp.level).some((s) => s.left > 0)) return 'sem espaços';
     return '';
   };
 
   // ---------------------------------------------------------------- passo 2: escolher alvo
   let body: ReactNode = null;
-  if (step) {
+  const lvB = boardLevel(c);
+  if (step?.kind === 'promote') {
+    const def = PIECES[step.piece];
+    const cost = promoCost(step.piece, !!special);
+    const left = sorceryLeft(c);
+    const list = candidates(g, c, isDm, true).filter((t) => t.id !== c.id && !!t.hostile === !!c.hostile);
+    const canMate = checkmateReady(g, c);
+    body = (
+      <>
+        <div className="ab-head">
+          <button className="link" onClick={() => { setStep(null); setSpecial(null); setMate(false); }}>‹ voltar</button>
+          <b>{def.icon} Promover a {def.name}</b>
+          <span className="dim">{cost} ponto{cost > 1 ? 's' : ''} · você tem {left}</span>
+        </div>
+        {lvB >= 6 && (
+          <div className="ab-toggles">
+            {step.piece === 'queen'
+              ? (['rook', 'knight', 'bishop'] as BasicPiece[]).map((p) => (
+                <label key={p} title={PIECES[p].special}><input type="checkbox" checked={special === p} onChange={() => setSpecial(special === p ? null : p)} /> especial: {PIECES[p].name} (+1)</label>
+              ))
+              : <label title={def.special}><input type="checkbox" checked={!!special} onChange={() => setSpecial(special ? null : step.piece as BasicPiece)} /> especial (+1 ponto): {def.special}</label>}
+          </div>
+        )}
+        {lvB >= 14 && (
+          <div className="ab-toggles">
+            <label title="inimigos nas casas que a peça ameaça testam Inteligência"><input type="checkbox" disabled={!canMate} checked={mate && canMate} onChange={() => setMate(!mate)} /> ♚ Xeque-Mate {canMate ? '(grátis)' : `(volta em ${checkmateWait(g, c)} rodada(s))`}</label>
+          </div>
+        )}
+        <div className="ab-list">
+          {cost > left && <div className="small bad">Pontos de feitiçaria insuficientes.</div>}
+          {list.length === 0 && <div className="dim">nenhum aliado à vista</div>}
+          {list.map((t) => {
+            const d = dist(c.x, c.y, t.x, t.y), far = d > 12;
+            const cur = promotionOf(t);
+            return (
+              <button key={t.id} className={`ab-opt tgt ally ${far ? 'off' : ''}`} disabled={far || cost > left} onMouseEnter={() => renderer.focus(t.x, t.y)}
+                onClick={() => { send({ t: 'promote', id: c.id, target: t.id, piece: step.piece, special: special ?? undefined, checkmate: (mate && canMate) || undefined }); close(); }}>
+                <span className="ab-l">{t.name}</span>
+                <span className="ab-s">{m(d)}{far ? ' · fora de alcance (18 m)' : ''}{cur ? ` · hoje ${cur.name} (troca)` : ''}</span>
+              </button>
+            );
+          })}
+        </div>
+      </>
+    );
+  } else if (step) {
     const isCast = step.kind === 'cast';
     const sp = isCast ? step.sp : null;
     const k = sp ? spellKind(sp) : 'attack';
     const friendly = k === 'heal' || k === 'buff';
-    const range = sp ? spellRange(sp) : step.kind === 'attack' ? step.longRange : 1;
+    // Sombra Viva: Golpe Sombrio estende o alcance corpo a corpo em 3 m (usos = proficiência)
+    const shadow = step.kind === 'attack' && step.range === step.longRange && c.darkGift === 'living_shadow' && (c.used?.shadow ?? 0) < c.prof ? 2 : 0;
+    const range = sp ? spellRange(sp) : step.kind === 'attack' ? step.longRange + shadow : 1;
     const max = sp ? (targetMode(sp) === 'area' ? 1 : maxTargets(sp, Math.max(1, step.kind === 'cast' ? step.level : 1))) : 1;
     const area = sp ? spellArea(sp) : null;
     const allowSelf = !!sp && (friendly || max > 1);
     const list = candidates(g, c, isDm, friendly).filter((t) => t.id !== c.id || allowSelf);
     const go = (ids: string[]) => {
-      if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon });
+      if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon, empower: step.empower });
       else send({ t: 'cast', id: c.id, spell: step.sp.id, targets: ids, level: step.level || undefined });
       close();
     };
@@ -207,7 +265,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
       <>
         <div className="ab-head">
           <button className="link" onClick={() => { setStep(null); setPicked([]); }}>‹ voltar</button>
-          <b>{step.kind === 'attack' ? step.label : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
+          <b>{step.kind === 'attack' ? step.label + (step.empower === 'heal' ? ' (+PV)' : step.empower === 'boost' ? ' (+bônus)' : '') : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
           <span className="dim">{sp && targetMode(sp) === 'area' ? 'mire numa criatura (centro da área)' : max > 1 ? `escolha até ${max} alvos` : 'escolha o alvo'}</span>
         </div>
         <div className="ab-list">
@@ -227,7 +285,7 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
                   setPicked((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : p.length < max ? [...p, t.id] : p));
                 }}>
                 <span className="ab-l">{max > 1 ? (on ? '☑ ' : '☐ ') : ''}{t.id === c.id ? `${t.name} (você)` : t.name}</span>
-                <span className="ab-s">{m(d)}{far ? ' · fora de alcance' : long ? ' · desvantagem (longe)' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
+                <span className="ab-s">{m(d)}{far ? ' · fora de alcance' : long ? ' · desvantagem (longe)' : shadow && step.kind === 'attack' && d > step.longRange ? ' · Golpe Sombrio' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
               </button>
             );
           })}
@@ -239,12 +297,27 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
     const opts = attackOptions(c);
     body = (
       <div className="ab-list">
-        {opts.map(({ key, info }) => (
-          <Opt key={String(key)} label={`⚔ ${info.name}`} off={why(attackFree)}
-            sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType} · ${info.ranged ? `${m(info.range)}/${m(info.longRange)}` : info.range > 1 ? 'alcance 3 m' : 'corpo a corpo'}`}
-            desc={attackDesc(c, key, info)}
-            onClick={() => setStep({ kind: 'attack', weapon: key, label: info.name, range: info.range, longRange: info.longRange, hostile: true })} />
-        ))}
+        {opts.map(({ key, info }) => {
+          const off = why(attackFree);
+          const pick = (empower?: 'heal' | 'boost') => setStep({ kind: 'attack', weapon: key, label: info.name, range: info.range, longRange: info.longRange, hostile: true, empower });
+          const biteLeft = key === 'bite' ? c.prof - (c.used?.bite ?? 0) : 0;
+          return (
+            <div key={String(key)} className="ab-spell">
+              <Opt label={`⚔ ${info.name}`} off={off}
+                sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType} · ${info.ranged ? `${m(info.range)}/${m(info.longRange)}` : info.range > 1 ? 'alcance 3 m' : 'corpo a corpo'}`}
+                desc={key === 'bite'
+                  ? <>Mordida Faminta (Dhampir): 1d4 + Con perfurante, com vantagem se você estiver com metade dos PV ou menos. Ao acertar, pode fortalecer a mordida ({biteLeft} de {c.prof} usos até o descanso longo): recupera PV igual ao dano, ou ganha esse valor de bônus no próximo teste ou ataque.<br />{attackDesc(c, key, info)}</>
+                  : attackDesc(c, key, info)}
+                onClick={() => pick()} />
+              {!off && biteLeft > 0 && (
+                <span className="ab-up">
+                  <button title="ao acertar, recupera PV igual ao dano" onClick={() => pick('heal')}>+PV</button>
+                  <button title="ao acertar, ganha bônus igual ao dano no próximo teste ou ataque" onClick={() => pick('boost')}>+bônus</button>
+                </span>
+              )}
+            </div>
+          );
+        })}
         {c.stat && (
           <div className="dim small">{c.stat.multiattack
             ? <>Ataques Múltiplos ({attacksPerAction(c)} por ação): {c.stat.multiattack}</>
@@ -270,7 +343,9 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
               const higher = [...new Set(ups.map((s) => s.level))];
               return (
                 <div key={sp.id} className="ab-spell">
-                  <Opt label={`${menu === 'cantrips' ? '✦' : '✧'} ${sp.name}`} sub={spellLine(sp, c)} off={off} desc={spellDesc(sp)} onClick={() => cast(sp, sp.level ? higher[0] ?? sp.level : 0)} />
+                  <Opt label={`${menu === 'cantrips' ? '✦' : '✧'} ${sp.name}${freeLeft(sp) > 0 ? ' · grátis' : ''}`} sub={spellLine(sp, c)} off={off}
+                    desc={<>{spellDesc(sp)}{freeLeft(sp) > 0 && <><br /><b>Grátis</b>: {freeLeft(sp)} uso(s) sem gastar espaço, até o descanso longo.</>}{domain && DOMAIN_BLOCKED[sp.id] && <><br />⚠ No domínio: {DOMAIN_BLOCKED[sp.id]}.</>}{domain && REVIVAL_SPELLS.includes(sp.id) && <><br />⚠ No domínio: quem estava morto havia 24 h ou mais volta com uma loucura.</>}</>}
+                    onClick={() => cast(sp, sp.level ? (freeLeft(sp) > 0 ? sp.level : higher[0] ?? sp.level) : 0)} />
                   {!off && higher.length > 1 && (
                     <span className="ab-up">{higher.map((l) => <button key={l} title={`conjurar com espaço de ${l}º nível${sp.higher ? ': ' + sp.higher : ''}`} onClick={() => cast(sp, l)}>{l}º</button>)}</span>
                   )}
@@ -292,6 +367,10 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           return <Opt label={`⚔ ${offItem!.name} (mão esquerda)`} off={bw || needs} desc={<>Combater com Duas Armas: depois de atacar com uma arma leve na mão direita, ataca com a arma leve da esquerda usando a ação bônus.<br />{attackDesc(c, 'off', info)}</>} sub={`${fmtMod(info.toHit)} · ${info.damage}${c.styles?.includes('Combate com Duas Armas') && info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`}
             onClick={() => setStep({ kind: 'attack', weapon: 'off', label: `${offItem!.name} (mão esquerda)`, range: info.range, longRange: info.longRange, hostile: true })} />;
         })()}
+        {undeadLv > 0 && <Opt label="💀 Forma do Pavor" off={bw || (c.effects?.some((e) => e.dread) ? 'já está na forma' : (c.used?.dread ?? 0) >= c.prof ? 'sem usos (volta no descanso longo)' : '')}
+          sub={`1d10+${undeadLv} PV temporários · ${c.prof - (c.used?.dread ?? 0)}/${c.prof} usos`}
+          desc="Bruxo do Morto-vivo: por 1 minuto ganha PV temporários, fica imune a medo e, uma vez por turno, quem você acertar testa Sabedoria ou fica amedrontado até o fim do seu próximo turno."
+          onClick={() => { send({ t: 'act', id: c.id, act: 'dread', bonus: true }); close(); }} />}
         {fighter && <Opt label="❤ Retomar o Fôlego" off={bw || ((c.used?.secondWind ?? 0) >= 1 ? 'já usado (volta no descanso)' : '')} sub={`recupera 1d10+${classLevel(c, 'fighter')} PV`} desc="Guerreiro: com a ação bônus, recupera 1d10 + nível de guerreiro em PV. Uma vez; volta num descanso curto ou longo."  onClick={() => { send({ t: 'act', id: c.id, act: 'secondWind' }); close(); }} />}
         {rogue && <>
           <Opt label="» Disparada (Ação Ardilosa)" off={inFight ? bw : 'só em combate'} desc="Ladino: a Ação Ardilosa deixa usar Disparada, Desengajar ou Esconder com a ação bônus. Disparada soma de novo o seu deslocamento neste turno."  sub={`+${m(c.speed / 5)} de deslocamento`} onClick={() => { send({ t: 'act', id: c.id, act: 'dash', bonus: true }); close(); }} />
@@ -306,7 +385,25 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
           <Opt key={sp.id} label={`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${sp.level}º)` : ''}`} sub={spellLine(sp, c)} off={spellOff(sp)} desc={spellDesc(sp)}
             onClick={() => cast(sp, sp.level ? slotChoices(c, sp.level).find((s) => s.left > 0)?.level ?? sp.level : 0)} />
         ))}
-        {!offhandReady(c) && !fighter && !rogue && !(potionBonus && potions.length) && !bonusSpells.length && (
+        {!rogue && myPromo?.bonusDisengage && (
+          <Opt label="↶ Desengajar (peça)" off={inFight ? bw : 'só em combate'} sub="sair sem ataques de oportunidade" desc={`Promovido a ${myPromo.name}: Desengajar com a ação bônus.`} onClick={() => { send({ t: 'act', id: c.id, act: 'disengage', bonus: true }); close(); }} />
+        )}
+        {lvB > 0 && <>
+          <div className="ab-lvl">♟ Mestre do Tabuleiro <SorceryPips c={c} /></div>
+          {(Object.keys(PIECES) as Piece[]).map((p) => {
+            const d = PIECES[p];
+            const queenUsed = p === 'queen' && (c.used?.queen ?? 0) >= 1;
+            return <Opt key={p} label={`${d.icon} Promoção: ${d.name}`} sub={`${d.cost} ponto${d.cost > 1 ? 's' : ''} · ${d.short}`}
+              off={bw || (queenUsed ? 'Rainha já usada (volta no descanso longo)' : sorceryLeft(c) < d.cost ? 'pontos insuficientes' : '')}
+              desc={<>Ação bônus, aliado a até 18 m, dura 1 minuto. {d.short}.{lvB >= 6 && <><br /><b>Especial (+1 ponto):</b> {d.special}.</>}{lvB >= 18 ? <div className="dim">Rei Absoluto: várias peças em jogo ao mesmo tempo.</div> : <div className="dim">Só uma peça sua em jogo por vez: promover outro aliado encerra a anterior.</div>}</>}
+              onClick={() => { setStep({ kind: 'promote', piece: p }); setSpecial(null); setMate(false); }} />;
+          })}
+          {Object.values(g.creatures).filter((t) => promotionOf(t)?.by === c.id).map((t) => (
+            <Opt key={t.id} label={`✕ Encerrar promoção de ${t.name} (${promotionOf(t)!.name})`} sub="grátis · os pontos não voltam" onClick={() => { send({ t: 'unpromote', id: c.id, target: t.id }); close(); }} />
+          ))}
+        </>}
+        {lvB === 0 && sorceryMax(c) > 0 && <div className="dim small">Pontos de feitiçaria <SorceryPips c={c} /></div>}
+        {!offhandReady(c) && !fighter && !rogue && !(potionBonus && potions.length) && !bonusSpells.length && !lvB && !myPromo?.bonusDisengage && (
           <div className="dim">Nada para fazer com a ação bônus agora. (Ela vem de classe, magia ou de beber poção.)</div>
         )}
       </div>
@@ -320,6 +417,9 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         <Opt label="↶ Desengajar" off={fightOnly} desc="Gasta a ação: pelo resto do turno, sair do alcance dos inimigos não provoca ataques de oportunidade."  sub="sair de perto sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage' }); close(); }} />
         <Opt label="◇ Esquivar" off={fightOnly} desc="Gasta a ação: até o começo do seu próximo turno, ataques contra você têm desvantagem se você vê o atacante."  sub="ataques contra você com desvantagem até seu próximo turno" onClick={() => { send({ t: 'act', id: c.id, act: 'dodge' }); close(); }} />
         <Opt label="◌ Esconder" off={aw} desc="Gasta a ação e rola Destreza (Furtividade). O mestre compara com a Percepção de quem procura você."  sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide' }); close(); }} />
+        {lvB >= 6 && <Opt label="♚ Salto do Rei" off={waiting ? notTurn : sorceryLeft(c) < 2 ? 'precisa de 2 pontos de feitiçaria' : ''} sub="2 pontos · sem ação · até 3 m" desc="Salta até 3 m em qualquer direção, por cima de obstáculos e criaturas, sem gastar deslocamento e sem provocar ataques de oportunidade. Depois de clicar, escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'king' } }); }} />}
+        {pieceLeap(c) && <Opt label={pieceLeap(c) === 'knight' ? '♞ Salto do Cavalo' : '♛ Salto da Rainha'} off={waiting ? notTurn : ''} sub={`sem ação · ${pieceLeap(c) === 'knight' ? 'em L' : 'até 3 m'} · uma vez`} desc="Benefício especial da peça: pula por cima de tudo, sem provocar ataques de oportunidade, e termina num espaço livre. Uma vez por promoção. Escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'piece' } }); }} />}
+        {myPromo && <Opt label={`✕ Deixar de ser ${myPromo.name}`} sub="encerra a promoção (grátis)" onClick={() => { send({ t: 'unpromote', id: c.id, target: c.id }); close(); }} />}
         {!potionBonus && potions.map((it) => (
           <Opt key={it.uid} label={`${ITEMS[it.itemId].icon} Beber ${ITEMS[it.itemId].name}`} off={aw} sub="Usar um Objeto" desc={itemDesc(ITEMS[it.itemId])} onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
@@ -422,6 +522,13 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
       </div>
     </div>
   );
+}
+
+/** Pontos de feitiçaria: ● livres, ○ gastos. */
+export function SorceryPips({ c }: { c: Creature }) {
+  const n = sorceryMax(c), l = sorceryLeft(c);
+  if (!n) return null;
+  return <span className="pips" title={`${l} de ${n} pontos de feitiçaria`}>{'●'.repeat(l)}<span className="dim">{'○'.repeat(n - l)}</span></span>;
 }
 
 /** Espaços de magia de um nível: ◆ livres, ◇ gastos. */

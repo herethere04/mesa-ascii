@@ -39,6 +39,20 @@ export interface ItemDef {
   range?: number; // em quadrados (alcance normal)
   // armaduras
   armor?: { base: number; dexMax: number | null; kind: 'light' | 'medium' | 'heavy' | 'shield' };
+  // itens mágicos
+  /** +N para acertar e no dano (armas) ou na CA (armaduras e escudos). */
+  bonus?: number;
+  /** Dano extra ao acertar; `vs` limita a mortos-vivos (e ínferos). */
+  extraDamage?: { dice: string; type: string; vs?: 'undead' | 'undeadFiend' };
+  /** Troca o tipo de dano da arma (Espada Solar: radiante). */
+  damageAs?: string;
+  rarity?: 'comum' | 'incomum' | 'rara' | 'muito rara' | 'lendária' | 'artefato';
+  /** Exige sintonização (texto: "por um clérigo ou paladino bom"). */
+  attune?: string | true;
+  /** Prateada: vence a resistência de licantropos e afins. */
+  silvered?: boolean;
+  /** PV temporários ao derrubar alguém (Lança Sanguinária). */
+  killTempHp?: string;
   // consumíveis
   heal?: string;
   // visual
@@ -131,6 +145,30 @@ export interface Creature {
   concentration?: string;
   /** Efeitos ativos na criatura (Escudo da Fé +2 CA, Bênção, marca do Raio Guiador...). */
   effects?: Effect[];
+  /** Pontos de vida temporários (somem primeiro quando leva dano; não se somam). */
+  tempHp?: number;
+  /** Raça ou linhagem da ficha (dhampir tem a Mordida Vampírica). */
+  raceId?: string;
+  /** Tipo de criatura quando não é Humanoide (Hexblood: Fada). */
+  creatureType?: string;
+  /** Dom Sombrio (Ravenloft). */
+  darkGift?: string;
+  /** Resistências a dano de PJs (raça, subclasse). */
+  resist?: string[];
+  /** Magias de graça por descanso longo (id → usos). */
+  freeSpells?: Record<string, number>;
+  /** CD/ataque próprios de algumas magias (linhagem e Dom Sombrio usam outro atributo). */
+  spellStats?: Record<string, { ability: Ability; dc: number; attack: number }>;
+  /** Pontuação de Estresse: penalidade em ataques, testes e resistências. */
+  stress?: number;
+  /** Maldições persistentes (não somem no descanso). */
+  curses?: { name: string; burden: string; resolution?: string }[];
+  /** Sementes de Medo. */
+  fearSeeds?: string[];
+  /** Níveis de exaustão (0 a 6). */
+  exhaustion?: number;
+  /** Está dentro da névoa mortal (marcado pelo mestre). */
+  inMist?: boolean;
 }
 
 export interface Effect {
@@ -157,6 +195,34 @@ export interface Effect {
   ttlStart?: boolean;
   /** Acaba depois de N finais de turno de `by`. */
   ttlEnds?: number;
+  /** Acaba depois de N finais de turno da própria criatura que tem o efeito. */
+  ttlOwnEnds?: number;
+  /** Deslocamento extra em pés (Cavalo, Rainha). */
+  speed?: number;
+  /** Deslocamento zero enquanto durar (Imobilização). */
+  stuck?: boolean;
+  /** Pode usar Desengajar com a ação bônus. */
+  bonusDisengage?: boolean;
+  /** Dano extra no primeiro acerto de cada turno da criatura (Bispo 1d4, Rainha 1d6). */
+  firstHit?: string;
+  /** Vantagem no primeiro ataque de cada turno (especial do Bispo). */
+  firstAdv?: boolean;
+  /** Desvantagem no próximo ataque (gasta o efeito). */
+  disNext?: boolean;
+  /** Não pode atacar esta criatura (Intimidação). */
+  noAttack?: string;
+  /** Bônus na próxima jogada de ataque (fortalecimento da Mordida Vampírica). */
+  nextBonus?: number;
+  /** Forma do Pavor (bruxo do Morto-vivo): amedronta ao acertar, uma vez por turno. */
+  dread?: boolean;
+  usedTurn?: string;
+  /** Peça de xadrez da Promoção (Mestre do Tabuleiro). */
+  piece?: 'rook' | 'knight' | 'bishop' | 'queen';
+  /** Benefício especial da peça (na Rainha, o da peça escolhida). */
+  special?: 'rook' | 'knight' | 'bishop';
+  /** Salto especial disponível: em L (Cavalo) ou até 3 m (Rainha). */
+  jump?: 'knight' | 'near';
+  jumped?: boolean;
 }
 
 export type TileCode = 'g' | 'd' | 's' | 'w' | '#' | 'b' | ' ';
@@ -231,6 +297,9 @@ export interface CombatState {
   leveledSpell?: boolean;
   /** Usou Desengajar: o movimento deste turno não provoca ataques de oportunidade. */
   disengaged?: boolean;
+  /** Ataques feitos e se já houve acerto neste turno (Bispo: primeiro ataque/acerto). */
+  attacksMade?: number;
+  firstHitDone?: boolean;
 }
 
 export interface Rules {
@@ -255,6 +324,14 @@ export interface Rules {
   potion?: 'bonus' | 'action';
   /** Sair do alcance de um inimigo provoca ataque de oportunidade (padrão: sim). */
   opportunityAttacks?: boolean;
+  /** Campanha gótica: magias não tiram ninguém do domínio (viagem planar, banimento... falham). */
+  domainMagic?: boolean;
+  /** Toque da Morte banido (Dom Sombrio). */
+  banTouchOfDeath?: boolean;
+  /** Estresse: a pontuação vira penalidade em ataques, testes e resistências. */
+  stress?: boolean;
+  /** Névoa mortal: quem começa o turno nela testa Constituição CD 20 ou ganha exaustão. */
+  deadlyMist?: boolean;
 }
 
 export interface LogEntry {
@@ -300,18 +377,21 @@ export interface GameState {
 
 /** Ações que jogadores e mestre pedem ao anfitrião (o mestre). */
 /** Com o que atacar: mão direita, esquerda, arremessar a arma da direita ou o ataque N do bloco. */
-export type AttackKey = 'main' | 'off' | 'thrown' | number;
+export type AttackKey = 'main' | 'off' | 'thrown' | 'bite' | number;
 
 export type Intent =
   | { t: 'move'; id: string; x: number; y: number; force?: boolean }
-  | { t: 'attack'; id: string; target: string; weapon?: AttackKey; reaction?: boolean }
+  | { t: 'attack'; id: string; target: string; weapon?: AttackKey; reaction?: boolean; empower?: 'heal' | 'boost' }
   | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
   | { t: 'openContainer'; id: string; container: string }
   | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }
   | { t: 'equip'; id: string; itemUid: string; slot?: 'mainHand' | 'offHand' }
   | { t: 'swapHands'; id: string }
   | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number }
-  | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind'; bonus?: boolean }
+  | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread'; bonus?: boolean }
+  | { t: 'promote'; id: string; target: string; piece: 'rook' | 'knight' | 'bishop' | 'queen'; special?: 'rook' | 'knight' | 'bishop'; checkmate?: boolean }
+  | { t: 'unpromote'; id: string; target: string }
+  | { t: 'leap'; id: string; x: number; y: number; kind: 'king' | 'piece' }
   | { t: 'unequip'; id: string; slot: Slot }
   | { t: 'useItem'; id: string; itemUid: string }
   | { t: 'dropItem'; id: string; itemUid: string }
@@ -338,6 +418,12 @@ export type Intent =
   | { t: 'dm.setScene'; sceneId: string; movePlayers: boolean }
   | { t: 'dm.newScene'; name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] }
   | { t: 'dm.setWeather'; weather: SceneData['weather'] }
+  | { t: 'dm.stress'; ids: string[]; delta: number }
+  | { t: 'dm.fear'; ids: string[]; dc?: number }
+  | { t: 'dm.mist'; ids: string[]; on: boolean }
+  | { t: 'dm.exhaustion'; ids: string[]; delta: number }
+  | { t: 'dm.curse'; id: string; curse?: { name: string; burden: string; resolution?: string }; remove?: number }
+  | { t: 'dm.tarokka' }
   | { t: 'dm.setAmbient'; ambient: SceneData['ambient'] }
   | { t: 'dm.setMoonlight'; on: boolean }
   | { t: 'dm.setRules'; rules: Rules }

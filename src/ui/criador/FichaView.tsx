@@ -6,8 +6,9 @@ import { ABILITY_NAME, BACKGROUND, DND_CLASS, FEAT, SPELL } from '../../game/dnd
 import {
   ABILITIES, allSkills, arcanumLevels, type CharacterSheet, casterEntries, classLabel, combinedSlots, darkvision, entryClass,
   featsOf, finalAbilities, levelChoices, fmt, grantedClassSpells, hitDice, isMulticlass, mod, pactSlots, proficiencies, profBonus, racialSpells,
-  raceOf, sheetToCreature, spellAttack, spellDc,
+  raceOf, sheetToCreature, spellAttack, spellDc, backgroundFeature,
 } from '../../game/dnd/ficha';
+import { DARK_GIFT } from '../../game/dnd/ravenloft';
 
 // Ficha de personagem completa, montada a partir da CharacterSheet.
 
@@ -135,11 +136,14 @@ export function FichaView({ s }: { s: CharacterSheet }) {
           <Trait key={ch.key + n} name={n} desc={ch.options.find((o) => o.name === n)?.desc ?? ''} tag={ch.label} />
         )))}
         {featsOf(s).map((f, i) => <Trait key={'f' + i + f.id} name={FEAT[f.id].name} desc={FEAT[f.id].desc} tag={`talento · ${f.source}`} />)}
-        {bg && <Trait name={bg.feature.name} desc={bg.feature.desc} tag="antecedente" />}
+        {bg && (() => { const f = backgroundFeature(s)!; return <Trait name={f.name} desc={f.desc} tag="antecedente" />; })()}
+        {s.darkGift && DARK_GIFT[s.darkGift]?.traits.map((t, i) => <Trait key={'g' + i} name={t.name} desc={t.desc} tag={`Dom Sombrio · ${DARK_GIFT[s.darkGift!].name}`} />)}
       </div>
 
-      {(s.personality || s.ideals || s.bonds || s.flaws) && (
+      {(s.personality || s.ideals || s.bonds || s.flaws || s.fearSeeds?.length || Object.keys(s.flavor ?? {}).length > 0) && (
         <div className="small" style={{ marginTop: 8 }}>
+          {Object.entries(s.flavor ?? {}).map(([k, v]) => <div key={k}><span className="dim">{k.replace(/\s*\(d\d+\)$/, '')}:</span> {v}</div>)}
+          {s.fearSeeds?.length ? <div><span className="dim">Sementes de Medo:</span> {s.fearSeeds.join(', ')}</div> : null}
           {s.personality && <div><span className="dim">Personalidade:</span> {s.personality}</div>}
           {s.ideals && <div><span className="dim">Ideais:</span> {s.ideals}</div>}
           {s.bonds && <div><span className="dim">Vínculos:</span> {s.bonds}</div>}

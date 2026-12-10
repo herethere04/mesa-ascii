@@ -52,6 +52,8 @@ export interface UiState {
   view: 'ascii' | 'raw';
   /** Mestre: ver a mesa pela visão desta criatura (névoa e luz como o jogador). */
   dmVisionId: string | null;
+  /** Salto escolhido (Salto do Rei ou da peça): o próximo clique no mapa escolhe a casa. */
+  leap: { id: string; kind: 'king' | 'piece' } | null;
 }
 
 function loadKey(): string {
@@ -93,6 +95,7 @@ export const ui = createStore<UiState>({
   combatPreselect: [],
   view: 'ascii',
   dmVisionId: null,
+  leap: null,
 });
 
 // Eventos efêmeros (dados rolando, avisos, golpes) para animação.

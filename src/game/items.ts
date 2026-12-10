@@ -1,5 +1,6 @@
 import type { ItemDef, ItemInstance } from './types';
 import { ITEMS_PHB } from './dnd/itens';
+import { ITEMS_RAVENLOFT } from './dnd/itens_ravenloft';
 
 // Catálogo de itens baseado no SRD 5.2 (CC-BY-4.0) + alguns itens próprios.
 // O mestre pode dar qualquer um destes a um personagem, NPC ou baú.
@@ -79,6 +80,8 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries(
 
 // Armas, armaduras e equipamento do Livro do Jogador que ainda não existiam no catálogo acima.
 for (const d of ITEMS_PHB) if (!ITEMS[d.id]) ITEMS[d.id] = d;
+// Equipamento e tesouros da campanha de horror gótico.
+for (const d of ITEMS_RAVENLOFT) if (!ITEMS[d.id]) ITEMS[d.id] = d;
 
 let uidCounter = 0;
 export function newUid(prefix = 'i'): string {

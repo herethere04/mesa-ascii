@@ -21,7 +21,7 @@ export interface Subrace {
   /** true no humano variante: ignora o aumento de atributo da raça base. */
   replacesBaseAsi?: boolean;
   /** Ex.: humano variante (+1 em dois atributos à escolha). */
-  asiChoice?: { count: number; amount: number; exclude?: Ability[] };
+  asiChoice?: { count: number; amount: number; exclude?: Ability[]; flex?: boolean };
   speed?: number;
   darkvision?: number;
   skills?: Skill[];
@@ -50,7 +50,8 @@ export interface RaceDef {
   speed: number; // pés
   darkvision: number; // pés (0 = não tem)
   asi: Partial<Abilities>;
-  asiChoice?: { count: number; amount: number; exclude?: Ability[] };
+  /** flex: o mesmo atributo pode ser escolhido duas vezes (+2/+1 ou +1/+1/+1). */
+  asiChoice?: { count: number; amount: number; exclude?: Ability[]; flex?: boolean };
   languages: string[];
   extraLanguages?: number;
   skills?: Skill[];
@@ -65,6 +66,16 @@ export interface RaceDef {
   subraces?: Subrace[];
   spells?: { level: number; spell: string; ability: Ability }[];
   look: { body: BodyKind; scale: number; skins: string[]; hairs: string[] };
+  /** Linhagem de Ravenloft: substitui a raça (aumento +2/+1 ou +1/+1/+1, tamanho e atributo de conjuração à escolha). */
+  lineage?: boolean;
+  /** Tipo de criatura quando não é Humanoide (Hexblood: Fada). */
+  creatureType?: string;
+  /** Resistências a dano (Reborn: veneno). */
+  resist?: string[];
+  /** Magias de graça uma vez por descanso longo (sem gastar espaço). */
+  freeSpells?: { level: number; spell: string }[];
+  /** Livro de origem (para separar o conteúdo de Ravenloft). */
+  source?: string;
 }
 
 // ------------------------------------------------------------------ classes
@@ -86,6 +97,12 @@ export interface Subclass {
   spellcasting?: SpellcastingDef;
   /** Magias sempre preparadas/conhecidas por nível de classe (domínios, juramentos, patronos). */
   bonusSpells?: { level: number; spells: string[] }[];
+  /** Truques ganhos de graça (não contam no total), por nível de classe. */
+  bonusCantrips?: { level: number; spells: string[] }[];
+  /** Resistências a dano ganhas num nível de classe. */
+  resist?: { level: number; types: string[] }[];
+  /** Livro de origem / subclasse da mesa. */
+  source?: string;
 }
 
 export interface SpellcastingDef {
@@ -172,6 +189,13 @@ export interface BackgroundDef {
   equipment: [string, number][];
   gold: number;
   feature: Trait;
+  /** Perícias à escolha (Assombrado: 2 entre Arcanismo, Investigação, Religião e Sobrevivência). */
+  skillChoice?: { count: number; from: Skill[] };
+  /** Observação sobre os idiomas (ex.: um deles exótico). */
+  languageNote?: string;
+  source?: string;
+  /** Tabela própria do antecedente (Evento Aterrador, Primeiro Caso). */
+  table?: { label: string; entries: string[] };
 }
 
 // ------------------------------------------------------------------ talentos

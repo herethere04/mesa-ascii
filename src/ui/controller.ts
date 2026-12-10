@@ -6,6 +6,7 @@ import { findMonster } from '../net/bestiary';
 import { currentCombatant, moveLeft } from '../game/engine';
 import { dist, pathTo, reachable, type Reach } from '../game/grid';
 import { canSee, lightGrid, partyVision, SEEN_GRAY } from '../game/vision';
+import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
 
 // Liga o mouse/teclado às ações do jogo e calcula o que o chão deve destacar.
@@ -146,6 +147,15 @@ function getReach(g: GameState, id: string, feet: number): Reach {
   return reach;
 }
 
+/** Casas do salto escolhido (Salto do Rei ou da peça), se houver. */
+export function leapTargets(g: GameState): { id: string; kind: 'king' | 'piece'; cells: { x: number; y: number }[] } | null {
+  const l = ui.get().leap;
+  const c = l ? g.creatures[l.id] : null;
+  if (!l || !c) return null;
+  const k = l.kind === 'king' ? 'near' : pieceLeap(c);
+  return k ? { ...l, cells: leapCells(g, c, k) } : null;
+}
+
 export function updateView(r: Renderer) {
   const g = shownGame();
   if (!g) return;
@@ -172,6 +182,13 @@ export function updateView(r: Renderer) {
         else v.path = pathTo(reach, u.hoverCell.x, u.hoverCell.y);
       }
     }
+  }
+  const lp = leapTargets(g);
+  if (lp) {
+    const sc = g.scenes[g.activeSceneId];
+    const cost = new Float32Array(sc.w * sc.h).fill(Infinity);
+    for (const p of lp.cells) cost[p.y * sc.w + p.x] = 1;
+    v.reach = cost; v.reachMax = 1; v.path = null; v.targetCell = null;
   }
   // névoa de guerra: jogador vê só o que os personagens dele veem; mestre vê tudo (com a luz marcada)
   applyVision(r);
@@ -232,6 +249,13 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
     return;
   }
 
+  const lp = leapTargets(g);
+  if (lp) {
+    if (lp.cells.some((q) => q.x === x && q.y === y)) { send({ t: 'leap', id: lp.id, x, y, kind: lp.kind }); ui.set({ leap: null }); }
+    else events.emit({ k: 'toast', to: 'all', text: 'Escolha uma das casas destacadas (Esc cancela o salto).', tone: 'info' });
+    updateView(r);
+    return;
+  }
   const c = creatureAt(g, x, y);
   const box = containerAt(g, x, y);
   const sel = u.selectedId ? g.creatures[u.selectedId] : null;

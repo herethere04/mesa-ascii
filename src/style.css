@@ -702,3 +702,7 @@ button.wide { width: 100%; margin-top: 6px; }
 .ab-desc b { color: var(--gold); font-weight: normal; }
 .ab-btns button.ab-desel { width: 28px; padding: 0; color: var(--red); border-color: #7a2a24; font-size: 14px; line-height: 1; }
 .ab-btns button.ab-desel:hover { background: rgba(255, 90, 74, 0.15); border-color: var(--red); color: #ff6a5a; }
+.ab-toggles { display: flex; flex-direction: column; gap: 3px; padding: 4px 6px; font-size: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.ab-toggles label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.ab-toggles input { accent-color: var(--gold); }
+.cr-roll { padding: 0 6px; margin-left: 6px; font-size: 12px; line-height: 18px; }

@@ -75,6 +75,11 @@ npm run build      # checagem de tipos + build de produção em dist/
   ataque de oportunidade, Ataque Extra, estilos de luta, escolher o que vai em cada mão, descanso.
 - Câmera: jogador com câmera fixa que segue o próprio personagem (só zoom); mestre com câmera livre e
   opção "ver pela visão do selecionado".
+- Campanha de horror gótico (regras em `Curse_of_Strahd.md`, fora do repositório): subclasse da mesa
+  Mestre do Tabuleiro (feiticeiro, peças de xadrez, saltos e Xeque-Mate), Colégio dos Espíritos e patrono
+  Morto-vivo, linhagens Dhampir/Hexblood/Reborn, 8 Dons Sombrios, antecedentes Assombrado e Investigador,
+  tabelas de horror, Sementes de Medo, itens mágicos da campanha e menu "Horror" do mestre (estresse,
+  exaustão, Teste de Medo, névoa mortal, maldições, leitura das cartas).
 
 ## Arquitetura
 ```
@@ -130,6 +135,11 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-08 | Arma arremessada vai para o chão ao lado do alvo (saco "Itens no chão") | Segue a regra de que a arma sai da mão; recuperar é saquear o chão, sem mecânica nova. |
 | 2026-12-08 | Criaturas do mestre seguem a mesma economia de turno dos jogadores | Pedido do dono: o monstro faz só o que a ficha permite. |
 | 2026-12-08 | Ataques Múltiplos contam a quantidade pelo texto do bloco, sem conferir quais ataques | Cobre todo o bestiário sem campo novo; a combinação (mordida + garras) fica com o mestre. |
+| 2026-12-09 | Mestre do Tabuleiro com 2 pontos de feitiçaria no 1º nível; promoção dura 10 turnos de quem promove; Xeque-Mate volta em 7 rodadas | O homebrew não dá pontos no 1º nível e sem eles a subclasse não faz nada; tempos em rodadas cabem no motor de turnos. |
+| 2026-12-09 | Ameaça das peças bloqueada por paredes, não por criaturas; saltos não gastam deslocamento | Leitura mais simples e generosa do homebrew; fica fácil de ver no mapa. |
+| 2026-12-09 | Névoa mortal marcada pelo mestre por criatura (não é área no mapa) | A névoa cerca o domínio inteiro; quem decide quem está nela é o mestre. |
+| 2026-12-09 | Regras da campanha (magia do domínio, Toque da Morte banido, estresse, névoa) como regras da sala, ligadas por padrão | Seguem o md da mesa, mas podem ser desligadas em outras campanhas. |
+| 2026-12-09 | Dados de Ravenloft em resumo próprio e sem nomes próprios da aventura | Material com direitos autorais e repositório público. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -298,15 +308,37 @@ transmite o novo `GameState` → todos re-renderizam.
   aberto) tiram a seleção.
 - Testado: motor (esqueleto 1, troll 3, múmia 1 ataque por ação) e navegador.
 
+### 2026-12-09: campanha de horror gótico (regras da mesa, Mestre do Tabuleiro, Ravenloft)
+- `Curse_of_Strahd.md` (campanha e regras da mesa) fica na raiz junto com os livros e entrou no `.gitignore`.
+- Mestre do Tabuleiro (`tabuleiro.ts`): Torre, Cavalo, Bispo e Rainha com especiais, Xeque-Mate, Salto do Rei
+  e salto das peças pelo mapa (casas destacadas), pontos de feitiçaria na barra. PV temporários no motor.
+- Linhagens Dhampir (mordida com +PV/+bônus), Hexblood (magias grátis), Reborn; bônus +2/+1 ou +1/+1/+1;
+  tamanho Médio/Pequeno. 8 Dons Sombrios com efeito do 1 natural, Golpe Sombrio, Cacofonia, truques e
+  magias grátis; Toque da Morte banido por regra da sala.
+- Subclasses Colégio dos Espíritos (bardo) e O Morto-vivo (bruxo, Forma do Pavor na ação bônus).
+- Antecedentes Assombrado (duas versões) e Investigador, características alternativas, tabelas de horror,
+  Sementes de Medo, bugigangas góticas e de horror no criador; ficha mostra dom, medos e sabores.
+- Itens: Espada Solar, Sol de Platina, Fêmur da Santa Mártir, Lança Sanguinária, armas prateadas, estaca,
+  água benta e outros (bônus mágico, dano extra contra mortos-vivos, dano convertido).
+- Motor: magia do domínio (falha/avisos), estresse como penalidade, exaustão com efeitos, névoa mortal
+  (Con CD 20 por turno), Teste de Medo, maldições, leitura das cartas só para o mestre.
+- Testado: motor por script (tabuleiro, mordida, sombra, toque banido, pavor, magias grátis, névoa,
+  Espada Solar) e navegador (criador completo de um Dhampir bruxo e menu Horror do mestre).
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
 - Chuva, editor de mapa e formulário de regras da casa após o polimento visual.
 - Close de cada modelo novo no ASCII.
 - Marcas de alcance/caminho/alvo no modo 3D durante um combate.
+- Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
 - [ ] Testar o modo Online com amigos e tratar reconexão/queda do host.
+- [ ] Ravenloft só em texto: Contos do Além (tabela do Colégio dos Espíritos), Sessão Espiritual, Casca
+      Necrótica e Projeção Espiritual, d6 do Reborn, Ser Simbiótico, Observadores; contar o limite de 4 Dons
+      Sombrios na mesa; exaustão 4 (PV máx. pela metade) e 6 (morte).
+- [ ] Classe personalizável (um jogador pensou em homebrew).
 - [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
 - [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
 - [ ] Revisar de perto cada modelo no ASCII e ajustar proporções.

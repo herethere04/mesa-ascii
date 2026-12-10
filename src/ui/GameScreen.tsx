@@ -66,6 +66,8 @@ export function GameScreen() {
       if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
       const k = e.key.toLowerCase();
       const u = ui.get();
+      // Esc cancela o salto escolhido antes de tudo
+      if (k === 'escape' && u.leap) { ui.set({ leap: null }); return; }
       // Esc com nada aberto: o mestre tira a seleção
       if (k === 'escape' && app.get().role === 'dm' && u.selectedId && u.panel === 'none' && !u.contextMenu && u.tool === 'select'
         && !document.querySelector('.ab-pop, .dm-fly')) ui.set({ selectedId: null });

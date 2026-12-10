@@ -202,6 +202,9 @@ export function knownSpells(c: Creature): { cantrips: SpellDef[]; spells: SpellD
 /** CD e ataque da classe que conjura a magia (multiclasse). */
 export function castingStats(c: Creature, sp: SpellDef): { dc: number; attack: number; ability: string } {
   const sc = c.spellcasting!;
+  // magias da linhagem e do Dom Sombrio usam o atributo escolhido para elas
+  const own = c.spellStats?.[sp.id];
+  if (own) return own;
   const src = sc.sources?.find((x) => sp.classes.some((id) => DND_CLASS[id]?.name === x.className));
   return src ? { dc: src.dc, attack: src.attack, ability: src.ability } : { dc: sc.dc, attack: sc.attack, ability: sc.ability };
 }

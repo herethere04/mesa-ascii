@@ -190,12 +190,12 @@ export function armorClass(c: Creature): number {
   const off = c.equipment.offHand;
   let ac = 10 + dex;
   const a = chest ? ITEMS_ARMOR(chest.itemId) : undefined;
-  if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax));
+  if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax)) + (ITEMS[chest!.itemId]?.bonus ?? 0);
   else if (c.unarmored) ac = 10 + dex + mod(c.abilities[c.unarmored]);
   else if (c.className === 'Bárbaro') ac = 10 + dex + mod(c.abilities.con);
   if (c.naturalAc && (!a || c.naturalAc > ac)) ac = c.naturalAc;
   const s = off ? ITEMS_ARMOR(off.itemId) : undefined;
-  if (s && s.kind === 'shield') ac += s.base;
+  if (s && s.kind === 'shield') ac += s.base + (ITEMS[off!.itemId]?.bonus ?? 0);
   // Estilo de Luta Defesa: +1 vestindo armadura; magias como Escudo da Fé
   if (a && a.kind !== 'shield' && c.styles?.includes('Defesa')) ac += 1;
   for (const e of c.effects ?? []) ac += e.ac ?? 0;

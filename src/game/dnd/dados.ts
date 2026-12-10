@@ -8,6 +8,7 @@ import { RACES as RACE_LIST } from './racas';
 import { BACKGROUNDS as BG_LIST } from './antecedentes';
 import { FEATS as FEAT_LIST } from './talentos';
 import { ITEMS_PHB } from './itens';
+import { LINEAGES, RAVENLOFT_BACKGROUNDS } from './ravenloft';
 
 // Índice de todos os dados de regras (Livro do Jogador 2014).
 
@@ -16,10 +17,10 @@ const ORDER = ['fighter', 'barbarian', 'paladin', 'ranger', 'rogue', 'monk', 'ba
 export const DND_CLASSES: ClassDefFull[] = [...CLASSES_A, ...CLASSES_B].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 export const DND_CLASS: Record<string, ClassDefFull> = Object.fromEntries(DND_CLASSES.map((c) => [c.id, c]));
 
-export const RACES: RaceDef[] = RACE_LIST;
+export const RACES: RaceDef[] = [...RACE_LIST, ...LINEAGES];
 export const RACE: Record<string, RaceDef> = Object.fromEntries(RACES.map((r) => [r.id, r]));
 
-export const BACKGROUNDS: BackgroundDef[] = BG_LIST;
+export const BACKGROUNDS: BackgroundDef[] = [...BG_LIST, ...RAVENLOFT_BACKGROUNDS];
 export const BACKGROUND: Record<string, BackgroundDef> = Object.fromEntries(BACKGROUNDS.map((b) => [b.id, b]));
 
 export const FEATS: FeatDef[] = FEAT_LIST;

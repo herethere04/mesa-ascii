@@ -13,6 +13,9 @@ import {
   syncSheet, totalLevel, WILDCARD_LABEL, wildcardOptions, XP_TABLE,
 } from '../../game/dnd/ficha';
 import type { SpellDef } from '../../game/dnd/tipos';
+import {
+  BG_FEATURES, DARK_GIFT, DARK_GIFTS, FEAR_SEEDS, GOTHIC_TRINKETS, HORROR_BONDS, HORROR_FLAWS, HORROR_IDEALS, HORROR_TRAITS, HORROR_TRINKETS, LINEAGE_ABILITIES,
+} from '../../game/dnd/ravenloft';
 import { FichaView } from './FichaView';
 import { Progressao } from './Progressao';
 
@@ -24,6 +27,8 @@ const STEP_LABEL: Record<StepId, string> = {
   race: 'Raça', class: 'Classe e nível', abilities: 'Atributos', background: 'Antecedente', skills: 'Perícias e escolhas',
   equipment: 'Equipamento', spells: 'Magias', details: 'Detalhes', sheet: 'Ficha',
 };
+const pickOne = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
+const dieOf = (n: number) => `d${n}`;
 const ORD = ['1º', '2º', '3º', '4º', '5º', '6º', '7º', '8º', '9º'];
 
 type Patch = (p: Partial<CharacterSheet>) => void;
@@ -59,6 +64,8 @@ export function problems(s: CharacterSheet): Partial<Record<StepId, string[]>> {
   }
   const choice = sub?.asiChoice ?? race?.asiChoice;
   if (choice && s.asiPicks.length < choice.count) add('abilities', `Escolha ${choice.count} atributo(s) para o bônus racial.`);
+  if (choice?.flex && ABILITIES.some((a) => s.asiPicks.filter((x) => x === a).length > 2)) add('abilities', 'Bônus da linhagem: no máximo +2 num atributo.');
+  if (s.darkGift && !DARK_GIFT[s.darkGift]) add('race', 'Dom Sombrio desconhecido.');
   if (s.method === 'pointbuy') {
     const spent = ABILITIES.reduce((t, a) => t + (POINT_COST[s.base[a]] ?? 99), 0);
     if (spent > POINT_BUDGET) add('abilities', 'Pontos gastos acima de 27.');
@@ -220,7 +227,10 @@ function RaceStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
           <div className="serif gold big">{race.name}</div>
           <div className="small">{race.desc}</div>
           <div className="chips small">
-            <span>Tamanho: {race.size}</span>
+            <span>Tamanho: {race.lineage && sub ? sub.name : race.size}</span>
+            {race.creatureType && <span>Tipo: {race.creatureType}</span>}
+            {race.resist?.length ? <span>Resistência: {race.resist.join(', ')}</span> : null}
+            {race.source && <span className="dim">{race.source}</span>}
             <span>Deslocamento: {(sub?.speed ?? race.speed) / 5 * 1.5} m</span>
             {(sub?.darkvision ?? race.darkvision) > 0 && <span>Visão no escuro: {(sub?.darkvision ?? race.darkvision) / 5 * 1.5} m</span>}
             {asiText(race.asi) && !sub?.replacesBaseAsi && <span>{asiText(race.asi)}</span>}
@@ -228,6 +238,12 @@ function RaceStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
             <span>Idiomas: {race.languages.join(', ')}{race.extraLanguages ? ` + ${race.extraLanguages}` : ''}</span>
           </div>
           <TraitList traits={race.traits} />
+          {race.freeSpells?.length ? (
+            <div className="row small" style={{ marginTop: 6 }}>
+              <span>Atributo de conjuração da linhagem:</span>
+              {LINEAGE_ABILITIES.map((a) => <button key={a} className={(s.lineageAbility ?? 'cha') === a ? 'on' : ''} onClick={() => patch({ lineageAbility: a })}>{ABILITY_NAME[a]}</button>)}
+            </div>
+          ) : null}
           {race.subraces && race.subraces.length > 0 && (
             <>
               <h4 style={{ marginTop: 10 }}>{race.subraceLabel ?? 'Sub-raça'}</h4>
@@ -243,6 +259,80 @@ function RaceStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
           )}
         </div>
       )}
+      <DarkGiftPicker s={s} patch={patch} />
+    </div>
+  );
+}
+
+/** Dom Sombrio (Ravenloft): opcional, qualquer raça. Na nossa mesa, no máximo 4 personagens e sem Toque da Morte. */
+function DarkGiftPicker({ s, patch }: { s: CharacterSheet; patch: Patch }) {
+  const gift = s.darkGift ? DARK_GIFT[s.darkGift] : undefined;
+  const flavor = s.flavor ?? {};
+  const setFlavor = (k: string, v: string | undefined) => {
+    const f = { ...flavor };
+    if (v === undefined) delete f[k]; else f[k] = v;
+    patch({ flavor: f });
+  };
+  const pick = (id?: string) => {
+    const f = { ...flavor };
+    for (const g of DARK_GIFTS) { delete f[g.flavor.label]; if (g.extra) delete f[g.extra.label]; }
+    patch({ darkGift: id, giftAbility: id ? s.giftAbility ?? 'cha' : undefined, flavor: f, skills: [] });
+  };
+  const usesAbility = !!(gift?.cantrips?.length || gift?.freeSpells?.length);
+  return (
+    <div style={{ marginTop: 14 }}>
+      <h4>Dom Sombrio (opcional)</h4>
+      <div className="hint">
+        Uma marca das trevas, de qualquer raça. Regra da mesa: no máximo 4 personagens com Dom Sombrio, e o Toque da Morte é banido (o mestre pode liberar nas regras da sala).
+        Escolher ou trocar o dom limpa as perícias já marcadas.
+      </div>
+      <div className="row">
+        <button className={!gift ? 'on' : ''} onClick={() => pick(undefined)}>Nenhum</button>
+        {DARK_GIFTS.map((g) => (
+          <button key={g.id} className={s.darkGift === g.id ? 'on' : ''} title={g.en} onClick={() => pick(g.id)}>
+            {g.name}{g.id === 'touch_of_death' ? ' (banido)' : ''}
+          </button>
+        ))}
+      </div>
+      {gift && (
+        <div className="cr-detail">
+          <div className="serif gold big">{gift.name} <span className="small dim">({gift.en})</span></div>
+          <div className="small">{gift.desc}</div>
+          {gift.id === 'touch_of_death' && <div className="small" style={{ color: 'var(--blood, #c33)' }}>Banido na nossa mesa: só funciona se o mestre desligar a regra.</div>}
+          <TraitList traits={gift.traits} />
+          {usesAbility && (
+            <div className="row small" style={{ marginTop: 6 }}>
+              <span>Atributo de conjuração do dom:</span>
+              {LINEAGE_ABILITIES.map((a) => <button key={a} className={(s.giftAbility ?? 'cha') === a ? 'on' : ''} onClick={() => patch({ giftAbility: a })}>{ABILITY_NAME[a]}</button>)}
+            </div>
+          )}
+          {[gift.flavor, gift.extra].filter(Boolean).map((t) => (
+            <RollTable key={t!.label} label={t!.label} entries={t!.entries} value={flavor[t!.label]} onChange={(v) => setFlavor(t!.label, v)} />
+          ))}
+          {gift.nat1 && (
+            <div className="small dim" style={{ marginTop: 4 }}>
+              <b>{gift.nat1.label}</b> (rolado pelo jogo quando sai 1 natural): {gift.nat1.entries.map((e, i) => `${i + 1}. ${e.t}`).join(' · ')}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Tabela de sabor: rolar ou escolher uma linha. */
+function RollTable({ label, entries, value, onChange }: { label: string; entries: string[]; value?: string; onChange: (v: string | undefined) => void }) {
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div className="row small">
+        <b className="gold">{label}</b>
+        <button onClick={() => onChange(pickOne(entries))}>🎲 Rolar {dieOf(entries.length)}</button>
+        {value && <button onClick={() => onChange(undefined)}>✕</button>}
+      </div>
+      <select value={value ?? ''} onChange={(e) => onChange(e.target.value || undefined)} style={{ maxWidth: '100%' }}>
+        <option value="">— escolher —</option>
+        {entries.map((t, i) => <option key={i} value={t}>{i + 1}. {t}</option>)}
+      </select>
     </div>
   );
 }
@@ -474,8 +564,8 @@ function AbilityStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
       </table>
       {choice && (
         <>
-          <h4 style={{ marginTop: 10 }}>Bônus racial à escolha: +{choice.amount} em {choice.count}</h4>
-          <div className="row">
+          <h4 style={{ marginTop: 10 }}>{choice.flex ? 'Bônus da linhagem: +2 e +1, ou +1 em três' : `Bônus racial à escolha: +${choice.amount} em ${choice.count}`}</h4>
+          {choice.flex ? <FlexAsi s={s} patch={patch} /> : <div className="row">
             {ABILITIES.filter((a) => !choice.exclude?.includes(a)).map((a) => {
               const on = s.asiPicks.includes(a);
               return (
@@ -484,10 +574,47 @@ function AbilityStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
                 </button>
               );
             })}
-          </div>
+          </div>}
         </>
       )}
       <AsiPicker s={s} patch={patch} />
+    </div>
+  );
+}
+
+/** Linhagens (Ravenloft): +2 num atributo e +1 noutro, ou +1 em três diferentes. Guarda como [a, a, b] ou [a, b, c]. */
+function FlexAsi({ s, patch }: { s: CharacterSheet; patch: Patch }) {
+  const dup = s.asiPicks.find((a, i) => s.asiPicks.indexOf(a) !== i);
+  const [mode, setMode] = useState<'21' | '111'>(dup || !s.asiPicks.length ? '21' : '111');
+  const two = dup ?? '', one = dup ? s.asiPicks.find((a) => a !== dup) ?? '' : '';
+  const set21 = (p2: string, p1: string) => patch({ asiPicks: [p2, p2, p1].filter(Boolean) as Ability[] });
+  return (
+    <div>
+      <div className="row">
+        <button className={mode === '21' ? 'on' : ''} onClick={() => { setMode('21'); patch({ asiPicks: [] }); }}>+2 / +1</button>
+        <button className={mode === '111' ? 'on' : ''} onClick={() => { setMode('111'); patch({ asiPicks: [] }); }}>+1 / +1 / +1</button>
+      </div>
+      {mode === '21' ? (
+        <div className="row">
+          <label className="small">+2 em</label>
+          <select value={two} onChange={(e) => set21(e.target.value, one === e.target.value ? '' : one)}>
+            <option value="">—</option>
+            {ABILITIES.map((a) => <option key={a} value={a}>{ABILITY_NAME[a]}</option>)}
+          </select>
+          <label className="small">+1 em</label>
+          <select value={one} disabled={!two} onChange={(e) => set21(two, e.target.value)}>
+            <option value="">—</option>
+            {ABILITIES.filter((a) => a !== two).map((a) => <option key={a} value={a}>{ABILITY_NAME[a]}</option>)}
+          </select>
+        </div>
+      ) : (
+        <div className="row">
+          {ABILITIES.map((a) => {
+            const on = s.asiPicks.includes(a);
+            return <button key={a} className={on ? 'on' : ''} onClick={() => patch({ asiPicks: on ? s.asiPicks.filter((x) => x !== a) : [...s.asiPicks, a].slice(-3) })}>{ABILITY_NAME[a]}</button>;
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -550,19 +677,35 @@ function BackgroundStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
   return (
     <div>
       <h4>Escolha o antecedente</h4>
-      <Cards items={BACKGROUNDS} value={s.background} onPick={(id) => patch({ background: id, skills: s.skills.filter((k) => !BACKGROUND[id].skills.includes(k)) })}
-        sub={(b) => b.skills.map((k) => SKILL_LABEL[k]).join(', ')} />
+      <Cards items={BACKGROUNDS} value={s.background}
+        onPick={(id) => patch({ background: id, skills: BACKGROUND[id].skillChoice || BACKGROUND[s.background]?.skillChoice ? [] : s.skills.filter((k) => !BACKGROUND[id].skills.includes(k)) })}
+        sub={(b) => [b.skills.map((k) => SKILL_LABEL[k]).join(', '), b.skillChoice ? `${b.skillChoice.count} à escolha` : '', b.source ?? ''].filter(Boolean).join(' · ')} />
       {bg && (
         <div className="cr-detail">
           <div className="serif gold big">{bg.name}</div>
           <div className="small">{bg.desc}</div>
           <div className="chips small">
-            <span>Perícias: {bg.skills.map((k) => SKILL_LABEL[k]).join(', ')}</span>
+            {bg.skills.length > 0 && <span>Perícias: {bg.skills.map((k) => SKILL_LABEL[k]).join(', ')}</span>}
+            {bg.skillChoice && <span>Perícias: {bg.skillChoice.count} entre {bg.skillChoice.from.map((k) => SKILL_LABEL[k]).join(', ')}</span>}
             {bg.tools.length > 0 && <span>Ferramentas: {bg.tools.join(', ')}</span>}
-            {bg.languages > 0 && <span>Idiomas: +{bg.languages}</span>}
+            {bg.languages > 0 && <span>Idiomas: +{bg.languages}{bg.languageNote ? ` (${bg.languageNote})` : ''}</span>}
             <span>{bg.gold} po</span>
           </div>
-          <div className="small"><b className="gold">{bg.feature.name}.</b> {bg.feature.desc}</div>
+          {(() => {
+            const f = BG_FEATURES.find((x) => x.name === s.bgFeature) ?? bg.feature;
+            return <div className="small"><b className="gold">{f.name}.</b> {f.desc}</div>;
+          })()}
+          <div className="row small" style={{ marginTop: 4 }}>
+            <span>Característica:</span>
+            <select value={s.bgFeature ?? ''} onChange={(e) => patch({ bgFeature: e.target.value || undefined })}>
+              <option value="">{bg.feature.name} (do antecedente)</option>
+              {BG_FEATURES.map((f) => <option key={f.name} value={f.name}>{f.name} (Ravenloft)</option>)}
+            </select>
+          </div>
+          {bg.table && (
+            <RollTable label={bg.table.label} entries={bg.table.entries} value={s.flavor?.[bg.table.label]}
+              onChange={(v) => { const f = { ...(s.flavor ?? {}) }; if (v) f[bg.table!.label] = v; else delete f[bg.table!.label]; patch({ flavor: f }); }} />
+          )}
           <div className="small dim" style={{ marginTop: 4 }}>Equipamento: {bg.equipment.map(([id, q]) => `${ITEMS[id]?.name ?? id}${q > 1 ? ` ×${q}` : ''}`).join(', ')}</div>
         </div>
       )}
@@ -583,7 +726,7 @@ function SkillStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
   const choices = levelChoices(s);
   const expNeed = choices.filter((c) => c.kind === 'expertise').reduce((t, c) => t + c.count, 0);
   const prof = [...new Set([...fixed, ...s.skills])];
-  const extraLang = (race?.extraLanguages ?? 0) + (sub?.extraLanguages ?? 0) + (BACKGROUND[s.background]?.languages ?? 0);
+  const extraLang = (race?.extraLanguages ?? 0) + (sub?.extraLanguages ?? 0) + (BACKGROUND[s.background]?.languages ?? 0) + (s.darkGift ? DARK_GIFT[s.darkGift]?.extraLanguages ?? 0 : 0);
   const baseLang = race?.languages ?? ['Comum'];
   const chosenLang = s.languages.filter((l) => !baseLang.includes(l));
   const feat = FEATS.find((f) => f.id === s.feat);
@@ -657,6 +800,7 @@ function SkillStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
 
       <h4 style={{ marginTop: 10 }}>Idiomas</h4>
       <div className="small">{baseLang.join(', ')}{extraLang > 0 ? ` + escolha ${extraLang}:` : ''}</div>
+      {BACKGROUND[s.background]?.languageNote && <div className="hint">Antecedente: {BACKGROUND[s.background].languageNote}.</div>}
       {extraLang > 0 && (
         <div className="row">
           {LANGUAGES.filter((l) => !baseLang.includes(l)).map((l) => {
@@ -852,14 +996,47 @@ function DetailStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
           </div>
         </>
       )}
-      <label>Traços de personalidade</label>
+      <div className="hint">🎲 rola nas tabelas de horror (d12) do guia de Ravenloft; o texto continua editável.</div>
+      <label>Traços de personalidade <RollBtn onRoll={() => patch({ personality: cap(pickOne(HORROR_TRAITS)) })} /></label>
       <textarea rows={2} value={s.personality ?? ''} onChange={(e) => patch({ personality: e.target.value })} />
       <div className="row2">
-        <div><label>Ideais</label><textarea rows={2} value={s.ideals ?? ''} onChange={(e) => patch({ ideals: e.target.value })} /></div>
-        <div><label>Vínculos</label><textarea rows={2} value={s.bonds ?? ''} onChange={(e) => patch({ bonds: e.target.value })} /></div>
+        <div><label>Ideais <RollBtn onRoll={() => patch({ ideals: pickOne(HORROR_IDEALS) })} /></label><textarea rows={2} value={s.ideals ?? ''} onChange={(e) => patch({ ideals: e.target.value })} /></div>
+        <div><label>Vínculos <RollBtn onRoll={() => patch({ bonds: cap(pickOne(HORROR_BONDS)) })} /></label><textarea rows={2} value={s.bonds ?? ''} onChange={(e) => patch({ bonds: e.target.value })} /></div>
       </div>
-      <label>Defeitos</label>
+      <label>Defeitos <RollBtn onRoll={() => patch({ flaws: cap(pickOne(HORROR_FLAWS)) })} /></label>
       <textarea rows={2} value={s.flaws ?? ''} onChange={(e) => patch({ flaws: e.target.value })} />
+      <label>Sementes de Medo (até 3) <RollBtn onRoll={() => { const free = FEAR_SEEDS.filter((x) => !(s.fearSeeds ?? []).includes(x)); if ((s.fearSeeds?.length ?? 0) < 3 && free.length) patch({ fearSeeds: [...(s.fearSeeds ?? []), pickOne(free)] }); }} /></label>
+      <div className="hint">O que mais assusta o personagem. O mestre usa nos Testes de Medo.</div>
+      <div className="row">
+        {[...new Set([...FEAR_SEEDS, ...(s.fearSeeds ?? [])])].map((f) => {
+          const on = s.fearSeeds?.includes(f);
+          return <button key={f} className={on ? 'on' : ''} onClick={() => patch({ fearSeeds: on ? s.fearSeeds!.filter((x) => x !== f) : [...(s.fearSeeds ?? []), f].slice(-3) })}>{f}</button>;
+        })}
+      </div>
+      <FearInput onAdd={(t) => patch({ fearSeeds: [...(s.fearSeeds ?? []).filter((x) => x !== t), t].slice(-3) })} />
+      <label>Bugiganga</label>
+      <div className="row small">
+        <button onClick={() => patch({ flavor: { ...(s.flavor ?? {}), Bugiganga: pickOne(GOTHIC_TRINKETS) } })}>🎲 Gótica (d{GOTHIC_TRINKETS.length})</button>
+        <button onClick={() => patch({ flavor: { ...(s.flavor ?? {}), Bugiganga: pickOne(HORROR_TRINKETS) } })}>🎲 De horror (d{HORROR_TRINKETS.length})</button>
+      </div>
+      <input value={s.flavor?.Bugiganga ?? ''} placeholder="role ou escreva" onChange={(e) => { const f = { ...(s.flavor ?? {}) }; if (e.target.value) f.Bugiganga = e.target.value; else delete f.Bugiganga; patch({ flavor: f }); }} />
+    </div>
+  );
+}
+
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.');
+
+function RollBtn({ onRoll }: { onRoll: () => void }) {
+  return <button type="button" className="cr-roll" title="Rolar na tabela" onClick={onRoll}>🎲</button>;
+}
+
+function FearInput({ onAdd }: { onAdd: (t: string) => void }) {
+  const [t, setT] = useState('');
+  const add = () => { if (t.trim()) { onAdd(t.trim().slice(0, 40)); setT(''); } };
+  return (
+    <div className="row">
+      <input value={t} placeholder="outro medo…" onChange={(e) => setT(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+      <button onClick={add} disabled={!t.trim()}>Adicionar</button>
     </div>
   );
 }

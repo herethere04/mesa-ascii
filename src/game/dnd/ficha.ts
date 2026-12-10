@@ -2,6 +2,7 @@ import type { Abilities, Ability, Creature, ItemInstance, Skill, Slot } from '..
 import { ITEMS, inst, newUid } from '../items';
 import type { ClassChoice, ClassDefFull, RaceDef, SpellcastingDef, Subclass, Subrace } from './tipos';
 import { BACKGROUND, DND_CLASS, FEAT, RACE, SPELL } from './dados';
+import { BG_FEATURES, DARK_GIFT } from './ravenloft';
 
 // Ficha de personagem (D&D 5e, Livro do Jogador 2014) e tudo que se calcula a partir dela:
 // atributos finais, PV, proficiência, perícias, espaços de magia, CD, multiclasse e a conversão
@@ -82,6 +83,17 @@ export interface CharacterSheet {
   bonds?: string;
   flaws?: string;
   notes?: string;
+  /** Dom Sombrio (Ravenloft) e o atributo de conjuração das magias dele. */
+  darkGift?: string;
+  giftAbility?: Ability;
+  /** Atributo de conjuração das magias da linhagem (Hexblood). */
+  lineageAbility?: Ability;
+  /** Característica geral que substitui a do antecedente (Herdeiro, Médium Espiritual...). */
+  bgFeature?: string;
+  /** Sementes de Medo (até 3). */
+  fearSeeds?: string[];
+  /** Resultados das tabelas de sabor (Dom Sombrio, Evento Aterrador, bugiganga). */
+  flavor?: Record<string, string>;
   createdAt: number;
 }
 
@@ -301,7 +313,11 @@ export function skillSources(s: CharacterSheet): { label: string; count: number;
   }
   const { race, sub } = raceOf(s);
   const rc = sub?.skillChoice ?? race?.skillChoice;
-  if (rc) out.push({ label: 'Raça', count: rc.count, from: rc.from ?? ALL_SKILLS() });
+  if (rc) out.push({ label: race?.lineage ? 'Linhagem' : 'Raça', count: rc.count, from: rc.from ?? ALL_SKILLS() });
+  const bg = BACKGROUND[s.background];
+  if (bg?.skillChoice) out.push({ label: bg.name, count: bg.skillChoice.count, from: bg.skillChoice.from });
+  const gift = s.darkGift ? DARK_GIFT[s.darkGift] : undefined;
+  if (gift?.skillChoice) out.push({ label: gift.name, count: gift.skillChoice.count, from: gift.skillChoice.from ?? ALL_SKILLS() });
   return out;
 }
 
@@ -429,9 +445,41 @@ export function racialSpells(s: CharacterSheet): string[] {
   return [...(race?.spells ?? []), ...(sub?.spells ?? [])].filter((r) => r.level <= s.level).map((r) => r.spell).filter((id) => SPELL[id]);
 }
 
+/** Magias de graça da linhagem e do Dom Sombrio (uma vez por descanso longo). */
+export function freeSpellsOf(s: CharacterSheet): { spell: string; ability: Ability }[] {
+  const { race } = raceOf(s);
+  const gift = s.darkGift ? DARK_GIFT[s.darkGift] : undefined;
+  return [
+    ...(race?.freeSpells ?? []).filter((r) => r.level <= s.level).map((r) => ({ spell: r.spell, ability: s.lineageAbility ?? 'cha' })),
+    ...(gift?.freeSpells ?? []).map((id) => ({ spell: id, ability: s.giftAbility ?? 'cha' })),
+  ].filter((x) => SPELL[x.spell]);
+}
+
+/** Truques de graça: subclasse (Colégio dos Espíritos: orientação) e Dom Sombrio. */
+export function grantedCantrips(s: CharacterSheet): { spell: string; ability?: Ability }[] {
+  const out: { spell: string; ability?: Ability }[] = [];
+  for (const e of s.classes) for (const b of entryClass(e).sub?.bonusCantrips ?? []) if (b.level <= e.level) out.push(...b.spells.map((spell) => ({ spell })));
+  const gift = s.darkGift ? DARK_GIFT[s.darkGift] : undefined;
+  for (const id of gift?.cantrips ?? []) out.push({ spell: id, ability: s.giftAbility ?? 'cha' });
+  return out.filter((x) => SPELL[x.spell]);
+}
+
+/** Característica do antecedente (ou a geral que a substitui). */
+export function backgroundFeature(s: CharacterSheet) {
+  return BG_FEATURES.find((f) => f.name === s.bgFeature) ?? BACKGROUND[s.background]?.feature;
+}
+
+/** Resistências a dano: raça/linhagem e subclasse (Morto-vivo no 10º: necrótico). */
+export function resistancesOf(s: CharacterSheet): string[] {
+  const { race } = raceOf(s);
+  const out = new Set(race?.resist ?? []);
+  for (const e of s.classes) for (const r of entryClass(e).sub?.resist ?? []) if (r.level <= e.level) r.types.forEach((t) => out.add(t));
+  return [...out];
+}
+
 /** Tudo que vem sem escolha (domínio, juramento, raça). */
 export function grantedSpells(s: CharacterSheet): string[] {
-  return [...new Set([...s.classes.flatMap(grantedClassSpells), ...racialSpells(s)])];
+  return [...new Set([...s.classes.flatMap(grantedClassSpells), ...racialSpells(s), ...freeSpellsOf(s).map((x) => x.spell)])];
 }
 
 /** Magias que esta classe pode escolher, até o nível de magia que ela alcança. */
@@ -566,7 +614,7 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     ownerKey,
     className: isMulticlass(s) ? classLabel(s) : first?.name ?? s.classId,
     level: s.level,
-    look: { body: race?.look.body ?? 'human', skin: s.look.skin, hair: s.look.hair, scale: race?.look.scale ?? 1 },
+    look: { body: race?.look.body ?? 'human', skin: s.look.skin, hair: s.look.hair, scale: (race?.look.scale ?? 1) * (raceOf(s).sub?.id === 'pequeno' ? 0.8 : 1) },
     abilities,
     prof: profBonus(s.level),
     skills: allSkills(s),
@@ -589,7 +637,19 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     raceName: [race?.name, raceOf(s).sub?.id !== 'padrao' ? raceOf(s).sub?.name : null].filter(Boolean).join(' · '),
     // sentidos da raça (Visão no Escuro 18 m, Superior 36 m...); humanos ficam com visão normal
     senses: darkvision(s) ? { darkvision: darkvision(s) } : {},
-    spellcasting: main || racialSpells(s).length || s.raceCantrip
+    raceId: s.race,
+    creatureType: race?.creatureType,
+    darkGift: s.darkGift,
+    resist: resistancesOf(s).length ? resistancesOf(s) : undefined,
+    freeSpells: freeSpellsOf(s).length ? Object.fromEntries(freeSpellsOf(s).map((x) => [x.spell, 1])) : undefined,
+    spellStats: (() => {
+      const own = [...freeSpellsOf(s), ...grantedCantrips(s).filter((x) => x.ability)] as { spell: string; ability: Ability }[];
+      if (!own.length) return undefined;
+      const pb = profBonus(s.level);
+      return Object.fromEntries(own.map((x) => [x.spell, { ability: x.ability, dc: 8 + pb + mod(abilities[x.ability]), attack: pb + mod(abilities[x.ability]) }]));
+    })(),
+    fearSeeds: s.fearSeeds?.length ? [...s.fearSeeds] : undefined,
+    spellcasting: main || racialSpells(s).length || s.raceCantrip || freeSpellsOf(s).length || grantedCantrips(s).length
       ? {
           ability: main?.sc.ability ?? 'cha',
           dc: main ? spellDc(s, main.e) : 8 + profBonus(s.level) + mod(abilities.cha),
@@ -599,7 +659,7 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
           pactSlots: pact.length ? pact : undefined,
           pactUsed: pact.length ? pact.map(() => 0) : undefined,
           sources: casters.map(({ e, sc }) => ({ className: DND_CLASS[e.classId]?.name ?? e.classId, ability: sc.ability, dc: spellDc(s, e), attack: spellAttack(s, e) })),
-          cantrips: [...new Set([...s.classes.flatMap((e) => s.cantrips[e.classId] ?? []), ...(s.raceCantrip ? [s.raceCantrip] : [])])],
+          cantrips: [...new Set([...s.classes.flatMap((e) => s.cantrips[e.classId] ?? []), ...(s.raceCantrip ? [s.raceCantrip] : []), ...grantedCantrips(s).map((x) => x.spell)])],
           spells: [...new Set([...s.classes.flatMap((e) => s.spells[e.classId] ?? []), ...grantedSpells(s), ...s.arcanum])],
         }
       : undefined,

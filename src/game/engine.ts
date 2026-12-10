@@ -6,6 +6,8 @@ import { dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
 import { monsterToCreature, splitDamage } from './dnd/monstros';
 import { canSee, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
 import { SPELL } from './dnd/dados';
+import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, tarokkaReading, touchDice } from './dnd/ravenloft';
+import { boardLevel, checkmateReady, checkmateVictims, checkmateWait, leapCells, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft } from './tabuleiro';
 import {
   areaVictims, attacksPerAction, BUFFS, castingStats, castTime, classLevel, healAddsMod, maxTargets, saveCondition,
   slotChoices, spellArea, spellDamage, spellHeal, spellKind, spellRange, targetMode,
@@ -78,7 +80,13 @@ function log(s: GameState, kind: LogEntry['kind'], text: string, extra: Partial<
 export const speedSquares = (c: Creature) => Math.floor(c.speed / 5);
 
 /** Deslocamento que ainda resta no turno (em pés), contando a Disparada. */
-export const moveLeft = (cb: CombatState, c: Creature) => Math.max(0, c.speed + (cb.dashFeet ?? 0) - cb.movedSquares);
+/** Deslocamento com os efeitos (Cavalo +3 m, Rainha +4,5 m); Imobilização zera. */
+export const speedOf = (c: Creature) => {
+  if (c.effects?.some((e) => e.stuck) || (c.exhaustion ?? 0) >= 5) return 0;
+  const v = c.speed + (c.effects ?? []).reduce((n, e) => n + (e.speed ?? 0), 0);
+  return (c.exhaustion ?? 0) >= 2 || c.conditions.includes('lento') ? Math.floor(v / 10) * 5 : v;
+};
+export const moveLeft = (cb: CombatState, c: Creature) => Math.max(0, speedOf(c) + (cb.dashFeet ?? 0) - cb.movedSquares);
 
 /** A segunda mão pode atacar (Combater com Duas Armas)? Precisa de duas armas leves de corpo a corpo. */
 export function offhandReady(c: Creature) {
@@ -130,7 +138,28 @@ function adjustDamage(t: Creature, amount: number, type: string): [number, strin
   if (t.stat && has(t.stat.immune)) return [0, ' (imune)'];
   if (t.stat && has(t.stat.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
   if (t.stat && has(t.stat.vulnerable)) return [amount * 2, ' (vulnerável: dobro)'];
+  if (has(t.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
   return [amount, ''];
+}
+
+/** Penalidade da Pontuação de Estresse (regra da campanha). */
+const stressPen = (s: GameState, c: Creature) => (s.rules.stress !== false ? c.stress ?? 0 : 0);
+
+const isUndead = (t: Creature) => /morto-vivo/i.test(t.stat?.type ?? '');
+const isFiend = (t: Creature) => /ínfero|infero|demônio|diabo/i.test(t.stat?.type ?? '');
+const isConstruct = (t: Creature) => /constructo/i.test(t.stat?.type ?? '');
+
+/** Dom Sombrio: um 1 natural dispara a tabela do dom (uma vez até um descanso). */
+function giftNat1(s: GameState, c: Creature, events: GameEvent[]) {
+  const g = c.darkGift ? DARK_GIFT[c.darkGift] : undefined;
+  if (!g?.nat1 || (c.used?.nat1 ?? 0) >= 1) return;
+  (c.used ??= {}).nat1 = 1;
+  const i = rnd(g.nat1.entries.length) - 1, e = g.nat1.entries[i];
+  let txt = e.t;
+  if (g.id === 'living_shadow') { const v = rnd(4); txt = `1d4 = ${v}: ${v % 2 ? `−${v}` : `+${v}`} na próxima jogada (sua ou de alguém a até 9 m, à escolha)`; }
+  if (e.fx) addEffect(c, { spell: `gift_${i}`, name: g.name, by: c.id, ...e.fx });
+  log(s, 'combat', `☽ ${c.name} tirou 1 natural: ${g.name} (${g.nat1.label}, ${i + 1}) — ${txt}.`);
+  events.push({ k: 'toast', to: 'all', text: `☽ ${g.name}: ${txt}`, tone: 'info' });
 }
 
 /** Gasta a ação (ou a ação bônus) no turno; devolve erro se já foi usada. */
@@ -171,6 +200,7 @@ export function attackOptions(c: Creature): { key: AttackKey; info: ReturnType<t
   const out: { key: AttackKey; info: ReturnType<typeof attackInfo> }[] = [{ key: 'main', info: attackInfo(c, 'main') }];
   // arma de arremesso na mão direita (adaga, machadinha, lança): também dá para jogar
   if (item(c.equipment.mainHand)?.props?.includes('thrown')) out.push({ key: 'thrown', info: attackInfo(c, 'thrown') });
+  if (c.raceId === 'dhampir') out.push({ key: 'bite', info: attackInfo(c, 'bite') });
   return out;
 }
 
@@ -187,6 +217,11 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
     };
   }
   if (typeof hand === 'number') hand = 'main';
+  if (hand === 'bite') {
+    // Dhampir: Mordida Vampírica usa Constituição
+    const con = mod(c.abilities.con);
+    return { name: 'Mordida Vampírica', toHit: con + c.prof, damage: '1d4', dmgMod: con, damageType: 'perfurante', ranged: false, range: 1, longRange: 1, extra: undefined as string | undefined };
+  }
   const thrown = hand === 'thrown';
   if (thrown) hand = 'main';
   const w = item(hand === 'main' ? c.equipment.mainHand : c.equipment.offHand);
@@ -200,24 +235,26 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
   const other = item(hand === 'main' ? c.equipment.offHand : c.equipment.mainHand);
   const archery = ranged && c.styles?.includes('Arquearia') ? 2 : 0;
   const duel = isWeapon && !ranged && !thrown && !props.includes('twoHanded') && other?.type !== 'weapon' && c.styles?.includes('Duelismo') ? 2 : 0;
+  const magic = isWeapon ? w.bonus ?? 0 : 0;
   if (thrown && isWeapon) {
     // arremesso: ataque à distância com o mesmo atributo do corpo a corpo (6/18 m na adaga e na machadinha)
     const near = w.range ?? 4;
     return {
-      name: `${w.name} (arremesso)`, toHit: abil + c.prof, damage: w.damage ?? '1', dmgMod: abil, damageType: w.damageType ?? '',
+      name: `${w.name} (arremesso)`, toHit: abil + c.prof + magic, damage: w.damage ?? '1', dmgMod: abil + magic, damageType: w.damageAs ?? w.damageType ?? '',
       ranged: true, range: near, longRange: near * 3, extra: undefined as string | undefined,
     };
   }
   return {
-    name: isWeapon ? w.name : 'Desarmado',
-    toHit: abil + c.prof + archery,
+    name: isWeapon ? w.name : c.darkGift === 'touch_of_death' ? 'Toque Mortal' : 'Desarmado',
+    toHit: abil + c.prof + archery + magic,
     damage: isWeapon ? w.damage ?? '1' : '1',
-    dmgMod: abil + duel,
-    damageType: isWeapon ? w.damageType ?? '' : 'contundente',
+    dmgMod: abil + duel + magic,
+    damageType: isWeapon ? w.damageAs ?? w.damageType ?? '' : 'contundente',
     ranged,
     range: ranged ? w!.range ?? 16 : reach,
     longRange: ranged ? (w!.range ?? 16) * 4 : reach,
-    extra: undefined as string | undefined,
+    // Dom Sombrio Toque da Morte: o desarmado causa necrótico extra
+    extra: (!isWeapon && c.darkGift === 'touch_of_death' ? `+${touchDice(c.level)} de necrótico` : undefined) as string | undefined,
   };
 }
 
@@ -297,6 +334,8 @@ function nextTurn(s: GameState, events: GameEvent[]) {
   cb.bonusSpell = false;
   cb.leveledSpell = false;
   cb.disengaged = false;
+  cb.attacksMade = 0;
+  cb.firstHitDone = false;
   // a reação volta no começo do próprio turno
   if (cb.order[cb.turn]) cb.order[cb.turn].reactionUsed = false;
   // efeitos que acabam quando o turno de alguém termina ou começa
@@ -305,10 +344,18 @@ function nextTurn(s: GameState, events: GameEvent[]) {
   for (const o of Object.values(s.creatures)) {
     for (const e of [...(o.effects ?? [])]) {
       if (ended && e.by === ended.id && e.ttlEnds !== undefined && --e.ttlEnds <= 0) dropEffect(o, e);
+      else if (ended && o.id === ended.id && e.ttlOwnEnds !== undefined && --e.ttlOwnEnds <= 0) dropEffect(o, e);
       else if (started && e.by === started.id && e.ttlStart) dropEffect(o, e);
     }
   }
   announceTurn(s, events);
+  // névoa mortal: quem começa o turno nela testa Constituição CD 20
+  if (started?.inMist && s.rules.deadlyMist !== false && !started.dead) {
+    const b = saveBonus(started, 'con') - stressPen(s, started), r = d20(), tot = r.value + b;
+    if (tot < 20) started.exhaustion = Math.min(6, (started.exhaustion ?? 0) + 1);
+    log(s, 'combat', `🌫 ${started.name} começa o turno na névoa: Constituição ${r.value}${fmtMod(b)} = ${tot} vs CD 20 — ${tot < 20 ? `ganha exaustão (nível ${started.exhaustion})` : 'resiste'}.`);
+    if (r.value === 1) giftNat1(s, started, events);
+  }
 }
 
 /** Tira uma criatura da ordem de iniciativa mantendo a vez certa. */
@@ -329,13 +376,22 @@ function leaveCombat(s: GameState, id: string, events: GameEvent[]) {
 }
 
 function damage(s: GameState, target: Creature, amount: number, events: GameEvent[], crit: boolean) {
+  // PV temporários absorvem primeiro
+  if (target.tempHp && amount > 0) {
+    const soak = Math.min(target.tempHp, amount);
+    target.tempHp -= soak;
+    log(s, 'combat', `${target.name} perde ${soak} PV temporários${target.tempHp ? ` (restam ${target.tempHp})` : ''}.`);
+    amount -= soak;
+    if (amount <= 0) { events.push({ k: 'hit', id: target.id, amount: 0, crit }); return; }
+  }
   target.hp = Math.max(0, target.hp - amount);
   events.push({ k: 'hit', id: target.id, amount, crit });
   if (target.concentration && amount > 0) {
     if (target.hp <= 0) endConcentration(s, target, 'caiu');
     else {
       // teste de Constituição para manter a concentração: CD 10 ou metade do dano
-      const dc = Math.max(10, Math.floor(amount / 2)), b = saveBonus(target, 'con'), r = d20(), tot = r.value + b;
+      const dc = Math.max(10, Math.floor(amount / 2)), b = saveBonus(target, 'con') - stressPen(s, target), r = d20(), tot = r.value + b;
+      if (r.value === 1) giftNat1(s, target, events);
       log(s, 'combat', `${target.name} testa a concentração: ${r.value}${fmtMod(b)} = ${tot} vs CD ${dc}.`);
       if (tot < dc) endConcentration(s, target, 'falhou no teste de Constituição');
     }
@@ -529,9 +585,19 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
           if (cb.bonusUsed) return fail('Você já usou sua ação bônus neste turno.');
         }
       } else if (cb && cb.actionUsed && !(cb.attacksLeft ?? 0)) return fail(`${ctx.isDm ? a.name : 'Você'} já usou a ação neste turno.`);
+      const scare = a.effects?.find((e) => e.noAttack === t.id);
+      if (scare) return fail(`${a.name} está intimidado (${scare.name}) e não consegue atacar ${t.name} agora.`);
       const info = attackInfo(a, intent.weapon ?? 'main');
+      // Toque da Morte banido na mesa: o golpe desarmado volta ao normal
+      if (a.darkGift === 'touch_of_death' && s.rules.banTouchOfDeath !== false && info.name === 'Toque Mortal') { info.name = 'Desarmado'; info.extra = undefined; }
       const dd = dist(a.x, a.y, t.x, t.y);
-      if (dd > info.longRange) return fail(`${t.name} está fora de alcance (${dd} quadrados).`);
+      // Sombra Viva: Golpe Sombrio aumenta o alcance corpo a corpo em 3 m
+      let shadow = false;
+      if (dd > info.longRange) {
+        if (!info.ranged && a.darkGift === 'living_shadow' && dd <= info.longRange + 2 && (a.used?.shadow ?? 0) < a.prof) shadow = true;
+        else return fail(`${t.name} está fora de alcance (${dd} quadrados).`);
+      }
+      const wpn = typeof intent.weapon === 'number' || intent.weapon === 'bite' || a.stat?.attacks.length ? undefined : item(intent.weapon === 'off' ? a.equipment.offHand : a.equipment.mainHand);
       // vantagem e desvantagem se anulam, não importa quantas fontes de cada
       const advWhy: string[] = [], disWhy: string[] = [];
       if (info.ranged) {
@@ -548,13 +614,39 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (!canSee(s, a, t, light)) disWhy.push(`não vê ${t.name}`);
       if (!canSee(s, t, a, light)) advWhy.push(`${t.name} não o vê`);
       else if (t.effects?.some((e) => e.dodge)) disWhy.push(`${t.name} está se esquivando`);
+      if (a.conditions.includes('amedrontado')) disWhy.push('amedrontado');
+      if (a.conditions.includes('cego')) disWhy.push('cego');
+      if ((a.exhaustion ?? 0) >= 3) disWhy.push('exaustão');
+      if (intent.weapon === 'bite' && a.hp <= a.maxHp / 2) advWhy.push('Mordida com metade dos PV');
+      const dazed = a.effects?.find((e) => e.disNext);
+      if (dazed) { disWhy.push(dazed.name); dropEffect(a, dazed); }
+      // Bispo (especial): vantagem no primeiro ataque de cada turno
+      const firstAttack = !reaction && (!s.combat || !isTurnOf(s, a.id) || !(s.combat.attacksMade ?? 0));
+      const bishopAdv = firstAttack ? a.effects?.find((e) => e.firstAdv) : undefined;
+      if (bishopAdv) advWhy.push(bishopAdv.name);
+      if (s.combat && isTurnOf(s, a.id) && !reaction) s.combat.attacksMade = (s.combat.attacksMade ?? 0) + 1;
       const adv: 'adv' | 'dis' | null = advWhy.length && !disWhy.length ? 'adv' : disWhy.length && !advWhy.length ? 'dis' : null;
       const r = d20(adv);
       const bl = blessRoll(a);
-      const total = r.value + info.toHit + bl.v;
+      const boost = a.effects?.find((e) => e.nextBonus);
+      if (boost) dropEffect(a, boost);
+      const pen = stressPen(s, a), extraMod = (boost?.nextBonus ?? 0) - pen;
+      if (boost) bl.txt += ` (fortalecimento +${boost.nextBonus})`;
+      if (pen) bl.txt += ` (estresse −${pen})`;
+      const total = r.value + info.toHit + bl.v + extraMod;
       const ac = armorClass(t);
       const crit = r.value === 20;
-      const hit = crit || (r.value !== 1 && total >= ac);
+      let hit = crit || (r.value !== 1 && total >= ac);
+      if (r.value === 1) giftNat1(s, a, events);
+      // Sussurros Reunidos: Cacofonia Súbita (reação) soma a proficiência à CA contra o ataque
+      const tCb = s.combat?.order.find((o) => o.creatureId === t.id);
+      if (hit && !crit && t.darkGift === 'gathered_whispers' && !(t.used?.cacophony) && !tCb?.reactionUsed && total < ac + t.prof) {
+        hit = false;
+        (t.used ??= {}).cacophony = 1;
+        if (tCb) tCb.reactionUsed = true;
+        log(s, 'combat', `☽ Cacofonia Súbita: os espíritos de ${t.name} gritam e o ataque erra (CA ${ac} + ${t.prof}). Volta no descanso longo.`);
+      }
+      if (shadow) { (a.used ??= {}).shadow = (a.used.shadow ?? 0) + 1; log(s, 'combat', `☽ Golpe Sombrio: a sombra de ${a.name} alcança ${t.name} (3 m a mais; ${a.prof - a.used.shadow} uso(s) até o descanso longo).`); }
       if (cb) {
         if (offhand) cb.bonusUsed = true;
         else {
@@ -571,7 +663,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         : advWhy.length && disWhy.length ? ` (vantagem e desvantagem se anulam: ${[...advWhy, ...disWhy].join(', ')})` : '') + bl.txt;
       events.push({
         k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad',
-        faces: d20Faces(r), mod: info.toHit + bl.v, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
+        faces: d20Faces(r), mod: info.toHit + bl.v + extraMod, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
       });
       if (intent.weapon === 'thrown') {
         // a arma arremessada fica no chão, ao lado do alvo
@@ -597,6 +689,24 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         dmgTotal = rr.total + info.dmgMod;
         dmgText = `${rr.text} ${fmtMod(info.dmgMod)}`;
         faces.push(...rr.dice);
+      }
+      // arma mágica: dano extra (Espada Solar contra mortos-vivos, Fêmur contra ínferos e mortos-vivos)
+      const xd = wpn?.extraDamage;
+      if (xd && (!xd.vs || isUndead(t) || (xd.vs === 'undeadFiend' && isFiend(t)))) {
+        const rr = roll(xd.dice, crit);
+        dmgTotal += rr.total;
+        dmgText += ` + ${rr.text} ${xd.type}`;
+        faces.push(...rr.dice);
+      }
+      // Bispo e Rainha: dano extra no primeiro acerto de cada turno
+      const fh = (a.effects ?? []).find((e) => e.firstHit);
+      const ownTurn = !!s.combat && isTurnOf(s, a.id) && !reaction;
+      if (fh && (!s.combat || (ownTurn && !s.combat.firstHitDone))) {
+        const rr = roll(fh.firstHit!, crit);
+        dmgTotal += rr.total;
+        dmgText += ` + ${rr.text} (${fh.name})`;
+        faces.push(...rr.dice);
+        if (ownTurn) s.combat!.firstHitDone = true;
       }
       dmgTotal = Math.max(1, dmgTotal);
       const adjust = (amount: number, type: string) => adjustDamage(t, amount, type);
@@ -632,6 +742,34 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
       events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: dmgTotal, detail: dmgLine, tone: 'bad', faces });
       damage(s, t, dmgTotal, events, crit);
+      // Mordida Vampírica: fortalecimento (PV ou bônus na próxima jogada), usos = proficiência
+      if (intent.weapon === 'bite' && intent.empower && !isUndead(t) && !isConstruct(t) && (a.used?.bite ?? 0) < a.prof) {
+        (a.used ??= {}).bite = (a.used.bite ?? 0) + 1;
+        if (intent.empower === 'heal') {
+          const before = a.hp;
+          a.hp = Math.min(a.maxHp, a.hp + dmgTotal);
+          log(s, 'combat', `🦷 ${a.name} se alimenta e recupera ${a.hp - before} PV (${a.prof - a.used.bite} fortalecimento(s) até o descanso longo).`);
+        } else {
+          addEffect(a, { spell: 'bite_boost', name: 'Fortalecimento', by: a.id, nextBonus: dmgTotal });
+          log(s, 'combat', `🦷 ${a.name} se fortalece: +${dmgTotal} na próxima jogada de ataque ou teste (${a.prof - a.used.bite} fortalecimento(s) até o descanso longo).`);
+        }
+      }
+      // Lança Sanguinária: derrubar alguém dá PV temporários
+      if (wpn?.killTempHp && !info.ranged && t.hp <= 0) {
+        const rr = roll(wpn.killTempHp);
+        if (rr.total > (a.tempHp ?? 0)) a.tempHp = rr.total;
+        log(s, 'combat', `${wpn.name}: ${a.name} ganha ${rr.total} PV temporários (${rr.text}).`);
+      }
+      // Forma do Pavor: uma vez por turno, quem é atingido testa Sabedoria ou fica amedrontado
+      const dread = a.effects?.find((e) => e.dread);
+      const turnKey = s.combat ? `${s.combat.round}:${s.combat.turn}` : `${Date.now()}`;
+      if (dread && t.hp > 0 && dread.usedTurn !== turnKey) {
+        dread.usedTurn = turnKey;
+        const dc = a.spellcasting?.dc ?? 8 + a.prof + mod(a.abilities.cha);
+        const b = saveBonus(t, 'wis') - stressPen(s, t), rr = d20(), tot = rr.value + b;
+        if (tot < dc) addEffect(t, { spell: 'dread_fear', name: 'Forma do Pavor', by: a.id, cond: 'amedrontado', ttlEnds: 2 });
+        log(s, 'combat', `💀 Forma do Pavor: ${t.name} testa Sabedoria ${rr.value}${fmtMod(b)} = ${tot} vs CD ${dc} — ${tot < dc ? 'fica amedrontado até o fim do próximo turno de ' + a.name : 'resiste'}.`);
+      }
       return { ok: true, events };
     }
 
@@ -902,10 +1040,18 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
           if (time === 'bonus' && cb.bonusUsed) return fail('Você já usou sua ação bônus neste turno.');
         }
       }
+      // campanha gótica: nada tira ninguém do domínio
+      if (s.rules.domainMagic !== false && ['plane_shift', 'astral_projection', 'gate', 'banishment'].includes(sp.id)) {
+        log(s, 'combat', `✦ ${c.name} tenta conjurar ${sp.name}, mas as névoas seguram o domínio: a magia falha (${DOMAIN_BLOCKED[sp.id]}).`);
+        return fail(`${sp.name} não funciona aqui: ${DOMAIN_BLOCKED[sp.id]}.`);
+      }
+      // magia grátis (linhagem, Dom Sombrio): uma vez por descanso longo, sem espaço
+      const freeLeft = sp.level > 0 && c.freeSpells?.[sp.id] ? c.freeSpells[sp.id] - (c.used?.[`free:${sp.id}`] ?? 0) : 0;
+      const useFree = freeLeft > 0 && (!intent.level || intent.level === sp.level);
       // espaço de magia
       const L = sp.level === 0 ? 0 : Math.max(sp.level, intent.level ?? sp.level);
       let slot: { level: number; pact: boolean } | undefined;
-      if (L > 0) {
+      if (L > 0 && !useFree) {
         const opts = slotChoices(c, sp.level).filter((o) => o.level === L && o.left > 0);
         slot = opts.find((o) => !o.pact) ?? opts[0];
         if (!slot) return fail(`Sem espaços de magia de ${L}º nível. Descanse para recuperar.`);
@@ -946,6 +1092,10 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (slot.pact) sc.pactUsed![slot.level - 1] = (sc.pactUsed![slot.level - 1] ?? 0) + 1;
         else sc.used[slot.level - 1] = (sc.used[slot.level - 1] ?? 0) + 1;
       }
+      if (useFree) (c.used ??= {})[`free:${sp.id}`] = (c.used[`free:${sp.id}`] ?? 0) + 1;
+      if (useFree) log(s, 'combat', `${c.name} usa o uso grátis de ${sp.name} (volta no descanso longo).`);
+      if (s.rules.domainMagic !== false && DOMAIN_BLOCKED[sp.id]) log(s, 'combat', `⚠ ${sp.name} no domínio: ${DOMAIN_BLOCKED[sp.id]}.`);
+      if (s.rules.domainMagic !== false && REVIVAL_SPELLS.includes(sp.id)) log(s, 'combat', `⚠ Quem estava morto havia 24 horas ou mais volta com uma loucura indefinida (o mestre rola).`);
       if (sp.concentration) { endConcentration(s, c, `conjurou ${sp.name}`); c.concentration = sp.id; }
       const stats = castingStats(c, sp);
       const first = victims.find((v) => v.id !== c.id);
@@ -1008,7 +1158,8 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         const lines: string[] = [];
         const hits: [Creature, number][] = [];
         for (const t of victims) {
-          const b = saveBonus(t, ab), r = d20(), bl = blessRoll(t), tot = r.value + b + bl.v, ok = tot >= stats.dc;
+          const b = saveBonus(t, ab) - stressPen(s, t), r = d20(), bl = blessRoll(t), tot = r.value + b + bl.v, ok = tot >= stats.dc;
+          if (r.value === 1) giftNat1(s, t, events);
           events.push({
             k: 'dice', to: 'all', who: t.name, id: t.id, label: `Resistência de ${AB[ab]} contra ${sp.name}`, value: tot, detail: `d20 ${r.value} ${fmtMod(b)} vs CD ${stats.dc}${bl.txt}`,
             tone: ok ? 'good' : 'bad', faces: d20Faces(r), mod: b + bl.v, vs: stats.dc, vsLabel: 'CD', outcome: ok ? 'pass' : 'fail',
@@ -1101,14 +1252,19 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const inFight = !!s.combat && s.combat.order.some((o) => o.creatureId === c.id);
       const cb = inFight && isTurnOf(s, c.id) ? s.combat : null;
       const cunning = classLevel(c, 'rogue') >= 2;
-      const NAME = { dash: 'Disparada', disengage: 'Desengajar', dodge: 'Esquivar', hide: 'Esconder', secondWind: 'Retomar o Fôlego' } as const;
+      const NAME = { dash: 'Disparada', disengage: 'Desengajar', dodge: 'Esquivar', hide: 'Esconder', secondWind: 'Retomar o Fôlego', dread: 'Forma do Pavor' } as const;
       if (!inFight && ['dash', 'disengage', 'dodge'].includes(intent.act)) return fail(`${NAME[intent.act]} só serve no combate.`);
       let cost: 'action' | 'bonus' = intent.bonus ? 'bonus' : 'action';
-      if (intent.act === 'secondWind') {
+      const undeadLv = c.classes?.find((k) => k.id === 'warlock' && k.sub === 'undead') ? classLevel(c, 'warlock') : 0;
+      if (intent.act === 'dread') {
+        if (!undeadLv) return fail('Só o bruxo do patrono Morto-vivo tem a Forma do Pavor.');
+        if ((c.used?.dread ?? 0) >= c.prof) return fail('Forma do Pavor sem usos: volta no descanso longo.');
+        cost = 'bonus';
+      } else if (intent.act === 'secondWind') {
         if (classLevel(c, 'fighter') < 1) return fail('Só guerreiros têm Retomar o Fôlego.');
         if ((c.used?.secondWind ?? 0) >= 1) return fail('Retomar o Fôlego já foi usado: volta num descanso curto ou longo.');
         cost = 'bonus';
-      } else if (cost === 'bonus' && !(cunning && intent.act !== 'dodge')) return fail('Você não tem uma ação bônus para isso (Ação Ardilosa é do ladino de 2º nível).');
+      } else if (cost === 'bonus' && !(cunning && intent.act !== 'dodge') && !(intent.act === 'disengage' && c.effects?.some((e) => e.bonusDisengage))) return fail('Você não tem uma ação bônus para isso (Ação Ardilosa é do ladino de 2º nível).');
       if (inFight) {
         const err = spend(s, ctx, c, cost);
         if (err) return fail(err);
@@ -1116,8 +1272,8 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const how = cost === 'bonus' ? ' (ação bônus)' : '';
       switch (intent.act) {
         case 'dash':
-          if (cb) cb.dashFeet = (cb.dashFeet ?? 0) + c.speed;
-          log(s, 'combat', `${c.name} usa Disparada${how}: +${Math.round(c.speed * 0.3)} m de deslocamento neste turno.`);
+          if (cb) cb.dashFeet = (cb.dashFeet ?? 0) + speedOf(c);
+          log(s, 'combat', `${c.name} usa Disparada${how}: +${Math.round(speedOf(c) * 0.3)} m de deslocamento neste turno.`);
           break;
         case 'disengage':
           if (cb) cb.disengaged = true;
@@ -1136,6 +1292,16 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
           if (to !== 'dm') events.push({ k: 'dice', to: 'dm', who: c.name, id: c.id, label: 'Furtividade (Esconder)', value: tot, detail: `d20 ${r.value} ${fmtMod(b)}`, faces: d20Faces(r), mod: b });
           break;
         }
+        case 'dread': {
+          (c.used ??= {}).dread = (c.used.dread ?? 0) + 1;
+          const r = roll(`1d10+${undeadLv}`);
+          if (r.total > (c.tempHp ?? 0)) c.tempHp = r.total;
+          addEffect(c, { spell: 'dread', name: 'Forma do Pavor', by: c.id, dread: true, cond: 'forma do pavor', ttlEnds: 10 });
+          c.conditions = c.conditions.filter((x) => x !== 'amedrontado');
+          log(s, 'combat', `💀 ${c.name} assume a Forma do Pavor (1 minuto): ${r.total} PV temporários (${r.text}), imune a medo e, uma vez por turno, quem for atingido testa Sabedoria ou fica amedrontado. (${c.prof - c.used.dread} uso(s) até o descanso longo.)`);
+          events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: 'Forma do Pavor: PV temporários', value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
+          break;
+        }
         case 'secondWind': {
           const lv = classLevel(c, 'fighter');
           const r = roll(`1d10+${lv}`);
@@ -1147,6 +1313,117 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
           break;
         }
       }
+      return { ok: true, events };
+    }
+
+    // ------------------------------------------------------------ Mestre do Tabuleiro
+    case 'promote': {
+      const c = s.creatures[intent.id], t = s.creatures[intent.target];
+      if (!c || !t || !owns(s, ctx, c.id)) return fail('Promoção inválida.');
+      const lv = boardLevel(c);
+      if (!lv) return fail('Só o feiticeiro Mestre do Tabuleiro promove peças.');
+      if (c.dead || c.conditions.includes('inconsciente')) return fail(`${c.name} não pode agir agora.`);
+      if (t.dead) return fail(`${t.name} está morto.`);
+      if (t.id === c.id) return fail('A Promoção é para um aliado, não para você.');
+      if (!!t.hostile !== !!c.hostile) return fail(`${t.name} não é seu aliado.`);
+      if (t.sceneId !== c.sceneId || dist(c.x, c.y, t.x, t.y) > 12) return fail(`${t.name} está longe demais (alcance 18 m).`);
+      const piece = intent.piece, def = PIECES[piece];
+      const special = intent.special;
+      if (special && lv < 6) return fail('A Estratégia das Peças vem no 6º nível.');
+      if (special && piece !== 'queen' && special !== piece) return fail('O especial tem que ser o da própria peça.');
+      if (piece === 'queen' && (c.used?.queen ?? 0) >= 1) return fail('A Rainha já foi usada: volta no descanso longo.');
+      const cost = promoCost(piece, !!special);
+      if (sorceryLeft(c) < cost) return fail(`Pontos de feitiçaria insuficientes (precisa de ${cost}, tem ${sorceryLeft(c)}).`);
+      if (intent.checkmate && !checkmateReady(s, c)) return fail(lv < 14 ? 'A Xeque-Mate vem no 14º nível.' : `A Xeque-Mate volta em ${checkmateWait(s, c)} rodada(s).`);
+      if (s.combat?.order.some((o) => o.creatureId === c.id)) {
+        const err = spend(s, ctx, c, 'bonus');
+        if (err) return fail(err);
+      }
+      (c.used ??= {}).sp = (c.used.sp ?? 0) + cost;
+      if (piece === 'queen') c.used.queen = 1;
+      // antes do Rei Absoluto (18º), só uma peça em jogo por vez
+      if (lv < 18) for (const o of Object.values(s.creatures)) {
+        const old = promotionOf(o);
+        if (old && old.by === c.id && o.id !== t.id) { dropEffect(o, old); log(s, 'combat', `${o.name} deixa de ser ${old.name} (só uma peça em jogo antes do 18º nível).`); }
+      }
+      const sp = piece === 'queen' ? special : special ? piece : undefined;
+      const e: Effect = {
+        spell: 'promo', name: def.name, by: c.id, piece, ttlEnds: 10, cond: `peça: ${def.name.toLowerCase()}`,
+        speed: def.speed, bonusDisengage: def.disengage, firstHit: def.firstHit, special: sp as Effect['special'],
+      };
+      if (sp === 'rook') e.ac = 2;
+      if (sp === 'knight') e.jump = piece === 'queen' ? 'near' : 'knight';
+      if (sp === 'bishop') e.firstAdv = true;
+      addEffect(t, e);
+      let tempTxt = '';
+      if (def.temp) {
+        const r = roll(def.temp);
+        if (r.total > (t.tempHp ?? 0)) t.tempHp = r.total;
+        tempTxt = ` Ganha ${r.total} PV temporários (${r.text})${t.tempHp !== r.total ? ', mas fica com os que já tinha, que eram mais' : ''}.`;
+        events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${def.name}: PV temporários de ${t.name}`, value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
+      }
+      const spTxt = sp ? ` Especial: ${sp === 'rook' ? '+2 na CA' : sp === 'knight' ? (piece === 'queen' ? 'um salto de até 3 m' : 'um salto em L') : 'vantagem no 1º ataque de cada turno'}.` : '';
+      log(s, 'combat', `${def.icon} ${c.name} promove ${t.name} a ${def.name} (${cost} ponto${cost > 1 ? 's' : ''} de feitiçaria): ${def.short}.${spTxt}${tempTxt}`);
+      if (intent.checkmate) {
+        c.used.checkmate = s.combat?.round ?? 1;
+        const light = lightGrid(s, c.sceneId);
+        const victims = checkmateVictims(s, t, piece).filter((v) => canSee(s, c, v, light));
+        const dc = c.spellcasting?.dc ?? 8 + c.prof + mod(c.abilities.cha);
+        const FX: [string, Partial<Effect>][] = [
+          ['Imobilização', { stuck: true, cond: 'imobilizado', ttlOwnEnds: 1 }],
+          ['Desorientação', { disNext: true, cond: 'desorientado', ttlOwnEnds: 10 }],
+          ['Intimidação', { noAttack: t.id, cond: 'intimidado', ttlOwnEnds: 1 }],
+          ['Medo', { cond: 'amedrontado', ttlOwnEnds: 1 }],
+        ];
+        const res: string[] = [];
+        for (const v of victims) {
+          const b = saveBonus(v, 'int'), r = d20(), tot = r.value + b;
+          if (tot >= dc) { res.push(`${v.name} resiste (${tot})`); continue; }
+          const [name, fx] = FX[rnd(4) - 1];
+          addEffect(v, { spell: `xm_${name}`, name, by: c.id, ...fx });
+          res.push(`${v.name} falha (${tot}): ${name}`);
+        }
+        log(s, 'combat', `♚ Xeque-Mate! Inimigos nas casas ameaçadas pela ${def.name} testam Inteligência (CD ${dc}): ${res.length ? res.join('; ') : 'ninguém estava na mira'}.`);
+        events.push({ k: 'toast', to: 'all', text: 'Xeque-Mate!', tone: 'info' });
+      }
+      return { ok: true, events };
+    }
+
+    case 'unpromote': {
+      const c = s.creatures[intent.id], t = s.creatures[intent.target];
+      if (!c || !t || !owns(s, ctx, c.id)) return fail('Inválido.');
+      const e = promotionOf(t);
+      if (!e) return fail(`${t.name} não está promovido.`);
+      if (e.by !== c.id && t.id !== c.id) return fail('Só quem promoveu ou a própria peça encerra a promoção.');
+      dropEffect(t, e);
+      log(s, 'combat', `${t.name} deixa de ser ${e.name} (promoção encerrada; os pontos não voltam).`);
+      return { ok: true, events };
+    }
+
+    case 'leap': {
+      const c = s.creatures[intent.id];
+      if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
+      if (c.dead || c.conditions.includes('inconsciente')) return fail(`${c.name} não pode agir agora.`);
+      if (s.combat?.order.some((o) => o.creatureId === c.id) && !isTurnOf(s, c.id)) return fail(ctx.isDm ? `Não é a vez de ${c.name}.` : 'Não é o seu turno.');
+      let kind: 'knight' | 'near';
+      let label: string;
+      if (intent.kind === 'king') {
+        if (boardLevel(c) < 6) return fail('O Salto do Rei vem no 6º nível do Mestre do Tabuleiro.');
+        if (sorceryLeft(c) < 2) return fail('O Salto do Rei custa 2 pontos de feitiçaria.');
+        kind = 'near'; label = 'Salto do Rei';
+      } else {
+        const j = pieceLeap(c);
+        if (!j) return fail(`${c.name} não tem salto de peça disponível.`);
+        kind = j; label = j === 'knight' ? 'salto do Cavalo' : 'salto da Rainha';
+      }
+      if (!leapCells(s, c, kind).some((p) => p.x === intent.x && p.y === intent.y)) return fail(kind === 'knight' ? 'O salto do Cavalo é em L e termina num espaço livre.' : 'O salto vai até 3 m e termina num espaço livre.');
+      if (intent.kind === 'king') (c.used ??= {}).sp = (c.used.sp ?? 0) + 2;
+      else promotionOf(c)!.jumped = true;
+      const from = { x: c.x, y: c.y };
+      c.facing = Math.atan2(intent.x - c.x, intent.y - c.y);
+      c.x = intent.x; c.y = intent.y;
+      events.push({ k: 'move', id: c.id, path: [from, { x: c.x, y: c.y }] });
+      log(s, 'combat', `${c.name} usa o ${label}: pula por cima de tudo, sem gastar deslocamento nem provocar ataques de oportunidade.`);
       return { ok: true, events };
     }
 
@@ -1312,6 +1589,80 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       s.scenes[s.activeSceneId].weather = intent.weather;
       return { ok: true, events };
 
+    // ------------------------------------------------------------ horror gótico
+    case 'dm.stress': {
+      const names: string[] = [];
+      for (const id of intent.ids) {
+        const c = s.creatures[id];
+        if (!c) continue;
+        c.stress = Math.max(0, (c.stress ?? 0) + intent.delta);
+        names.push(`${c.name} (${c.stress})`);
+      }
+      if (!names.length) return fail('Ninguém selecionado.');
+      log(s, 'system', `${intent.delta > 0 ? '😰 Estresse sobe' : '😌 Estresse desce'}: ${names.join(', ')}.`);
+      return { ok: true, events };
+    }
+    case 'dm.exhaustion': {
+      const names: string[] = [];
+      for (const id of intent.ids) {
+        const c = s.creatures[id];
+        if (!c) continue;
+        c.exhaustion = Math.max(0, Math.min(6, (c.exhaustion ?? 0) + intent.delta));
+        names.push(`${c.name} (${c.exhaustion})`);
+      }
+      if (!names.length) return fail('Ninguém selecionado.');
+      log(s, 'system', `Exaustão: ${names.join(', ')}.`);
+      return { ok: true, events };
+    }
+    case 'dm.fear': {
+      const dc = intent.dc ?? 15;
+      const res: string[] = [];
+      for (const id of intent.ids) {
+        const c = s.creatures[id];
+        if (!c || c.dead) continue;
+        if (c.effects?.some((e) => e.dread)) { res.push(`${c.name} é imune`); continue; }
+        const b = saveBonus(c, 'wis') - stressPen(s, c), r = d20(), tot = r.value + b;
+        if (tot < dc) addEffect(c, { spell: 'fear', name: 'Medo', by: c.id, cond: 'amedrontado', ttlOwnEnds: 1 });
+        res.push(`${c.name} ${r.value}${fmtMod(b)} = ${tot} ${tot < dc ? '(amedrontado)' : '(resiste)'}`);
+        events.push({ k: 'dice', to: addressOf(c) === 'dm' ? 'dm' : 'all', who: c.name, id: c.id, label: `Medo (Sabedoria CD ${dc})`, value: tot, detail: `d20 ${r.value} ${fmtMod(b)}`, faces: d20Faces(r), mod: b, vs: dc, vsLabel: 'CD', tone: tot < dc ? 'bad' : 'good' });
+        if (r.value === 1) giftNat1(s, c, events);
+      }
+      if (!res.length) return fail('Ninguém selecionado.');
+      log(s, 'combat', `😱 Teste de Medo (Sabedoria CD ${dc}; falhou = amedrontado até o fim do próximo turno): ${res.join('; ')}.`);
+      return { ok: true, events };
+    }
+    case 'dm.mist': {
+      const names: string[] = [];
+      for (const id of intent.ids) {
+        const c = s.creatures[id];
+        if (!c) continue;
+        c.inMist = intent.on;
+        names.push(c.name);
+      }
+      if (!names.length) return fail('Ninguém selecionado.');
+      log(s, 'system', intent.on ? `🌫 Na névoa: ${names.join(', ')}. No começo de cada turno, Constituição CD 20 ou exaustão.` : `🌫 Fora da névoa: ${names.join(', ')}.`);
+      return { ok: true, events };
+    }
+    case 'dm.curse': {
+      const c = s.creatures[intent.id];
+      if (!c) return fail('Criatura não encontrada.');
+      if (intent.curse) {
+        (c.curses ??= []).push(intent.curse);
+        log(s, 'secret', `[mestre] Maldição em ${c.name}: ${intent.curse.name} — ${intent.curse.burden}.`, { to: 'dm' });
+        log(s, 'combat', `☠ ${c.name} foi amaldiçoado: ${intent.curse.name}.`);
+      } else if (intent.remove !== undefined && c.curses?.[intent.remove]) {
+        const [gone] = c.curses.splice(intent.remove, 1);
+        log(s, 'combat', `✧ A maldição ${gone.name} deixa ${c.name}.`);
+      }
+      return { ok: true, events };
+    }
+    case 'dm.tarokka': {
+      const cards = tarokkaReading();
+      log(s, 'secret', `[mestre] 🂠 Leitura das cartas: ${cards.map((x) => `${x.pos}: ${x.card}`).join(' · ')}.`, { to: 'dm' });
+      events.push({ k: 'toast', to: 'dm', text: 'Leitura das cartas no registro (só o mestre vê).', tone: 'info' });
+      return { ok: true, events };
+    }
+
     case 'light': {
       const c = s.creatures[intent.id];
       if (!c || !owns(s, ctx, c.id)) return fail('Criatura inválida.');
@@ -1379,11 +1730,14 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         names.push(c.name);
         const sc = c.spellcasting;
         if (sc?.pactUsed) sc.pactUsed = sc.pactUsed.map(() => 0);
-        if (c.used) c.used.secondWind = 0;
+        if (c.used) { c.used.secondWind = 0; c.used.nat1 = 0; }
         if (intent.kind === 'long') {
           endConcentration(s, c, 'descanso');
           for (const e of [...(c.effects ?? [])]) dropEffect(c, e);
           c.hp = c.maxHp;
+          c.tempHp = 0;
+          // exaustão: um nível a menos por descanso longo (a da névoa não sai enquanto estiver nela)
+          if (c.exhaustion && !c.inMist) c.exhaustion--;
           c.conditions = c.conditions.filter((x) => x !== 'inconsciente');
           if (sc) sc.used = sc.used.map(() => 0);
           c.used = {};

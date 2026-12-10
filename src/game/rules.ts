@@ -21,6 +21,10 @@ export const DEFAULT_RULES: Rules = {
   foodHeals: true,
   potion: 'bonus',
   opportunityAttacks: true,
+  domainMagic: true,
+  banTouchOfDeath: true,
+  stress: true,
+  deadlyMist: true,
 };
 
 export interface RuleField {
@@ -42,6 +46,10 @@ export const RULE_FIELDS: RuleField[] = [
   { path: 'foodHeals', label: 'Comida recupera PV', help: 'Comidas com cura (pão, ensopado) recuperam PV.', type: 'bool' },
   { path: 'potion', label: 'Beber poção', help: 'SRD 5.2: beber ou dar uma poção é ação bônus. No Livro do Jogador (2014) é a ação Usar um Objeto.', type: 'select', options: [['bonus', 'Ação bônus (SRD 5.2)'], ['action', 'Ação (Usar um Objeto, 2014)']] },
   { path: 'opportunityAttacks', label: 'Ataque de oportunidade', help: 'Sair do alcance corpo a corpo de um inimigo deixa ele atacar uma vez com a reação. Desengajar evita.', type: 'bool' },
+  { path: 'domainMagic', label: 'Domínio fechado (campanha gótica)', help: 'Nenhuma magia tira ninguém do domínio: viagem planar, projeção astral, portal e banimento falham; teletransporte, sonho e enviar mensagem só funcionam dentro dele. Quem volta da morte depois de 24 h ganha uma loucura.', type: 'bool' },
+  { path: 'banTouchOfDeath', label: 'Toque da Morte banido', help: 'Regra da nossa mesa: o Dom Sombrio Toque da Morte não pode ser escolhido.', type: 'bool' },
+  { path: 'stress', label: 'Estresse', help: 'A Pontuação de Estresse do personagem entra como penalidade em ataques, testes e resistências. O mestre sobe e desce no painel.', type: 'bool' },
+  { path: 'deadlyMist', label: 'Névoa mortal', help: 'Quem começa o turno dentro da névoa faz Constituição CD 20 ou ganha 1 nível de exaustão, que não sai enquanto estiver nela. O mestre marca quem está na névoa no painel (Cena › Névoa) e o teste acontece sozinho no começo do turno.', type: 'bool' },
   { path: 'steal.dc', label: 'Furto: CD', help: 'Percepção passiva do alvo (10 + bônus) ou disputa (alvo rola Percepção).', type: 'select', options: [['passivePerception', 'Percepção passiva'], ['contest', 'Disputa (alvo rola)']] },
   { path: 'steal.maxWeight', label: 'Furto: peso máximo (lb)', help: 'Itens mais pesados que isto não podem ser furtados.', type: 'number' },
   { path: 'steal.allowEquipped', label: 'Furto: itens equipados', help: 'Permite furtar amuletos e armas leves equipadas.', type: 'bool' },

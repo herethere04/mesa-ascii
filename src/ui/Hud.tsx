@@ -67,7 +67,7 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
 const TILES: [string, string, string][] = [['g', 'Grama', '"'], ['d', 'Terra', '.'], ['s', 'Piso de pedra', '#'], ['w', 'Água', '~'], ['b', 'Ponte/madeira', '='], ['#', 'Parede', '@'], [' ', 'Vazio', ' ']];
 const PROPS: [string, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
 
-type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest';
+type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest' | 'horror';
 
 const TOOL_LABEL: Record<Tool, string> = { select: 'Selecionar', paint: 'Terreno', prop: 'Objetos', npc: 'Criaturas', chest: 'Baú', erase: 'Apagar' } as Record<Tool, string>;
 
@@ -212,6 +212,9 @@ export function DmPanel() {
     </>
   );
 
+  else if (menu === 'horror') fly = <HorrorMenu g={g} sel={sel} scenePcs={scenePcs} />;
+
+  const misty = scenePcs.filter((c) => c.inMist).length;
   return (
     <div className="dmpanel">
       <div className="phead">MESTRE</div>
@@ -221,6 +224,7 @@ export function DmPanel() {
         {B('combat', '⚔', 'Combate', g.combat ? `rodada ${g.combat.round}` : 'fora de combate', g.combat ? 'hot' : '')}
         {B('scene', '☾', 'Cena', `${sc.name} · ${AMBIENT[sc.ambient] ?? sc.ambient}${sc.weather === 'rain' ? ' · chuva' : ''}`)}
         {B('rest', '☕', 'Descanso', 'curto ou longo')}
+        {B('horror', '☠', 'Horror', misty ? `${misty} na névoa` : 'medo, estresse, névoa, cartas')}
       </div>
       {fly && (
         <div className="dm-fly">
@@ -229,6 +233,79 @@ export function DmPanel() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Ferramentas de horror gótico: estresse, exaustão, Teste de Medo, Névoa, maldições e cartas. */
+function HorrorMenu({ g, sel, scenePcs }: { g: GameState; sel: Creature | null; scenePcs: Creature[] }) {
+  const [who, setWho] = useState<'sel' | 'group'>(sel ? 'sel' : 'group');
+  const [dc, setDc] = useState(15);
+  const [curse, setCurse] = useState({ name: '', burden: '', resolution: '' });
+  const targets = who === 'sel' ? (sel ? [sel] : []) : scenePcs;
+  const ids = targets.map((c) => c.id);
+  const none = !ids.length;
+  return (
+    <>
+      <h4>Horror</h4>
+      <div className="row">
+        <button className={who === 'sel' ? 'on' : ''} disabled={!sel} onClick={() => setWho('sel')}>{sel ? sel.name : 'selecionado'}</button>
+        <button className={who === 'group' ? 'on' : ''} onClick={() => setWho('group')}>grupo na cena ({scenePcs.length})</button>
+      </div>
+      {targets.map((c) => (
+        <div key={c.id} className="dim small">
+          {c.name}: estresse {c.stress ?? 0} · exaustão {c.exhaustion ?? 0}{c.inMist ? ' · na névoa' : ''}{c.fearSeeds?.length ? ` · medos: ${c.fearSeeds.join(', ')}` : ''}
+        </div>
+      ))}
+      {g.rules.stress !== false && (
+        <div className="pcrow">
+          <span>Estresse</span>
+          <span className="row">
+            <button disabled={none} onClick={() => send({ t: 'dm.stress', ids, delta: -1 })}>−1</button>
+            <button disabled={none} onClick={() => send({ t: 'dm.stress', ids, delta: 1 })}>+1</button>
+          </span>
+        </div>
+      )}
+      <div className="pcrow">
+        <span>Exaustão</span>
+        <span className="row">
+          <button disabled={none} onClick={() => send({ t: 'dm.exhaustion', ids, delta: -1 })}>−1</button>
+          <button disabled={none} onClick={() => send({ t: 'dm.exhaustion', ids, delta: 1 })}>+1</button>
+        </span>
+      </div>
+      <div className="pcrow">
+        <span>Teste de Medo (Sab) CD <input type="number" min={5} max={30} value={dc} style={{ width: 48 }} onChange={(e) => setDc(+e.target.value || 15)} /></span>
+        <button disabled={none} onClick={() => send({ t: 'dm.fear', ids, dc })}>rolar</button>
+      </div>
+      {g.rules.deadlyMist !== false && (
+        <div className="pcrow">
+          <span>Névoa mortal</span>
+          <span className="row">
+            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: true })}>entrar</button>
+            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: false })}>sair</button>
+          </span>
+        </div>
+      )}
+      <div className="hint">Na névoa: Con CD 20 no começo de cada turno ou +1 de exaustão, e o descanso longo não tira exaustão.</div>
+      {sel && who === 'sel' && (
+        <>
+          <div className="dim small" style={{ marginTop: 6 }}>Maldições de {sel.name}</div>
+          {(sel.curses ?? []).map((k, i) => (
+            <div key={i} className="pcrow small">
+              <span title={k.resolution ? `Fim: ${k.resolution}` : undefined}><b>{k.name}</b>: {k.burden}</span>
+              <button onClick={() => send({ t: 'dm.curse', id: sel.id, remove: i })}>✕</button>
+            </div>
+          ))}
+          <input placeholder="nome da maldição" value={curse.name} onChange={(e) => setCurse({ ...curse, name: e.target.value })} />
+          <input placeholder="o fardo (efeito)" value={curse.burden} onChange={(e) => setCurse({ ...curse, burden: e.target.value })} />
+          <input placeholder="como se livrar (opcional)" value={curse.resolution} onChange={(e) => setCurse({ ...curse, resolution: e.target.value })} />
+          <button className="wide" disabled={!curse.name.trim() || !curse.burden.trim()}
+            onClick={() => { send({ t: 'dm.curse', id: sel.id, curse: { name: curse.name.trim(), burden: curse.burden.trim(), resolution: curse.resolution.trim() || undefined } }); setCurse({ name: '', burden: '', resolution: '' }); }}>
+            + amaldiçoar
+          </button>
+        </>
+      )}
+      <button className="wide" style={{ marginTop: 6 }} onClick={() => send({ t: 'dm.tarokka' })}>🂠 Ler as cartas (só você vê)</button>
+    </>
   );
 }
 
@@ -321,7 +398,7 @@ export function InitiativeTable() {
                       {o.roll}{m >= 0 ? `+${m}` : m}{tied && seen ? <span className="tie"> DES {c.abilities.dex}</span> : null}
                     </td>
                     <td className="hp">{seen && (isDm || own || c.kind === 'pc')
-                      ? <span className="hpnum">{c.hp}/{c.maxHp}</span>
+                      ? <span className="hpnum">{c.hp}/{c.maxHp}{c.tempHp ? `+${c.tempHp}` : ''}</span>
                       : seen ? <span className="hpb"><span style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></span> : null}
                     </td>
                   </tr>
@@ -409,13 +486,17 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         <div className="dim small">{[c.raceName, c.className, c.kind === 'pc' ? `nv ${c.level}` : ''].filter(Boolean).join(' · ')}</div>
         <div className={`cp-hp ${pct <= 25 ? 'low' : ''}`}>
           <div className="cp-hpbar"><div style={{ width: `${pct}%` }} /></div>
-          <span className="cp-hpn">{c.hp}<span className="dim">/{c.maxHp} PV</span></span>
+          <span className="cp-hpn">{c.hp}<span className="dim">/{c.maxHp} PV</span>{c.tempHp ? <span className="gold" title="PV temporários"> +{c.tempHp}</span> : null}</span>
         </div>
         <div className="cp-stats">
           <span title="Classe de Armadura">🛡 CA <b>{armorClass(c)}</b></span>
           <span title="Deslocamento">» {ft(c.speed)}</span>
           {c.conditions.length > 0 && <span className="cond">{c.conditions.join(', ')}</span>}
           {c.concentration && <span className="conc" title="Concentração: sofrer dano pede teste de Constituição">◎ {SPELL[c.concentration]?.name ?? c.concentration}</span>}
+          {c.stress ? <span className="cond" title="Estresse: penalidade nas jogadas de ataque, testes e resistências">☠ estresse {c.stress}</span> : null}
+          {c.exhaustion ? <span className="cond" title="Exaustão: 1 desvantagem em testes · 2 deslocamento pela metade · 3 desvantagem em ataques e resistências · 4 PV máx. pela metade · 5 deslocamento 0 · 6 morte">exaustão {c.exhaustion}</span> : null}
+          {c.inMist ? <span className="cond" title="Na névoa mortal: Con CD 20 todo turno">névoa</span> : null}
+          {c.curses?.length ? <span className="cond" title={c.curses.map((k) => `${k.name}: ${k.burden}`).join('\n')}>maldição ×{c.curses.length}</span> : null}
         </div>
       </div>
 
