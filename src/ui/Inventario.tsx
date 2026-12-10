@@ -1,0 +1,402 @@
+import { useMemo, useState, type CSSProperties, type DragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
+import { send } from '../net/session';
+import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
+import { armorClass } from '../game/templates';
+import { attackOptions } from '../game/engine';
+import { fmtMod } from '../game/dice';
+import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
+import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
+
+// Ícones em imagem: um PNG por item em src/assets/itens/<id>.png (lista e prompts em ICONES.md).
+// Sem o arquivo, fica o glifo ASCII.
+const ICON_URL: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob('../assets/itens/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
+    .map(([path, url]) => [path.replace(/^.*\/(.+)\.png$/, '$1'), url]),
+);
+function ItemIcon({ d }: { d?: ItemDef }) {
+  if (!d) return <span className="w3-glyph" />;
+  const url = ICON_URL[d.id];
+  if (url) return <img className="w3-img" src={url} alt={d.name} draggable={false} />;
+  return <span className="w3-glyph" style={d.look?.color ? { color: d.look.color } : undefined}>{d.icon}</span>;
+}
+const COLS = 5;
+
+// Inventário no estilo dos RPGs de ação: grade por categorias à esquerda, o personagem no centro
+// cercado pelos espaços de equipamento, vitalidade e defesa à direita e a barra de atalhos embaixo.
+// Arrastar um item para um espaço equipa; arrastar do espaço para a grade guarda.
+
+type Cat = 'all' | 'weapons' | 'armor' | 'use' | 'misc';
+const CATS: { id: Cat; icon: string; label: string; types: string[] }[] = [
+  { id: 'all', icon: '✦', label: 'Tudo', types: [] },
+  { id: 'weapons', icon: '⚔', label: 'Armas', types: ['weapon', 'ammo'] },
+  { id: 'armor', icon: '⛨', label: 'Armaduras', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet'] },
+  { id: 'use', icon: '⚗', label: 'Consumíveis', types: ['potion', 'food'] },
+  { id: 'misc', icon: '❖', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
+];
+const SECTION_OF = (d: ItemDef): Exclude<Cat, 'all'> => (CATS.find((c) => c.id !== 'all' && c.types.includes(d.type))?.id ?? 'misc') as Exclude<Cat, 'all'>;
+
+type Sort = 'tipo' | 'nome' | 'valor' | 'peso';
+const SORT_LABEL: Record<Sort, string> = { tipo: 'tipo', nome: 'nome', valor: 'valor', peso: 'peso' };
+
+const RARITY_LABEL: Record<string, string> = {
+  comum: 'Item comum', incomum: 'Item mágico incomum', rara: 'Item mágico raro', 'muito rara': 'Item mágico muito raro',
+  lendária: 'Item lendário', artefato: 'Artefato',
+};
+const rarityOf = (d: ItemDef) => d.rarity ?? (d.bonus || d.extraDamage ? 'incomum' : 'comum');
+const rcls = (d: ItemDef) => 'r-' + rarityOf(d).replace(/\s|á/g, (x) => (x === 'á' ? 'a' : '-'));
+
+/** Média de uma expressão de dados simples ("2d6+1"). */
+function avg(expr?: string): number {
+  if (!expr) return 0;
+  let t = 0;
+  for (const m of expr.replace(/\s/g, '').matchAll(/([+-]?)(\d*)d(\d+)|([+-]?)(\d+)/g)) {
+    if (m[3]) t += (m[1] === '-' ? -1 : 1) * (+m[2] || 1) * ((+m[3] + 1) / 2);
+    else if (m[5]) t += (m[4] === '-' ? -1 : 1) * +m[5];
+  }
+  return t;
+}
+const acOf = (d?: ItemDef) => (d?.armor ? d.armor.base + (d.bonus ?? 0) : 0);
+const dmgOf = (d?: ItemDef) => (d?.damage ? avg(d.damage) + (d.bonus ?? 0) : 0);
+
+/** Onde o item vai ao dar duplo clique / arrastar sem destino. */
+const targetSlot = (d: ItemDef): Slot | undefined => d.slot;
+function fits(d: ItemDef, slot: Slot) {
+  if (!d.slot) return false;
+  const hand = slot === 'mainHand' || slot === 'offHand';
+  if (hand) {
+    if (d.slot !== 'mainHand' && d.slot !== 'offHand') return false;
+    if (d.armor?.kind === 'shield') return slot === 'offHand';
+    if (d.props?.includes('twoHanded')) return slot === 'mainHand';
+    return true;
+  }
+  return d.slot === slot;
+}
+
+// figura do personagem em ASCII (desenho próprio)
+const FIGURE = String.raw`
+              ______
+           .-'      '-.
+          /   .----.   \
+         |   /      \   |
+         |  |  .  .  |  |
+         |   \  --  /   |
+        _/'.  '----'  .'\_
+      .'    '-.____.-'    '.
+     /     /|        |\     \
+    /     / |   /\   | \     \
+   |     |  |  /  \  |  |     |
+   |     |  | / <> \ |  |     |
+   |    /|  |/  ||  \|  |\    |
+    \__/ |  |   ||   |  | \__/
+         |  |   ||   |  |
+         |  |   ''   |  |
+         |  |        |  |
+        /   |        |   \
+       /    |   /\   |    \
+      /     |  /  \  |     \
+     /______| /    \ |______\
+            |/      \|
+           _/        \_
+          (__)      (__)`;
+
+type Drag = { from: 'inv'; uid: string } | { from: 'slot'; slot: Slot };
+
+export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl: boolean; canSee: boolean; isDm: boolean; rules: Rules }) {
+  const [cat, setCat] = useState<Cat>('all');
+  const [sort, setSort] = useState<Sort>('tipo');
+  const [sel, setSel] = useState<{ d: ItemDef; it: ItemInstance; slot?: Slot } | null>(null);
+  const [hover, setHover] = useState<{ d: ItemDef; it: ItemInstance; slot?: Slot; x: number; y: number } | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [over, setOver] = useState<Slot | 'grid' | null>(null);
+  const [give, setGive] = useState('potion_heal');
+
+  const kg = carriedKg(c);
+  const cap = capacity(c);
+  const load = loadOf(c, rules.encumbrance ?? 'basic');
+  const atk = attackOptions(c)[0]?.info;
+
+  const list = useMemo(() => {
+    const rows = c.inventory.map((it) => ({ it, d: ITEMS[it.itemId] })).filter((x): x is { it: ItemInstance; d: ItemDef } => !!x.d);
+    const order = CATS.map((k) => k.id);
+    const key = (x: { d: ItemDef }) => order.indexOf(SECTION_OF(x.d));
+    return rows.sort((a, b) =>
+      sort === 'nome' ? a.d.name.localeCompare(b.d.name)
+        : sort === 'valor' ? b.d.value * b.it.qty - a.d.value * a.it.qty
+          : sort === 'peso' ? b.d.weight * b.it.qty - a.d.weight * a.it.qty
+            : key(a) - key(b) || a.d.type.localeCompare(b.d.type) || a.d.name.localeCompare(b.d.name));
+  }, [c.inventory, sort]);
+  const sections = (cat === 'all' ? CATS.filter((k) => k.id !== 'all') : CATS.filter((k) => k.id === cat))
+    .map((k) => ({ k, items: list.filter((x) => SECTION_OF(x.d) === k.id) }))
+    .filter((s) => cat !== 'all' || s.items.length);
+
+  const equip = (it: ItemInstance, slot?: Slot) => {
+    const d = ITEMS[it.itemId];
+    if (!d) return;
+    const hand = slot === 'mainHand' || slot === 'offHand' ? slot : undefined;
+    send({ t: 'equip', id: c.id, itemUid: it.uid, slot: hand });
+  };
+  const primary = (it: ItemInstance) => {
+    const d = ITEMS[it.itemId];
+    if (!d || !ctrl) return;
+    if (d.type === 'food' || d.type === 'potion') send({ t: 'useItem', id: c.id, itemUid: it.uid });
+    else if (targetSlot(d)) equip(it);
+  };
+  const drop = (it: ItemInstance) => {
+    const d = ITEMS[it.itemId];
+    if (!ctrl || !d) return;
+    if (confirm(`Largar ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''} no chão?`)) send({ t: 'dropItem', id: c.id, itemUid: it.uid });
+    setSel(null);
+  };
+  const tip = (e: RMouseEvent, d: ItemDef, it: ItemInstance, slot?: Slot) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setHover({ d, it, slot, x: r.right + 6, y: r.top });
+  };
+
+  // arrastar e soltar
+  const onDropSlot = (slot: Slot) => (e: DragEvent) => {
+    e.preventDefault(); setOver(null);
+    if (!drag || !ctrl) return;
+    if (drag.from === 'inv') {
+      const it = c.inventory.find((i) => i.uid === drag.uid);
+      const d = item(it);
+      if (it && d && fits(d, slot)) equip(it, slot);
+    }
+    setDrag(null);
+  };
+  const onDropGrid = (e: DragEvent) => {
+    e.preventDefault(); setOver(null);
+    if (drag?.from === 'slot' && ctrl) send({ t: 'unequip', id: c.id, slot: drag.slot });
+    setDrag(null);
+  };
+  const dragItem = drag?.from === 'inv' ? item(c.inventory.find((i) => i.uid === drag.uid)) : undefined;
+
+  const slotBox = (slot: Slot, label?: string) => {
+    const it = c.equipment[slot];
+    const d = item(it);
+    const ok = !!dragItem && fits(dragItem, slot);
+    return (
+      <div key={slot} className={`w3-slot ${d ? 'filled ' + rcls(d) : ''} ${ok ? 'can' : ''} ${over === slot ? 'over' : ''} ${sel?.slot === slot ? 'sel' : ''} ${slot === 'mainHand' || slot === 'offHand' || slot === 'chest' || slot === 'legs' ? 'tall' : ''}`}
+        draggable={!!d && ctrl}
+        onDragStart={(e) => { e.dataTransfer.setData('text/plain', slot); setHover(null); setDrag({ from: 'slot', slot }); }} onDragEnd={() => { setDrag(null); setOver(null); }}
+        onDragOver={(e) => { if (ok) { e.preventDefault(); setOver(slot); } }} onDragLeave={() => setOver(null)} onDrop={onDropSlot(slot)}
+        onMouseEnter={(e) => d && it && tip(e, d, it, slot)} onMouseLeave={() => setHover(null)}
+        onClick={() => d && it && setSel({ d, it, slot })}
+        onDoubleClick={() => d && ctrl && send({ t: 'unequip', id: c.id, slot })}>
+        <ItemIcon d={d} />
+        <span className="w3-sl">{label ?? SLOT_LABEL[slot]}</span>
+      </div>
+    );
+  };
+
+  const consumables = c.inventory.filter((i) => ['potion', 'food'].includes(ITEMS[i.itemId]?.type ?? '')).slice(0, 4);
+  const pockets = c.inventory.filter((i) => ITEMS[i.itemId]?.type === 'ammo').slice(0, 2);
+  const show = hover ?? (sel ? { ...sel, x: 0, y: 0 } : null);
+  const pinned = !hover && !!sel;
+
+  return (
+    <div className="w3-inv" onDragEnd={() => { setDrag(null); setOver(null); }}>
+      {/* esquerda: categorias e grade */}
+      <div className={`w3-left ${over === 'grid' ? 'over' : ''}`}
+        onDragOver={(e) => { if (drag?.from === 'slot') { e.preventDefault(); setOver('grid'); } }} onDrop={onDropGrid}>
+        <div className="w3-cats">
+          {CATS.map((k) => (
+            <button key={k.id} className={cat === k.id ? 'on' : ''} title={k.label} onClick={() => setCat(k.id)}>{k.icon}</button>
+          ))}
+          <span className="w3-sort">
+            ordenar:
+            {(Object.keys(SORT_LABEL) as Sort[]).map((s) => <button key={s} className={sort === s ? 'on' : ''} onClick={() => setSort(s)}>{SORT_LABEL[s]}</button>)}
+          </span>
+        </div>
+        {!canSee ? <div className="dim w3-empty">Você não sabe o que essa criatura carrega.</div> : (
+          <div className="w3-sections">
+            {sections.length === 0 && <div className="dim w3-empty">Nada aqui.</div>}
+            {sections.map(({ k, items }) => (
+              <div key={k.id} className="w3-sec">
+                <div className="w3-sec-h">{k.label}</div>
+                <div className="w3-grid">
+                  {items.map(({ it, d }) => (
+                    <div key={it.uid} className={`w3-cell ${rcls(d)} ${sel?.it.uid === it.uid ? 'sel' : ''}`}
+                      style={{ gridColumn: `span ${gridSize(d)[0]}`, gridRow: `span ${gridSize(d)[1]}` }}
+                      draggable={ctrl && !!d.slot}
+                      onDragStart={(e) => { e.dataTransfer.setData('text/plain', it.uid); setHover(null); setDrag({ from: 'inv', uid: it.uid }); }}
+                      onMouseEnter={(e) => tip(e, d, it)} onMouseLeave={() => setHover(null)}
+                      onClick={() => setSel({ d, it })} onDoubleClick={() => primary(it)}
+                      onContextMenu={(e) => { e.preventDefault(); drop(it); }}>
+                      <ItemIcon d={d} />
+                      {it.qty > 1 && <span className="w3-qty">{it.qty}</span>}
+                      {d.attune && <span className="w3-dot" title="exige sintonização">◦</span>}
+                    </div>
+                  ))}
+                  {(() => {
+                    const used = items.reduce((t, x) => t + gridSize(x.d)[0] * gridSize(x.d)[1], 0);
+                    const total = Math.max(cat === 'all' ? COLS * 2 : COLS * 6, Math.ceil(used / COLS) * COLS);
+                    return Array.from({ length: Math.max(0, total - used) }, (_, i) => <div key={'e' + i} className="w3-cell empty" />);
+                  })()}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {isDm && (
+          <div className="w3-give">
+            <select value={give} onChange={(e) => setGive(e.target.value)}>
+              {Object.values(ITEMS).map((d) => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}
+            </select>
+            <button onClick={() => send({ t: 'dm.giveItem', id: c.id, itemId: give })}>dar item</button>
+          </div>
+        )}
+      </div>
+
+      {/* centro: espaços de equipamento em volta do personagem */}
+      <div className="w3-doll">
+        <div className="w3-col">
+          <div className="w3-frame two">
+            {slotBox('mainHand', 'Mão direita')}
+            {slotBox('offHand', 'Mão esquerda')}
+          </div>
+          <div className="w3-frame two">
+            {[0, 1, 2, 3].map((i) => {
+              const it = consumables[i], d = item(it);
+              return (
+                <div key={i} className={`w3-slot small ${d ? 'filled ' + rcls(d) : ''}`}
+                  onMouseEnter={(e) => d && it && tip(e, d, it)} onMouseLeave={() => setHover(null)}
+                  onClick={() => d && it && setSel({ d, it })} onDoubleClick={() => it && primary(it)}>
+                  <ItemIcon d={d} />
+                  {it && it.qty > 1 && <span className="w3-qty">{it.qty}</span>}
+                </div>
+              );
+            })}
+            <div className="w3-cap">Consumíveis</div>
+          </div>
+          <div className="w3-frame two">
+            {[0, 1].map((i) => {
+              const it = pockets[i], d = item(it);
+              return (
+                <div key={i} className={`w3-slot small ${d ? 'filled ' + rcls(d) : ''}`}
+                  onMouseEnter={(e) => d && it && tip(e, d, it)} onMouseLeave={() => setHover(null)} onClick={() => d && it && setSel({ d, it })}>
+                  <ItemIcon d={d} />
+                  {it && it.qty > 1 && <span className="w3-qty">{it.qty}</span>}
+                </div>
+              );
+            })}
+            <div className="w3-cap">Munição</div>
+          </div>
+        </div>
+
+        <div className="w3-figure">
+          <pre style={{ color: c.look?.skin }}>{FIGURE}</pre>
+          <div className="w3-figname">{c.name}</div>
+          {atk && <div className="w3-figatk">{atk.name} · {fmtMod(atk.toHit)} · {atk.damage}{atk.dmgMod ? fmtMod(atk.dmgMod) : ''} {atk.damageType}</div>}
+        </div>
+
+        <div className="w3-col">
+          <div className="w3-frame two">
+            {slotBox('chest', 'Torso')}
+            {slotBox('hands', 'Mãos')}
+            {slotBox('legs', 'Pernas')}
+            {slotBox('feet', 'Pés')}
+          </div>
+          <div className="w3-frame two">
+            {slotBox('head', 'Cabeça')}
+            {slotBox('neck', 'Pescoço')}
+          </div>
+          <div className="w3-gauges">
+            <div className="w3-gauge hp">
+              <span className="w3-gl">Vitalidade</span>
+              <span className="w3-gbar"><i style={{ width: `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%` }} /></span>
+              <b>{c.hp}<span className="dim">/{c.maxHp}</span>{c.tempHp ? <span className="gold"> +{c.tempHp}</span> : null}</b>
+              <span className="w3-gi">✚</span>
+            </div>
+            <div className="w3-gauge ac">
+              <span className="w3-gl">Defesa</span>
+              <span className="w3-gbar"><i style={{ width: `${Math.min(100, (armorClass(c) / 25) * 100)}%` }} /></span>
+              <b>CA {armorClass(c)}</b>
+              <span className="w3-gi">⛨</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* dica do item: flutua ao lado do item sob o mouse ou fica presa ao clicar */}
+      {show && <ItemCard c={c} d={show.d} it={show.it} slot={show.slot} style={pinned ? undefined : { left: Math.min(show.x, window.innerWidth - 340), top: Math.min(show.y, window.innerHeight - 320) }} pinned={pinned}
+        actions={pinned && ctrl ? (
+          <div className="w3-acts">
+            {show.slot ? <button onClick={() => { send({ t: 'unequip', id: c.id, slot: show.slot! }); setSel(null); }}>Guardar</button> : <>
+              {(show.d.type === 'food' || show.d.type === 'potion') && <button onClick={() => { primary(show.it); setSel(null); }}>{show.d.type === 'food' ? 'Comer' : 'Beber'}</button>}
+              {show.d.slot && (show.d.slot === 'mainHand' || show.d.slot === 'offHand') && show.d.armor?.kind !== 'shield' && !show.d.props?.includes('twoHanded') ? <>
+                <button onClick={() => { equip(show.it, 'mainHand'); setSel(null); }}>Mão direita</button>
+                <button onClick={() => { equip(show.it, 'offHand'); setSel(null); }}>Mão esquerda</button>
+              </> : show.d.slot && <button onClick={() => { equip(show.it); setSel(null); }}>Equipar</button>}
+              <button className="danger" onClick={() => drop(show.it)}>Largar</button>
+            </>}
+            <button className="link" onClick={() => setSel(null)}>fechar</button>
+          </div>
+        ) : null} />}
+
+      {/* topo: peso e ouro (o título e as abas ficam no quadro) */}
+      <div className="w3-purse">
+        <span className={`w3-load ${load}`} title={`Capacidade: ${cap.factors.join(' · ')} = ${fmtKg(cap.max)}\nErguer, empurrar ou arrastar: até ${fmtKg(cap.drag)}${rules.encumbrance === 'variant' ? `\nSobrecarregado acima de ${fmtKg(cap.light)}; sobrecarga pesada acima de ${fmtKg(cap.heavy)}` : ''}\nMoedas: 100 ≈ 1 kg`}>
+          {fmtKg(kg)} / {fmtKg(cap.max)} ⚖
+        </span>
+        <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{c.gold} po ◉</span>
+        <div className="w3-loadline">
+          <span className="w3-loadbar"><i className={load} style={{ width: `${Math.min(100, (kg / cap.max) * 100)}%` }} /></span>
+          <span className={`w3-loadtxt ${load}`}>{LOAD_LABEL[load]}</span>
+          {canBearAspect(c) && (
+            <label className="w3-bear" title="Guerreiro Totêmico, 6º nível: escolheu o Urso no Aspecto da Besta?">
+              <input type="checkbox" checked={!!c.bearAspect} disabled={!ctrl} onChange={(e) => send({ t: 'carryAspect', id: c.id, on: e.target.checked })} /> Aspecto do Urso (carga ×2)
+            </label>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ItemCard({ c, d, it, slot, style, pinned, actions }: {
+  c: Creature; d: ItemDef; it: ItemInstance; slot?: Slot; style?: CSSProperties; pinned: boolean; actions: ReactNode;
+}) {
+  // comparação com o que está equipado no mesmo lugar
+  const where: Slot | undefined = slot ? undefined : d.slot === 'offHand' && d.armor?.kind === 'shield' ? 'offHand' : d.slot;
+  const cur = where ? item(c.equipment[where]) : undefined;
+  const cmp = (a: number, b: number) => (a > b ? <span className="up">▲ {+(a - b).toFixed(1)}</span> : a < b ? <span className="down">▼ {+(b - a).toFixed(1)}</span> : null);
+  const r = rarityOf(d);
+  return (
+    <div className={`w3-card ${rcls(d)} ${pinned ? 'pinned' : ''}`} style={style}>
+      <div className="w3-card-h">
+        <div className="w3-card-n">{d.name}{it.qty > 1 ? ` ×${it.qty}` : ''}</div>
+        <div className="w3-card-t">{TYPE_LABEL[d.type]}{d.slot ? ` · ${SLOT_LABEL[d.slot]}` : ''}{slot ? ' · equipado' : ''}</div>
+      </div>
+      <div className="w3-card-b">
+        {d.damage && (
+          <div className="w3-stat">
+            <b>{d.damage}{d.bonus ? fmtMod(d.bonus) : ''}</b> de dano {d.damageAs ?? d.damageType}
+            {cur && cur.id !== d.id && cur.damage ? <> {cmp(dmgOf(d), dmgOf(cur))}</> : null}
+          </div>
+        )}
+        {d.armor && (
+          <div className="w3-stat">
+            <b>{d.armor.kind === 'shield' ? `+${d.armor.base + (d.bonus ?? 0)}` : d.armor.base + (d.bonus ?? 0)}</b> {d.armor.kind === 'shield' ? 'na CA' : `de CA${d.armor.dexMax === null ? ' + Des' : d.armor.dexMax ? ` + Des (máx ${d.armor.dexMax})` : ''}`}
+            {cur && cur.id !== d.id && cur.armor ? <> {cmp(acOf(d), acOf(cur))}</> : null}
+          </div>
+        )}
+        {d.heal && <div className="w3-stat"><b>{d.heal}</b> PV recuperados</div>}
+        {d.bonus && d.damage ? <div className="w3-prop">+{d.bonus} para acertar e no dano</div> : null}
+        {d.extraDamage && <div className="w3-prop">+{d.extraDamage.dice} {d.extraDamage.type}{d.extraDamage.vs === 'undead' ? ' contra mortos-vivos' : d.extraDamage.vs === 'undeadFiend' ? ' contra mortos-vivos e ínferos' : ''}</div>}
+        {d.props?.length ? <div className="w3-prop">{d.props.map((p) => PROP[p] ?? p).join(' · ')}{d.range ? ` · alcance ${(d.range * 1.5).toLocaleString('pt-BR')} m` : ''}</div> : null}
+        {d.silvered && <div className="w3-prop">Prateada</div>}
+        {d.killTempHp && <div className="w3-prop">Ao derrubar alguém: {d.killTempHp} PV temporários</div>}
+        <div className="w3-desc">{d.desc}</div>
+        {d.attune && <div className="w3-prop">Exige sintonização{typeof d.attune === 'string' ? ` ${d.attune}` : ''}</div>}
+        <div className="w3-rar">{RARITY_LABEL[r] ?? r}</div>
+        <div className="w3-foot"><span>{fmtKg(KG(d.weight) * (it.qty || 1))}{it.qty > 1 ? ` (${fmtKg(KG(d.weight))} cada)` : ''} ⚖</span><span>{d.value} po ◉</span><span className="dim">{gridSize(d).join('×')}</span></div>
+        {!pinned && <div className="w3-hint">clique: fixar · duplo clique: {slot ? 'guardar' : d.type === 'food' || d.type === 'potion' ? 'usar' : d.slot ? 'equipar' : '—'}{!slot ? ' · botão direito: largar' : ''}</div>}
+      </div>
+      {actions}
+    </div>
+  );
+}
+
+const PROP: Record<string, string> = {
+  finesse: 'acuidade', light: 'leve', heavy: 'pesada', twoHanded: 'duas mãos', ranged: 'à distância', thrown: 'arremesso', reach: 'alcance', versatile: 'versátil',
+};

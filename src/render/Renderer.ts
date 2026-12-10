@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import type { Creature, GameState, SceneData } from '../game/types';
-import { buildAtlas } from './glyphs';
-import { makeAsciiMaterial } from './ascii';
+import { PostFX } from './post';
 import { groundMaterial, lit, TILE_INDEX, type GroundUniforms } from './materials';
 import { MAT } from './glyphs';
 import { buildContainer, buildCreature, buildProp, lookKey, type Figure } from './builders';
 import { LIGHT_SOURCES } from '../game/vision';
 
-// Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> passe ASCII na tela.
+// Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> acabamento (post.ts) na tela.
 
 /** Câmera do jogador: diagonal fixa, olhando de cima, centrada no personagem. */
 const FOLLOW_AZ = 0.6;
@@ -63,11 +62,14 @@ export class Renderer {
   private scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
   private rt: THREE.WebGLRenderTarget;
-  private ascii: THREE.ShaderMaterial;
-  private postScene = new THREE.Scene();
-  private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private post: PostFX;
   private hemi = new THREE.HemisphereLight('#3a4e78', '#0d120a', 0.9);
   private moon = new THREE.DirectionalLight('#9fb4ff', 1.4);
+  /** Luz de recorte (sem sombra), do lado oposto: dá volume às figuras. */
+  private rim = new THREE.DirectionalLight('#ffb98a', 0.35);
+  private rainOn = false;
+  private nextBolt = 8;
+  private bolt = 0;
   private world = new THREE.Group();
   private propGroup = new THREE.Group();
   private boxGroup = new THREE.Group();
@@ -103,7 +105,6 @@ export class Renderer {
   private dragged = false;
   /** O controlador diz se o botão esquerdo pode arrastar o mapa (não com a ferramenta de terreno). */
   leftPans: () => boolean = () => true;
-  private cellSize = new THREE.Vector2(8, 12);
   // câmera do jogador: segue o próprio personagem, ângulo fixo, só zoom
   private followId: string | null = null;
   // névoa de guerra: o que a tela enxerga em cada quadrado + o que já foi visto nesta cena
@@ -137,13 +138,8 @@ export class Renderer {
     this.rt = new THREE.WebGLRenderTarget(4, 4, { count: 2, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(4, 4) });
     this.rt.textures[1].minFilter = THREE.NearestFilter;
     this.rt.textures[1].magFilter = THREE.NearestFilter;
-    const atlas = buildAtlas();
-    this.ascii = makeAsciiMaterial(atlas);
-    this.ascii.uniforms.tColor.value = this.rt.textures[0];
-    this.ascii.uniforms.tInfo.value = this.rt.textures[1];
-    this.ascii.uniforms.tDepth.value = this.rt.depthTexture;
-    this.postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ascii));
-    this.ascii.uniforms.tVis.value = this.visTex;
+    this.post = new PostFX(this.gl, this.rt);
+    this.post.u.tVis.value = this.visTex;
 
     this.groundU = {
       tTiles: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
@@ -151,6 +147,7 @@ export class Renderer {
       uMapSize: { value: new THREE.Vector2(1, 1) },
       uTime: { value: 0 },
       uDungeon: { value: 0 },
+      uWet: { value: 0 },
     };
 
     this.scene.background = new THREE.Color('#000');
@@ -160,7 +157,8 @@ export class Renderer {
     this.moon.shadow.mapSize.set(2048, 2048);
     this.moon.shadow.bias = -0.0006;
     this.moon.shadow.normalBias = 0.03;
-    this.scene.add(this.hemi, this.moon, this.moon.target, this.world, this.propGroup, this.boxGroup, this.creatureGroup);
+    this.rim.position.set(14, 10, -12);
+    this.scene.add(this.hemi, this.moon, this.moon.target, this.rim, this.rim.target, this.world, this.propGroup, this.boxGroup, this.creatureGroup);
 
     this.bindInput();
     this.resize();
@@ -292,7 +290,7 @@ export class Renderer {
     if (img.width !== sc.w || img.height !== sc.h) {
       this.visTex.dispose();
       this.visTex = new THREE.DataTexture(new Uint8Array(n * 4), sc.w, sc.h, THREE.RGBAFormat);
-      this.ascii.uniforms.tVis.value = this.visTex;
+      this.post.u.tVis.value = this.visTex;
       img = this.visTex.image as typeof img;
     }
     const d = img.data;
@@ -304,12 +302,12 @@ export class Renderer {
         if (grid[i]) ex[i] = 1;
         d[i * 4] = (grid[i] ? grid[i] + 1 : ex[i]) * 60;
       }
-      this.ascii.uniforms.uVisMode.value = 1;
+      this.post.u.uVisMode.value = 1;
     } else {
       for (let i = 0; i < n; i++) d[i * 4] = light[i] * 60;
-      this.ascii.uniforms.uVisMode.value = 2;
+      this.post.u.uVisMode.value = 2;
     }
-    this.ascii.uniforms.uMapSize.value.set(sc.w, sc.h);
+    this.post.u.uMapSize.value.set(sc.w, sc.h);
     this.visTex.needsUpdate = true;
     // baús e sacos: só depois de vistos
     for (const [, b] of this.boxes) {
@@ -318,13 +316,6 @@ export class Renderer {
     }
   }
 
-  setDensity(px: number) {
-    this.cellSize.set(px, Math.round(px * 1.5));
-    this.resize();
-  }
-
-  setRaw(raw: boolean) { this.ascii.uniforms.uRaw.value = raw ? 1 : 0; }
-
   private resize() {
     const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
     const dpr = this.gl.getPixelRatio();
@@ -332,8 +323,7 @@ export class Renderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.rt.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
-    this.ascii.uniforms.uRes.value.set(w * dpr, h * dpr);
-    this.ascii.uniforms.uCell.value.set(Math.round(this.cellSize.x * dpr), Math.round(this.cellSize.y * dpr));
+    this.post.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
   }
 
   // ------------------------------------------------------------------ sincronização com o estado
@@ -364,26 +354,30 @@ export class Renderer {
     }
     this.syncContainers(g, sc);
     this.syncCreatures(g, sc);
-    this.ascii.uniforms.uRain.value = sc.weather === 'rain' ? 1 : 0;
-    this.ascii.uniforms.uGrid.value = g.combat ? 0.55 : 0.22;
+    this.rainOn = sc.weather === 'rain';
+    this.post.u.uRain.value = this.rainOn ? 1 : 0;
+    this.groundU.uWet.value = this.rainOn && sc.ambient !== 'dungeon' ? 1 : 0;
+    this.post.u.uGrid.value = g.combat ? 0.5 : 0.2;
   }
 
   private applyAmbient(sc: SceneData) {
     const a = sc.ambient;
     // paleta dark fantasy: dia nublado, crepúsculo cor de sangue, noite fria de lua pálida
-    const set = (sky: string, gr: string, hi: number, sun: string, si: number, exp: number, fog: number, dungeon: number, fogColor: string) => {
+    const set = (sky: string, gr: string, hi: number, sun: string, si: number, exp: number, fog: number, dungeon: number, fogColor: string, rim: string, ri: number) => {
       this.hemi.color.set(sky); this.hemi.groundColor.set(gr); this.hemi.intensity = hi;
       this.moon.color.set(sun); this.moon.intensity = si;
-      this.ascii.uniforms.uExposure.value = exp;
+      this.rim.color.set(rim); this.rim.intensity = ri;
+      this.post.u.uExposure.value = exp;
+      this.post.u.uDusk.value = a === 'dusk' ? 1 : 0;
       const f = this.scene.fog as THREE.FogExp2;
       f.density = fog;
       f.color.set(fogColor);
       this.groundU.uDungeon.value = dungeon;
     };
-    if (a === 'day') set('#a4b0bf', '#2a2a20', 1.15, '#e9e4d6', 1.9, 0.95, 0.012, 0, '#20242a');
-    else if (a === 'dusk') set('#6e3a40', '#140a08', 0.7, '#ff7a4a', 1.9, 1.15, 0.016, 0, '#1a0c0c');
-    else if (a === 'dungeon') set('#1a1e2e', '#000000', 0.18, '#000000', 0, 1.5, 0.035, 1, '#000000');
-    else set('#2f3d5e', '#0a0c08', 0.8, '#b3c2e6', 1.3, 1.25, 0.021, 0, '#06080c');
+    if (a === 'day') set('#a4b0bf', '#2a2a20', 1.1, '#efe6d2', 2.1, 0.9, 0.011, 0, '#252a31', '#9fb2d0', 0.35);
+    else if (a === 'dusk') set('#6e3a40', '#140a08', 0.65, '#ff7a4a', 2.0, 1.1, 0.016, 0, '#1c0d0e', '#6a78c8', 0.4);
+    else if (a === 'dungeon') set('#1a1e2e', '#000000', 0.16, '#000000', 0, 1.45, 0.032, 1, '#000000', '#3a4870', 0.06);
+    else set('#2f3d5e', '#0a0c08', 0.75, '#b3c2e6', 1.4, 1.25, 0.02, 0, '#070a10', '#6c5a8a', 0.3);
   }
 
   private buildWorld(sc: SceneData) {
@@ -423,6 +417,8 @@ export class Renderer {
     cam.updateProjectionMatrix();
     this.moon.target.position.set(sc.w / 2, 0, sc.h / 2);
     this.moon.position.set(sc.w / 2 - 14, 32, sc.h / 2 + 10);
+    this.rim.target.position.set(sc.w / 2, 0, sc.h / 2);
+    this.rim.position.set(sc.w / 2 + 16, 9, sc.h / 2 - 14);
     if (this.views.size === 0) this.focus(sc.spawn.x, sc.spawn.y, true);
   }
 
@@ -632,8 +628,15 @@ export class Renderer {
     if (this.disposed) return;
     const dt = Math.min(0.05, this.clock.getDelta());
     const t = this.clock.elapsedTime;
-    this.ascii.uniforms.uTime.value = t;
     this.groundU.uTime.value = t;
+    // relâmpagos de vez em quando na chuva (ao ar livre)
+    if (this.rainOn && this.groundU.uDungeon.value < 0.5) {
+      this.nextBolt -= dt;
+      if (this.nextBolt <= 0) { this.bolt = 1; this.nextBolt = 14 + Math.random() * 30; }
+    }
+    this.bolt = Math.max(0, this.bolt - dt * 2.2);
+    // dois clarões curtos
+    this.post.u.uFlash.value = this.bolt > 0 ? Math.max(0, Math.sin(this.bolt * 14)) * this.bolt * 0.6 : 0;
 
     // teclado: WASD move, Q/E gira
     let kx = 0, ky = 0;
@@ -658,7 +661,7 @@ export class Renderer {
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
     this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
-    this.ascii.uniforms.uInvVP.value.copy(this.invVP);
+    this.post.u.uInvVP.value.copy(this.invVP);
 
     // chamas e luzes tremulando
     for (const f of this.flames) {
@@ -737,15 +740,14 @@ export class Renderer {
 
     this.gl.setRenderTarget(this.rt);
     this.gl.render(this.scene, this.camera);
-    this.gl.setRenderTarget(null);
-    this.ascii.uniforms.uNear.value = this.camera.near;
-    this.ascii.uniforms.uFar.value = this.camera.far;
-    this.gl.render(this.postScene, this.postCam);
+    this.post.render(t);
   }
 
   dispose() {
     this.disposed = true;
     this.gl.setAnimationLoop(null);
+    this.post.dispose();
+    this.rt.dispose();
     this.gl.dispose();
     this.canvas.remove();
     this.labelLayer.remove();

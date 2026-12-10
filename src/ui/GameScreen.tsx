@@ -82,15 +82,10 @@ export function GameScreen() {
         const c = u.selectedId && gg ? gg.creatures[u.selectedId] : null;
         if (c) r.focus(c.x, c.y);
       }
-      if (k === 'tab') {
-        e.preventDefault();
-        ui.set({ view: u.view === 'ascii' ? 'raw' : 'ascii' });
-      }
     };
     window.addEventListener('keydown', onKey);
-    const un5 = ui.subscribe(() => r.setRaw(ui.get().view === 'raw'));
     setReady(true);
-    return () => { un1(); un2(); un3(); un4(); un5(); un6(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
+    return () => { un1(); un2(); un3(); un4(); un6(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
   }, []);
 
   return (

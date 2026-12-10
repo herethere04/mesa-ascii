@@ -3,9 +3,9 @@
 > Memória viva do projeto. Atualize a cada mudança (veja `CLAUDE.md`).
 
 ## O que é
-Uma mesa de RPG para jogar D&D com os amigos pelo navegador. Visual inspirado em cenas
-3D renderizadas como arte ASCII (vídeos de referência na pasta-mãe, fora do repositório),
-com clima **dark fantasy**. Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
+Uma mesa de RPG para jogar D&D com os amigos pelo navegador, em **3D** com clima **dark fantasy**
+(começou como arte ASCII sobre 3D; o ASCII foi abandonado em 2026-12-10). Os modelos ainda são
+procedurais; os definitivos virão do Tripo (GLB). Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
 mexer; os **jogadores** controlam seus personagens. Sem servidor: conexão P2P.
 
 ## Onde jogar
@@ -42,6 +42,7 @@ npm run build      # checagem de tipos + build de produção em dist/
     e planta baixa ASCII, renomear) → abrir a mesa (código da sala, Local/Online).
   - Jogador: seu nome, seus personagens (biblioteca no navegador), criar personagem pelo Livro do
     Jogador (ficha completa), ver/editar a ficha, entrar numa mesa com o personagem e o código da sala.
+    Quatro personagens prontos de teste no 3º nível: guerreiro, clériga, ladino e mago (alto elfo, Evocação).
 - Criador de personagem D&D 5e (2014): raça e sub-raça, classe com nível inicial 1–20 e multiclasse,
   subclasse, atributos (arranjo padrão, compra de pontos, 4d6), incrementos/talentos, antecedente,
   perícias e especialização, escolhas de classe (invocações, estilos...), equipamento inicial,
@@ -52,7 +53,12 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Movimento controlado pelo mestre (liberar/travar quem anda); Shift = teleporte do mestre.
 - Iniciativa rolada automaticamente, ordem de turno, "SUA VEZ", movimento e ação por turno.
 - Ataques com rolagem, dano, morte, remoção da ordem de iniciativa, cadáver saqueável.
-- Ficha/inventário: itens com descrição, equipar armas/armaduras, comer/usar, ouro.
+- Inventário em tela cheia no estilo The Witcher 3 (abas Inventário/Personagem com Q/E): categorias,
+  ordenação, grade com tamanho por tipo de item (1×1, 1×2, 1×3, 2×2), cartão com comparação ao equipado,
+  arrastar para equipar, raridade por cor, ícones opcionais em `src/assets/itens/<id>.png` (prompts em `ICONES.md`).
+- Carga (Livro do Jogador, em kg): capacidade For × 7,5 kg por tamanho, Aspecto do Urso, Força do Touro;
+  regra da sala "Carga" (básica: acima da capacidade anda 1,5 m; variante: sobrecarregado −3 m e muito
+  sobrecarregado −6 m com desvantagem; desligada). Pesos dos itens pelo livro.
 - Baús e sacos com loot; NPCs a partir de modelos (aleatórios, monstros, chefes) com equipamento.
 - Bestiário do mestre: 120 criaturas prontas (SRD 5.1 + horror gótico do Manual dos Monstros), busca,
   filtros (tipo, ND, horror gótico, só as minhas), editor completo (atributos, ataques, traços, ações,
@@ -62,7 +68,11 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Roubo com Prestidigitação (Sleight of Hand): sucesso transfere o item; falha é percebida e o
   mestre decide a reação (atacar, rolar iniciativa para quem quiser, etc.).
 - Motor de regras SRD 5.2 + **regras da casa** configuráveis.
-- Clima: dia, crepúsculo, noite (lua cheia opcional = penumbra), masmorra; chuva.
+- Visual 3D: brilho (bloom) em fogo e magia, antisserrilhado FXAA, gradação dark fantasy, vinheta, luz de
+  contorno, chão com relevo (pedra, grama, terra, tábuas), água e chão molhado refletindo luzes, borda do
+  mapa sumindo no escuro, névoa de guerra com bordas suaves.
+- Clima: dia, crepúsculo, noite (lua cheia opcional = penumbra), masmorra; chuva (riscos, respingos no
+  chão e relâmpagos ao ar livre).
 - Luz e visão (Livro do Jogador): luz plena, penumbra e escuridão por cena, tochas/braseiros do cenário e
   luzes carregadas (tocha, lanterna, lâmpada, vela, Luz, Criar Chamas); sentidos por criatura (visão no
   escuro da raça, percepção às cegas, visão verdadeira, sentido sísmico do bestiário). Jogador vê só o que
@@ -86,7 +96,8 @@ npm run build      # checagem de tipos + build de produção em dist/
 src/game/    regras puras: types, engine (applyIntent), rules, dice, grid, items, templates, demo
 src/net/     transport (BroadcastChannel | PeerJS) e session (host/join, saves)
 src/render/  Renderer (Three.js, câmera, animação), builders (modelos procedurais),
-             materials (MRT: cor + gInfo), ascii (pós-processo), glyphs
+             materials (MRT: cor + gInfo), post (acabamento: bloom, grade, névoa, chuva, FXAA),
+             glyphs (ids de material)
 src/ui/      React: Menu, GameScreen, Hud, Modals, controller, hooks
 src/store.ts estado da aplicação (pequeno store com useSyncExternalStore)
 ```
@@ -140,6 +151,14 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-09 | Névoa mortal marcada pelo mestre por criatura (não é área no mapa) | A névoa cerca o domínio inteiro; quem decide quem está nela é o mestre. |
 | 2026-12-09 | Regras da campanha (magia do domínio, Toque da Morte banido, estresse, névoa) como regras da sala, ligadas por padrão | Seguem o md da mesa, mas podem ser desligadas em outras campanhas. |
 | 2026-12-09 | Dados de Ravenloft em resumo próprio e sem nomes próprios da aventura | Material com direitos autorais e repositório público. |
+| 2026-12-10 | Inventário no estilo The Witcher 3, em grade com tamanho por tipo de item | Pedido do dono; o tamanho padrão por tipo dispensa configurar item a item. |
+| 2026-12-10 | Carga pelo Livro do Jogador em kg, como regra da sala (básica por padrão) | A variante pesa demais para a mesa casual; fica como opção. |
+| 2026-12-10 | Ícones de itens gerados por outra IA a partir de `ICONES.md`; sem arquivo, fica o glifo | O jogo funciona sem as imagens e cada ícone entra só soltando o PNG na pasta. |
+| 2026-12-10 | Fim do ASCII: só 3D, com acabamento próprio em `post.ts` | Pedido do dono; os modelos definitivos virão do Tripo. O MRT/gInfo continua para a grade, as marcas e a névoa. |
+| 2026-12-10 | FXAA em vez de MSAA | A média das amostras estragaria as flags do gInfo (chão, alcance, alvo). |
+| 2026-12-10 | Materiais transparentes escrevem gInfo com alfa 0 | A mistura mantém o gInfo de baixo, sem sujar a grade. |
+| 2026-12-10 | Chuva desenhada no acabamento (riscos na tela, respingos pelo chão reconstruído) | Sem partículas na cena e sem mexer no gInfo. |
+| 2026-12-10 | Personagens prontos novos entram sozinhos na biblioteca (lista de ids já oferecidos) | Quem já tinha os três primeiros recebe o mago sem apagar nada; um pronto apagado não volta. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -325,12 +344,25 @@ transmite o novo `GameState` → todos re-renderizam.
 - Testado: motor por script (tabuleiro, mordida, sombra, toque banido, pavor, magias grátis, névoa,
   Espada Solar) e navegador (criador completo de um Dhampir bruxo e menu Horror do mestre).
 
+### 2026-12-10: inventário Witcher, carga, fim do ASCII e mago de teste
+- Inventário novo em tela cheia no estilo The Witcher 3 (`Inventario.tsx`): categorias, ordenação, grade com
+  tamanho por tipo, cartão com comparação, arrastar e clique duplo para equipar, figura com os espaços.
+- Carga (`carga.ts`): peso em kg, capacidade por Força e tamanho, Aspecto do Urso (marcar na bolsa), Força do
+  Touro, regra da sala "Carga"; o deslocamento e a desvantagem seguem a carga. Lanterna e lâmpada com o peso do livro.
+- `ICONES.md`: 169 prompts (em inglês) para gerar os ícones dos itens, com formato, proporção e estilo.
+- Fim do ASCII: saíram `ascii.ts`, o atlas de glifos, o botão "ver ASCII/3D", a tecla Tab e a densidade.
+  Acabamento novo em `post.ts` (bloom, ACES, grade adaptada à luz, gradação, névoa suave, chuva com respingos e
+  relâmpagos, FXAA, vinheta e granulação). Chão com relevo, aspereza por piso e chão molhado; luz de contorno.
+- Mago de teste pronto (Elandril Vasquen, alto elfo, Escola de Evocação, 3º nível, Sábio), com grimório de 10 magias.
+- Testado: carga por script; inventário, os quatro climas, chuva, visão de um personagem e o mago numa mesa
+  (17 PV, CA 13, CD 13, +5, espaços 4/2) no navegador; quem já tinha os prontos recebe só o mago.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
 - Chuva, editor de mapa e formulário de regras da casa após o polimento visual.
-- Close de cada modelo novo no ASCII.
-- Marcas de alcance/caminho/alvo no modo 3D durante um combate.
+- Visual 3D numa placa de vídeo de verdade (testes com renderização por software) e o desempenho do bloom em PCs fracos.
+- Marcas de alcance/caminho/alvo durante um combate com o acabamento novo.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
@@ -341,7 +373,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Classe personalizável (um jogador pensou em homebrew).
 - [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
 - [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
-- [ ] Revisar de perto cada modelo no ASCII e ajustar proporções.
+- [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
+- [ ] Gerar os ícones de `ICONES.md` e soltar em `src/assets/itens/`.
+- [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
 - [ ] Magias de efeito contínuo (Raio Lunar, Guardiões Espirituais) agindo a cada turno; reações
       como Escudo Arcano disparando sozinhas no ataque.
@@ -360,5 +394,5 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.
 - [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).
-- [ ] Piloto de modelos do TripoSG (local, no PC com GPU): carregador de GLB com materiais `lit()`,
+- [ ] Modelos do Tripo (GLB): carregador que troque os materiais por `lit()` (para a grade e a névoa),
       script do Blender (reduzir, centralizar, separar partes por cor) e um objeto de cenário + um monstro.

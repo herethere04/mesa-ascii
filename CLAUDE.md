@@ -1,6 +1,6 @@
 # Mesa ASCII: instruções para o Claude
 
-Mesa de RPG (D&D 5e/SRD 5.2) por turnos, P2P, renderizada em 3D com pós-processo ASCII.
+Mesa de RPG (D&D 5e/SRD 5.2) por turnos, P2P, renderizada em 3D (o estilo ASCII foi abandonado).
 O dono trabalha neste projeto em **vários PCs**: o GitHub é a fonte da verdade e o
 `HISTORICO.md` é a memória do projeto. Escreva sempre em **português do Brasil**.
 
@@ -44,7 +44,7 @@ de referência que ficam na pasta-mãe (`../*.mp4`): são de terceiros e não en
   `Intent` aplicado por `applyIntent` em `engine.ts`; clientes só enviam intents.
 - `src/net/`: transporte (BroadcastChannel local, PeerJS online) e sessão (saves no localStorage).
 - `src/render/`: Three.js. Todo material novo deve vir de `lit()`/`glow()` em `materials.ts`
-  (eles escrevem o `gInfo` que o passe ASCII lê). Modelos procedurais ficam em `builders.ts`.
+  (eles escrevem o `gInfo` que o acabamento em `post.ts` lê: grade, marcas e névoa). Modelos procedurais ficam em `builders.ts`.
 - `src/ui/`: React. Textos visíveis em português; estilo dark fantasy (variáveis em `style.css`).
 - Personagens olham para +z; braço direito = `arms[1]` (lado −x) segura a arma; escudo em `elbows[0]`.
 - Câmera: `panBy(direita, frente)`; setas/WASD já estão corretas, não inverter.

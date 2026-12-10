@@ -16,7 +16,7 @@ export type Skill =
 export type Slot = 'head' | 'chest' | 'hands' | 'legs' | 'feet' | 'mainHand' | 'offHand' | 'neck';
 export const SLOTS: Slot[] = ['head', 'neck', 'chest', 'hands', 'legs', 'feet', 'mainHand', 'offHand'];
 
-/** Material visual: decide quais caracteres ASCII desenham a peça. */
+/** Material visual da peça (cor, textura, brilho metálico). */
 export type LookMaterial =
   | 'cloth' | 'leather' | 'chain' | 'plate' | 'bone' | 'wood' | 'gold' | 'fur' | 'skin' | 'fire' | 'steel';
 
@@ -169,6 +169,8 @@ export interface Creature {
   exhaustion?: number;
   /** Está dentro da névoa mortal (marcado pelo mestre). */
   inMist?: boolean;
+  /** Bárbaro Totêmico que escolheu o Urso no Aspecto da Besta (carga dobrada). */
+  bearAspect?: boolean;
 }
 
 export interface Effect {
@@ -332,6 +334,8 @@ export interface Rules {
   stress?: boolean;
   /** Névoa mortal: quem começa o turno nela testa Constituição CD 20 ou ganha exaustão. */
   deadlyMist?: boolean;
+  /** Carga: 'off' ignora; 'basic' (livro) só limita acima da capacidade; 'variant' usa sobrecarga (−3 m) e sobrecarga pesada (−6 m e desvantagem). */
+  encumbrance?: 'off' | 'basic' | 'variant';
 }
 
 export interface LogEntry {
@@ -424,6 +428,7 @@ export type Intent =
   | { t: 'dm.exhaustion'; ids: string[]; delta: number }
   | { t: 'dm.curse'; id: string; curse?: { name: string; burden: string; resolution?: string }; remove?: number }
   | { t: 'dm.tarokka' }
+  | { t: 'carryAspect'; id: string; on: boolean }
   | { t: 'dm.setAmbient'; ambient: SceneData['ambient'] }
   | { t: 'dm.setMoonlight'; on: boolean }
   | { t: 'dm.setRules'; rules: Rules }

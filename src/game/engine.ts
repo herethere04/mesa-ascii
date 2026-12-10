@@ -1,4 +1,5 @@
-import type { AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Slot } from './types';
+import type { AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
+import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid } from './items';
 import { d20, fmtMod, maxOf, rnd, roll } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
@@ -81,12 +82,18 @@ export const speedSquares = (c: Creature) => Math.floor(c.speed / 5);
 
 /** Deslocamento que ainda resta no turno (em pés), contando a Disparada. */
 /** Deslocamento com os efeitos (Cavalo +3 m, Rainha +4,5 m); Imobilização zera. */
-export const speedOf = (c: Creature) => {
+/** Carga (Livro do Jogador): acima da capacidade anda 1,5 m; na variante, sobrecarga −3 m e pesada −6 m. */
+export const speedOf = (c: Creature, rules?: Partial<Rules>) => {
   if (c.effects?.some((e) => e.stuck) || (c.exhaustion ?? 0) >= 5) return 0;
-  const v = c.speed + (c.effects ?? []).reduce((n, e) => n + (e.speed ?? 0), 0);
+  let v = c.speed + (c.effects ?? []).reduce((n, e) => n + (e.speed ?? 0), 0);
+  const load = loadOf(c, rules?.encumbrance ?? 'basic');
+  if (load === 'over') return Math.min(v, 5);
+  if (load === 'light') v -= 10;
+  if (load === 'heavy') v -= 20;
+  v = Math.max(0, v);
   return (c.exhaustion ?? 0) >= 2 || c.conditions.includes('lento') ? Math.floor(v / 10) * 5 : v;
 };
-export const moveLeft = (cb: CombatState, c: Creature) => Math.max(0, speedOf(c) + (cb.dashFeet ?? 0) - cb.movedSquares);
+export const moveLeft = (cb: CombatState, c: Creature, rules?: Partial<Rules>) => Math.max(0, speedOf(c, rules) + (cb.dashFeet ?? 0) - cb.movedSquares);
 
 /** A segunda mão pode atacar (Combater com Duas Armas)? Precisa de duas armas leves de corpo a corpo. */
 export function offhandReady(c: Creature) {
@@ -529,7 +536,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const force = ctx.isDm && !!intent.force; // mestre com Shift: reposiciona livremente
       if (s.combat && s.combat.order.some((o) => o.creatureId === c.id)) {
         if (!isTurnOf(s, c.id) && !ctx.isDm) return fail('Não é o seu turno.');
-        if (isTurnOf(s, c.id) && !force) budget = moveLeft(s.combat, c);
+        if (isTurnOf(s, c.id) && !force) budget = moveLeft(s.combat, c, s.rules);
       } else if (s.combat && !ctx.isDm && c.sceneId === s.activeSceneId) {
         // durante o combate, quem está na cena e fora da iniciativa espera o mestre colocá-lo
         return fail('Há um combate acontecendo: peça ao mestre para entrar na iniciativa.');
@@ -617,6 +624,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (a.conditions.includes('amedrontado')) disWhy.push('amedrontado');
       if (a.conditions.includes('cego')) disWhy.push('cego');
       if ((a.exhaustion ?? 0) >= 3) disWhy.push('exaustão');
+      if (loadOf(a, s.rules.encumbrance ?? 'basic') === 'heavy') disWhy.push('sobrecarga pesada');
       if (intent.weapon === 'bite' && a.hp <= a.maxHp / 2) advWhy.push('Mordida com metade dos PV');
       const dazed = a.effects?.find((e) => e.disNext);
       if (dazed) { disWhy.push(dazed.name); dropEffect(a, dazed); }
@@ -1272,8 +1280,8 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const how = cost === 'bonus' ? ' (ação bônus)' : '';
       switch (intent.act) {
         case 'dash':
-          if (cb) cb.dashFeet = (cb.dashFeet ?? 0) + speedOf(c);
-          log(s, 'combat', `${c.name} usa Disparada${how}: +${Math.round(speedOf(c) * 0.3)} m de deslocamento neste turno.`);
+          if (cb) cb.dashFeet = (cb.dashFeet ?? 0) + speedOf(c, s.rules);
+          log(s, 'combat', `${c.name} usa Disparada${how}: +${Math.round(speedOf(c, s.rules) * 0.3)} m de deslocamento neste turno.`);
           break;
         case 'disengage':
           if (cb) cb.disengaged = true;
@@ -1654,6 +1662,14 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         const [gone] = c.curses.splice(intent.remove, 1);
         log(s, 'combat', `✧ A maldição ${gone.name} deixa ${c.name}.`);
       }
+      return { ok: true, events };
+    }
+    case 'carryAspect': {
+      const c = s.creatures[intent.id];
+      if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
+      if (!canBearAspect(c)) return fail('Só o bárbaro do Guerreiro Totêmico de 6º nível tem o Aspecto da Besta.');
+      c.bearAspect = intent.on || undefined;
+      log(s, 'system', `${c.name} ${intent.on ? 'escolheu o Urso no Aspecto da Besta: capacidade de carga dobrada' : 'não usa o Aspecto do Urso'}.`);
       return { ok: true, events };
     }
     case 'dm.tarokka': {

@@ -52,6 +52,18 @@ export function deleteChar(id: string) {
 }
 
 const PREMADE_KEY = 'mesa-prontos-v1';
+/** Ids dos prontos já oferecidos (os novos entram sozinhos; um apagado não volta). */
+const OFFERED_KEY = 'mesa-prontos-ids';
+const FIRST_PREMADES = ['pronto-guerreiro', 'pronto-clerigo', 'pronto-ladino'];
+
+function offered(): Set<string> {
+  try {
+    const raw = localStorage.getItem(OFFERED_KEY);
+    if (raw) return new Set(JSON.parse(raw) as string[]);
+  } catch { /* lista corrompida: recomeça */ }
+  // quem abriu antes da lista existir já recebeu os três primeiros
+  return new Set(localStorage.getItem(PREMADE_KEY) ? FIRST_PREMADES : []);
+}
 
 /** Personagens prontos que faltam na biblioteca (apagados ou nunca adicionados). */
 export function missingPremades(): CharacterSheet[] {
@@ -59,11 +71,13 @@ export function missingPremades(): CharacterSheet[] {
   return PREMADE_SHEETS.filter((s) => !have.has(s.id));
 }
 
-/** Põe os personagens prontos na biblioteca. Sem `force`, só na primeira vez (apagar não os traz de volta). */
+/** Põe os personagens prontos na biblioteca. Sem `force`, só os nunca oferecidos (apagar não os traz de volta). */
 export function addPremades(force = false) {
-  if (!force && localStorage.getItem(PREMADE_KEY)) return;
+  const seen = offered();
+  const add = missingPremades()
+    .filter((sheet) => force || !seen.has(sheet.id))
+    .map((sheet): CharEntry => ({ id: sheet.id, name: sheet.name, classId: sheet.classId, createdAt: Date.now(), sheet }));
   localStorage.setItem(PREMADE_KEY, '1');
-  const list = listChars();
-  const add = missingPremades().map((sheet): CharEntry => ({ id: sheet.id, name: sheet.name, classId: sheet.classId, createdAt: Date.now(), sheet }));
-  write([...list, ...add]);
+  localStorage.setItem(OFFERED_KEY, JSON.stringify(PREMADE_SHEETS.map((s) => s.id)));
+  if (add.length) write([...listChars(), ...add]);
 }

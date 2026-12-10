@@ -5,7 +5,7 @@ import { MAT } from './glyphs';
 import { glow, lit, type Pattern } from './materials';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
-// O filtro ASCII transforma silhuetas fortes em desenho: por isso capas, ombreiras,
+// Silhuetas fortes leem bem de cima: por isso capas, ombreiras,
 // capuzes e armas têm formas marcadas, e as cores seguem uma paleta dark fantasy.
 
 const LOOK_MAT: Record<LookMaterial, { mat: number; pattern: Pattern; rough: number; metal: number }> = {
@@ -909,7 +909,7 @@ export function buildProp(p: Prop, ambient: string): Built {
       f.position.y = 1.33;
       g.add(f);
       flames.push(f);
-      const l = new THREE.PointLight('#ff8a3a', ambient === 'dungeon' ? 6 : 4, ambient === 'dungeon' ? 7 : 6, 1.7);
+      const l = new THREE.PointLight('#ffa050', ambient === 'dungeon' ? 6 : 4, ambient === 'dungeon' ? 7 : 6, 1.7);
       l.position.y = 1.55;
       g.add(l);
       lights.push(l);
@@ -925,7 +925,7 @@ export function buildProp(p: Prop, ambient: string): Built {
       const coals = glow('#ff4a10', MAT.fire);
       for (let i = 0; i < 6; i++) { const a = rnd() * 6.28, rr = rnd() * 0.18; const coal = mesh(jitterGeom(new THREE.DodecahedronGeometry(0.06, 0), 0.03, seed + i), coals, Math.cos(a) * rr, 0.62, Math.sin(a) * rr); coal.castShadow = false; g.add(coal); }
       for (let i = 0; i < 3; i++) { const f = flame(1.7 - i * 0.3); f.position.set((i - 1) * 0.1, 0.64, (i % 2) * 0.08); g.add(f); flames.push(f); }
-      const l = new THREE.PointLight('#ff6a24', 6.5, 9, 1.6);
+      const l = new THREE.PointLight('#ff8a3a', 6.5, 9, 1.6);
       l.position.y = 1.1;
       g.add(l);
       lights.push(l);

@@ -4,7 +4,8 @@ import { MAT } from './glyphs';
 // Todos os materiais da cena escrevem DUAS saídas (MRT):
 //  - location 0: cor iluminada normal
 //  - location 1: gInfo = (normal.xy, flags do chão, id do material)
-// O passe ASCII usa gInfo para escolher o "alfabeto" de cada superfície.
+// O acabamento (post.ts) usa gInfo para desenhar a grade e as marcas no chão.
+// Materiais transparentes escrevem gInfo com alfa 0: a mistura mantém o que estava embaixo.
 
 const NOISE = /* glsl */ `
 float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
@@ -27,9 +28,9 @@ export interface LitOpts {
   flatShading?: boolean;
 }
 
-function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number, pattern: Pattern, hasNormal: boolean, flag: { value: number }) {
+function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number, pattern: Pattern, hasNormal: boolean, flag: { value: number }, emit = 1, transparent = false) {
   shader.uniforms.uMatId = { value: matId };
-  shader.uniforms.uObjFlag = flag; // 128 = criatura (o passe ASCII dá destaque)
+  shader.uniforms.uObjFlag = flag; // 128 = criatura
   shader.vertexShader = shader.vertexShader
     .replace('void main() {', 'varying vec3 vWPos;\nvoid main() {')
     .replace('#include <project_vertex>', `#include <project_vertex>
@@ -57,7 +58,8 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number,
     .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;\nuniform float uMatId;\nuniform float uObjFlag;\nvarying vec3 vWPos;\n${NOISE}\nvoid main() {`)
     .replace('#include <color_fragment>', `#include <color_fragment>\n${patternCode[pattern]}`)
     .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-      gInfo = vec4(${hasNormal ? 'normal.xy' : 'vec2(0.0, 1.0)'}, uObjFlag, uMatId);`);
+      ${emit !== 1 ? `gl_FragColor.rgb *= ${emit.toFixed(2)};` : ''}
+      gInfo = ${transparent ? 'vec4(0.0)' : `vec4(${hasNormal ? 'normal.xy' : 'vec2(0.0, 1.0)'}, uObjFlag, uMatId)`};`);
 }
 
 /** Material iluminado (PBR) que também escreve o id do material. */
@@ -81,13 +83,14 @@ export function lit(o: LitOpts): THREE.MeshStandardMaterial {
   return m;
 }
 
-/** Material sem luz (fogo, brilhos). */
+/** Material sem luz (fogo, brilhos). Sai mais forte que o branco: o bloom faz o halo. */
 export function glow(color: THREE.ColorRepresentation, mat: number = MAT.fire, opacity = 1): THREE.MeshBasicMaterial {
   const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
   const flag = { value: 0 };
   m.userData.objFlag = flag;
-  m.onBeforeCompile = (sh) => inject(sh, mat, 'none', false, flag);
-  m.customProgramCacheKey = () => 'glow';
+  const tr = opacity < 1;
+  m.onBeforeCompile = (sh) => inject(sh, mat, 'none', false, flag, 2.4, tr);
+  m.customProgramCacheKey = () => (tr ? 'glow-t' : 'glow');
   m.userData.matId = mat;
   return m;
 }
@@ -102,6 +105,8 @@ export interface GroundUniforms {
   uMapSize: { value: THREE.Vector2 };
   uTime: { value: number };
   uDungeon: { value: number };
+  /** 1 = chão molhado (chuva). */
+  uWet: { value: number };
 }
 
 export function groundMaterial(u: GroundUniforms): THREE.MeshStandardMaterial {
@@ -113,10 +118,10 @@ export function groundMaterial(u: GroundUniforms): THREE.MeshStandardMaterial {
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
-        uniform sampler2D tTiles; uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uTime; uniform float uDungeon;
+        uniform sampler2D tTiles; uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uTime; uniform float uDungeon; uniform float uWet;
         varying vec3 vWPos;
         ${NOISE}
-        float gMat; float gFlags;
+        float gMat; float gFlags; float gH; float gRough;
         float tileAt(vec2 p){ ivec2 c = clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1);
           if (p.x < 0.0 || p.y < 0.0 || p.x >= uMapSize.x || p.y >= uMapSize.y) return 0.0;
           return floor(texelFetch(tTiles, c, 0).r * 255.0 + 0.5); }
@@ -131,39 +136,91 @@ export function groundMaterial(u: GroundUniforms): THREE.MeshStandardMaterial {
           if (t < 0.5) t = tExact;
           float n = fbm(p * 0.9);
           float n2 = fbm(p * 4.0 + 3.0);
+          // detalhe fino some com a distância (evita chiado/serrilhado ao longe)
+          float aa = 1.0 - smoothstep(0.004, 0.014, length(fwidth(p)));
+          float n3 = mix(0.5, vnoise(p * 23.0), aa);
           vec3 c;
-          if (t < 1.5) {        // grama
-            c = mix(vec3(0.045, 0.10, 0.06), vec3(0.14, 0.25, 0.12), n) * (0.75 + 0.5 * n2);
+          float wetK = 1.0; // quanto a chuva escurece/encharca este piso
+          float wetR = 0.4; // aspereza mínima quando molhado
+          if (t < 1.5) {        // grama: tufos, manchas secas e folhas miúdas
+            float clump = fbm(p * 2.6 + 5.0);
+            vec3 deep = vec3(0.05, 0.10, 0.055), lush = vec3(0.12, 0.21, 0.10), dry = vec3(0.19, 0.19, 0.10);
+            c = mix(deep, lush, smoothstep(0.2, 0.8, n));
+            c = mix(c, dry, smoothstep(0.62, 0.85, fbm(p * 0.45 + 11.0)) * 0.5);
+            c *= 0.78 + 0.32 * clump + 0.25 * (n3 - 0.5);
+            float blade = mix(0.5, vnoise(vec2(p.x * 60.0 + p.y * 9.0, p.y * 60.0 - p.x * 9.0)), aa);
+            c *= 0.85 + 0.3 * blade;
+            gH = clump * 0.03 + blade * 0.008;
+            gRough = 0.92;
+            wetR = 0.68;
             gMat = ${MAT.grass.toFixed(1)};
-          } else if (t < 2.5) { // terra
-            c = mix(vec3(0.085, 0.068, 0.05), vec3(0.18, 0.135, 0.085), n2);
+          } else if (t < 2.5) { // terra batida com pedrinhas
+            c = mix(vec3(0.075, 0.058, 0.042), vec3(0.17, 0.125, 0.08), n2) * (0.85 + 0.3 * n3);
+            vec2 pc = p * 9.0;
+            vec2 pf = fract(pc) - 0.5;
+            float pk = h21(floor(pc));
+            float peb = pk > 0.88 && aa > 0.01 ? aa * smoothstep(0.22, 0.12, length(pf + (vec2(h21(floor(pc) + 3.0), h21(floor(pc) + 9.0)) - 0.5) * 0.4)) : 0.0;
+            c = mix(c, vec3(0.15, 0.13, 0.11) * (0.6 + 0.6 * h21(floor(pc) + 5.0)), peb * 0.85);
+            gH = n2 * 0.025 + peb * 0.012;
+            gRough = 0.97;
+            wetR = 0.45;
             gMat = ${MAT.dirt.toFixed(1)};
-          } else if (t < 3.5 || t > 5.5) { // piso de pedra (padrão em losango, como nos vídeos)
+          } else if (t < 3.5 || t > 5.5) { // piso de pedra em losango, rejunte fundo
             vec2 q = p * 2.0;
             vec2 r = vec2(q.x + q.y, q.x - q.y) * 0.7071;
             vec2 fr = fract(r);
             float edge = min(min(fr.x, 1.0 - fr.x), min(fr.y, 1.0 - fr.y));
             float cell = h21(floor(r));
             vec3 warm = mix(vec3(0.30, 0.22, 0.15), vec3(0.42, 0.30, 0.20), cell);
-            vec3 cold = mix(vec3(0.20, 0.20, 0.22), vec3(0.30, 0.30, 0.33), cell);
-            c = mix(cold, warm, uDungeon) * (0.35 + 0.65 * smoothstep(0.0, 0.09, edge)) * (0.8 + 0.4 * n2);
+            vec3 cold = mix(vec3(0.19, 0.19, 0.21), vec3(0.30, 0.30, 0.33), cell);
+            float grout = smoothstep(0.0, 0.07, edge);
+            c = mix(cold, warm, uDungeon) * (0.3 + 0.7 * grout) * (0.78 + 0.4 * n2) * (0.9 + 0.2 * n3);
+            // musgo no rejunte ao ar livre
+            c = mix(c, vec3(0.06, 0.10, 0.05), (1.0 - grout) * (1.0 - uDungeon) * smoothstep(0.45, 0.7, n) * 0.8);
             if (t > 5.5) c *= 0.4;
+            gH = grout * 0.02 + (cell - 0.5) * 0.004 + n3 * 0.003;
+            gRough = 0.78 - cell * 0.1;
             gMat = ${MAT.floor.toFixed(1)};
-          } else if (t < 4.5) { // água
+          } else if (t < 4.5) { // água: escura, com brilho das luzes
             float w = sin(p.x * 3.0 + uTime * 1.3 + n * 6.0) * 0.5 + 0.5;
-            c = mix(vec3(0.02, 0.06, 0.12), vec3(0.08, 0.20, 0.32), w * n2);
+            c = mix(vec3(0.012, 0.035, 0.06), vec3(0.05, 0.12, 0.18), w * n2);
+            gH = (sin(p.x * 7.0 + p.y * 3.0 + uTime * 1.6 + n * 5.0) + sin(p.y * 9.0 - p.x * 2.0 - uTime * 1.2)) * 0.004;
+            gRough = 0.08;
+            wetK = 0.0;
             gMat = ${MAT.water.toFixed(1)};
-          } else {              // ponte de madeira
+          } else {              // ponte de madeira: tábuas com veios e frestas
             float f = fract(p.y * 3.0);
-            c = vec3(0.30, 0.20, 0.11) * (0.45 + 0.55 * smoothstep(0.0, 0.12, f)) * (0.8 + 0.4 * h21(vec2(0.0, floor(p.y * 3.0))));
+            float plank = floor(p.y * 3.0);
+            float grain = vnoise(vec2(p.x * 2.0 + h21(vec2(plank, 1.0)) * 9.0, p.y * 40.0));
+            c = vec3(0.30, 0.20, 0.11) * (0.4 + 0.6 * smoothstep(0.0, 0.1, f)) * (0.75 + 0.4 * h21(vec2(0.0, plank))) * (0.8 + 0.35 * grain);
+            gH = smoothstep(0.0, 0.1, f) * 0.015 + grain * 0.002;
+            gRough = 0.85;
             gMat = ${MAT.wood.toFixed(1)};
           }
+          // chuva: tudo escurece um pouco e fica mais liso (reflete as luzes)
+          float wet = uWet * wetK;
+          c *= 1.0 - 0.35 * wet;
+          gRough = mix(gRough, min(gRough, wetR), wet);
+          // borda do mapa some no escuro em vez de cortar seco
+          float ed = min(min(p.x, uMapSize.x - p.x), min(p.y, uMapSize.y - p.y));
+          c *= smoothstep(0.0, 1.6, ed);
           diffuseColor.rgb = c;
           // sobreposições (alcance, cursor, caminho, alvo) + bit 64 = "é chão"
           vec4 ov = texelFetch(tOverlay, clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1), 0);
           gFlags = 64.0 + step(0.5, ov.r) * 4.0 + step(0.5, ov.g) * 8.0 + step(0.5, ov.b) * 16.0 + step(0.5, ov.a) * 32.0;
         }`)
-      // no chão, rg guarda a posição dentro do quadrado: o passe ASCII acha as linhas da grade exatamente
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gRough;')
+      // relevo procedural (bump pela derivada da altura gH, em metros)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+          vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          vec2 dh = vec2(dFdx(gH), dFdy(gH));
+          vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+          normal = normalize(abs(det) * normal - grad);
+        }`)
+      // no chão, rg guarda a posição dentro do quadrado: o acabamento acha as linhas da grade exatamente
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(fract(vWPos.x), fract(vWPos.z), gFlags, gMat);');
   };
   m.customProgramCacheKey = () => 'ground';

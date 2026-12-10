@@ -30,7 +30,6 @@ export function Menu() {
     demo.current = newDemoCampaign();
     r.sync(demo.current);
     r.focus(14, 15, true);
-    r.setDensity(7);
     const t = setInterval(() => r.rotate(0.0025), 16);
     return () => { clearInterval(t); r.dispose(); rend.current = null; };
   }, []);

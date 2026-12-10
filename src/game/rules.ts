@@ -25,6 +25,7 @@ export const DEFAULT_RULES: Rules = {
   banTouchOfDeath: true,
   stress: true,
   deadlyMist: true,
+  encumbrance: 'basic',
 };
 
 export interface RuleField {
@@ -49,7 +50,8 @@ export const RULE_FIELDS: RuleField[] = [
   { path: 'domainMagic', label: 'Domínio fechado (campanha gótica)', help: 'Nenhuma magia tira ninguém do domínio: viagem planar, projeção astral, portal e banimento falham; teletransporte, sonho e enviar mensagem só funcionam dentro dele. Quem volta da morte depois de 24 h ganha uma loucura.', type: 'bool' },
   { path: 'banTouchOfDeath', label: 'Toque da Morte banido', help: 'Regra da nossa mesa: o Dom Sombrio Toque da Morte não pode ser escolhido.', type: 'bool' },
   { path: 'stress', label: 'Estresse', help: 'A Pontuação de Estresse do personagem entra como penalidade em ataques, testes e resistências. O mestre sobe e desce no painel.', type: 'bool' },
-  { path: 'deadlyMist', label: 'Névoa mortal', help: 'Quem começa o turno dentro da névoa faz Constituição CD 20 ou ganha 1 nível de exaustão, que não sai enquanto estiver nela. O mestre marca quem está na névoa no painel (Cena › Névoa) e o teste acontece sozinho no começo do turno.', type: 'bool' },
+  { path: 'deadlyMist', label: 'Névoa mortal', help: 'Quem começa o turno dentro da névoa faz Constituição CD 20 ou ganha 1 nível de exaustão, que não sai enquanto estiver nela. O mestre marca quem está na névoa no painel (Horror › Névoa mortal) e o teste acontece sozinho no começo do turno.', type: 'bool' },
+  { path: 'encumbrance', label: 'Carga', help: 'Capacidade = Força × 7,5 kg (dobra por tamanho acima de Médio e com o Aspecto do Urso; metade se Miúdo). Livro: acima da capacidade anda só 1,5 m. Variante: acima de For × 2,5 kg perde 3 m; acima de For × 5 kg perde 6 m e tem desvantagem em ataques e testes de For, Des e Con.', type: 'select', options: [['basic', 'Livro: só acima da capacidade'], ['variant', 'Variante: sobrecarga'], ['off', 'Ignorar o peso']] },
   { path: 'steal.dc', label: 'Furto: CD', help: 'Percepção passiva do alvo (10 + bônus) ou disputa (alvo rola Percepção).', type: 'select', options: [['passivePerception', 'Percepção passiva'], ['contest', 'Disputa (alvo rola)']] },
   { path: 'steal.maxWeight', label: 'Furto: peso máximo (lb)', help: 'Itens mais pesados que isto não podem ser furtados.', type: 'number' },
   { path: 'steal.allowEquipped', label: 'Furto: itens equipados', help: 'Permite furtar amuletos e armas leves equipadas.', type: 'bool' },

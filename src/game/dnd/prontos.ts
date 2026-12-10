@@ -2,7 +2,7 @@ import { syncSheet, type CharacterSheet } from './ficha';
 
 // Personagens prontos (3º nível, o nível da mesa do grupo) para testar sem passar pelo criador.
 // Aparecem uma vez na biblioteca do jogador; dá para editar ou apagar como qualquer ficha.
-// Um de cada jeito de enxergar no escuro: humano (sem visão no escuro), anão (18 m), halfling (sem).
+// Um de cada jeito de enxergar no escuro: humano (sem visão no escuro), anão (18 m), halfling (sem), elfo (18 m).
 
 const base = {
   version: 2 as const,
@@ -95,5 +95,34 @@ export const PREMADE_SHEETS: CharacterSheet[] = [
     ideals: 'Tudo tem dono até alguém achar.',
     bonds: 'Deve um favor a uma velha da floresta.',
     flaws: 'Não resiste a uma fechadura trancada.',
+  }),
+  syncSheet({
+    ...base,
+    id: 'pronto-mago',
+    name: 'Elandril Vasquen',
+    race: 'elf',
+    subrace: 'high',
+    classes: [{ classId: 'wizard', level: 3, subclass: 'evocation' }],
+    classId: 'wizard',
+    level: 3,
+    background: 'sage',
+    alignment: 'Neutro',
+    base: { str: 8, dex: 14, con: 13, int: 15, wis: 12, cha: 10 },
+    skills: ['investigation', 'insight'],
+    expertise: [],
+    choices: {},
+    cantrips: { wizard: ['fire_bolt', 'mage_hand', 'ray_of_frost'] },
+    raceCantrip: 'light',
+    // grimório: 6 magias no 1º nível + 2 por nível de mago
+    spells: { wizard: ['magic_missile', 'shield', 'mage_armor', 'sleep', 'burning_hands', 'detect_magic', 'misty_step', 'scorching_ray', 'hold_person', 'web'] },
+    // bordão; foco arcano; pacote de estudioso
+    equipPicks: [0, 1, 0],
+    wildcards: {},
+    languages: ['Comum', 'Élfico', 'Dracônico', 'Infernal', 'Silvestre'],
+    look: { skin: '#e8cfb4', hair: '#c9c2b0' },
+    personality: 'Anota tudo, até o que não devia ter visto.',
+    ideals: 'Conhecimento proibido continua sendo conhecimento.',
+    bonds: 'Um tomo da biblioteca da família foi roubado e alguém já o está lendo.',
+    flaws: 'Acha que toda porta trancada esconde um livro.',
   }),
 ];

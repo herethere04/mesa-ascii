@@ -49,7 +49,6 @@ export interface UiState {
   stealTargetId: string | null;
   contextMenu: { x: number; y: number; cell: { x: number; y: number } } | null;
   combatPreselect: string[];
-  view: 'ascii' | 'raw';
   /** Mestre: ver a mesa pela visão desta criatura (névoa e luz como o jogador). */
   dmVisionId: string | null;
   /** Salto escolhido (Salto do Rei ou da peça): o próximo clique no mapa escolhe a casa. */
@@ -93,7 +92,6 @@ export const ui = createStore<UiState>({
   stealTargetId: null,
   contextMenu: null,
   combatPreselect: [],
-  view: 'ascii',
   dmVisionId: null,
   leap: null,
 });

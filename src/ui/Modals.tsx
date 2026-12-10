@@ -16,6 +16,7 @@ import { RULE_FIELDS, getPath, setPath } from '../game/rules';
 import { controllable } from './controller';
 import { SLOTS, type ItemDef, type ItemInstance, type Rules, type Skill, type TileCode } from '../game/types';
 import { SPELL } from '../game/dnd/dados';
+import { Inventario } from './Inventario';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
@@ -50,8 +51,7 @@ export function SheetModal() {
   const g = useGame();
   const isDm = useIsDm();
   const id = useStore(ui, (s) => s.sheetId);
-  const [hover, setHover] = useState<{ d: ItemDef; it?: ItemInstance } | null>(null);
-  const [give, setGive] = useState('potion_heal');
+  const [tab, setTab] = useState<'inv' | 'char'>('inv');
   const [editStat, setEditStat] = useState(false);
   const close = () => ui.set({ panel: 'none' });
   if (!g || !id || !g.creatures[id]) return null;
@@ -60,11 +60,36 @@ export function SheetModal() {
   const canSee = ctrl || isDm;
   const atks = attackOptions(c).map((o) => o.info);
   const players = Object.values(g.players);
-  const weight = c.inventory.reduce((s, i) => s + (ITEMS[i.itemId]?.weight ?? 0) * i.qty, 0) + Object.values(c.equipment).reduce((s, i) => s + (i ? ITEMS[i.itemId]?.weight ?? 0 : 0), 0);
 
+  const tabs: { id: 'inv' | 'char'; label: string }[] = [{ id: 'inv', label: 'Inventário' }, { id: 'char', label: 'Personagem' }];
+  const cur = tabs.findIndex((t) => t.id === tab);
+  const prev = tabs[(cur + tabs.length - 1) % tabs.length], next = tabs[(cur + 1) % tabs.length];
   return (
-    <Modal title={`FICHA · ${c.name}`} onClose={close} wide>
-      <div className="sheet">
+    <div className="w3-screen" tabIndex={-1} ref={(el) => el?.focus()}
+      onKeyDown={(e) => { if (e.key === 'Tab' || e.key === 'q' || e.key === 'e') { if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return; e.preventDefault(); setTab(e.key === 'q' ? prev.id : next.id); } }}>
+      <div className="w3-top">
+        <div className="w3-top-l">{c.raceName ? `${c.raceName} · ` : ''}{c.className}</div>
+        <div className="w3-title">
+          <button className="w3-key" onClick={() => setTab(prev.id)} title="aba anterior (Q)">Q</button>
+          <div>
+            <h1>{tabs[cur].label}</h1>
+            <div className="w3-tabs">
+              <span onClick={() => setTab(prev.id)}>{prev.label}</span>
+              <span className="w3-dots">{tabs.map((t) => <i key={t.id} className={t.id === tab ? 'on' : ''} />)}</span>
+              {next.id !== prev.id && <span onClick={() => setTab(next.id)}>{next.label}</span>}
+            </div>
+          </div>
+          <button className="w3-key" onClick={() => setTab(next.id)} title="próxima aba (E)">E</button>
+        </div>
+        <div className="w3-top-r">
+          <span className="w3-lvl">{c.stat ? 'ND' : 'Nível'}</span> <b>{c.stat ? crLabel(c.stat.cr) : c.level}</b>
+          <div className="w3-hpline"><i style={{ width: `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%` }} /></div>
+          <div className="small">{c.hp}/{c.maxHp} PV</div>
+        </div>
+      </div>
+      <div className="w3-body">
+        {tab === 'inv' ? <Inventario c={c} ctrl={ctrl} canSee={canSee} isDm={isDm} rules={g.rules} /> : (
+          <div className="w3-charsheet sheet">
         <div className="col stats">
           {isDm ? (
             <input className="nameedit" value={c.name} onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { name: e.target.value } })} />
@@ -174,64 +199,20 @@ export function SheetModal() {
             </div>
           )}
         </div>
-
-        <div className="col equip">
-          <h4>Equipamento</h4>
-          <div className="paperdoll">
-            {SLOTS.map((slot) => {
-              const it = c.equipment[slot];
-              const d = item(it);
-              return (
-                <div key={slot} className={`slot ${d ? 'filled' : ''}`} onMouseEnter={() => d && setHover({ d, it: it! })} onMouseLeave={() => setHover(null)}
-                  onClick={() => d && ctrl && send({ t: 'unequip', id: c.id, slot })} title={d && ctrl ? 'clique para desequipar' : ''}>
-                  <span className="sl dim">{SLOT_LABEL[slot]}</span>
-                  <span className="si">{d ? `${d.icon} ${d.name}` : '—'}</span>
-                </div>
-              );
-            })}
           </div>
-          <div className="dim small">peso total {weight.toFixed(1)} lb</div>
-          <div className="tipbox">{hover ? <ItemTip d={hover.d} it={hover.it} /> : <div className="dim">passe o mouse num item para ver detalhes</div>}</div>
-        </div>
-
-        <div className="col inv">
-          <h4>Inventário <span className="gold">{c.gold} po</span></h4>
-          {canSee ? (
-            <div className="items">
-              {c.inventory.length === 0 && <div className="dim">vazio</div>}
-              {c.inventory.map((it) => {
-                const d = ITEMS[it.itemId];
-                if (!d) return null;
-                return (
-                  <div key={it.uid} className="item" onMouseEnter={() => setHover({ d, it })} onMouseLeave={() => setHover(null)}>
-                    <span className="ic">{d.icon}</span>
-                    <span className="nm">{d.name}{it.qty > 1 ? <span className="dim"> x{it.qty}</span> : ''}</span>
-                    {ctrl && (
-                      <span className="acts">
-                        {d.type === 'weapon' && !d.props?.includes('twoHanded') ? <>
-                          <button title="empunhar na mão direita" onClick={() => send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'mainHand' })}>mão dir.</button>
-                          <button title="empunhar na mão esquerda" onClick={() => send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'offHand' })}>mão esq.</button>
-                        </> : d.slot && <button onClick={() => send({ t: 'equip', id: c.id, itemUid: it.uid })}>{d.type === 'weapon' ? 'empunhar' : 'equipar'}</button>}
-                        {(d.type === 'food' || d.type === 'potion') && <button onClick={() => send({ t: 'useItem', id: c.id, itemUid: it.uid })}>{d.type === 'food' ? 'comer' : 'beber'}</button>}
-                        <button className="dim" onClick={() => send({ t: 'dropItem', id: c.id, itemUid: it.uid })} title="largar no chão">v</button>
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : <div className="dim">Você não sabe o que essa criatura carrega.</div>}
-          {isDm && (
-            <div className="row give">
-              <select value={give} onChange={(e) => setGive(e.target.value)}>
-                {Object.values(ITEMS).map((d) => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}
-              </select>
-              <button onClick={() => send({ t: 'dm.giveItem', id: c.id, itemId: give })}>dar item</button>
-            </div>
-          )}
-        </div>
+        )}
       </div>
-    </Modal>
+      <div className="w3-bottom">
+        {tab === 'inv' && <>
+          <span><kbd>2×clique</kbd> usar / equipar</span>
+          <span><kbd>arrastar</kbd> para um espaço</span>
+          <span><kbd>botão dir.</kbd> largar</span>
+          <span><kbd>clique</kbd> detalhes</span>
+        </>}
+        <span><kbd>Q</kbd><kbd>E</kbd> trocar aba</span>
+        <span className="w3-close" onClick={close}><kbd>Esc</kbd> fechar</span>
+      </div>
+    </div>
   );
 }
 

@@ -26,8 +26,6 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
   const isDm = useIsDm();
   const room = useStore(app, (s) => s.roomCode);
   const online = useStore(app, (s) => s.online);
-  const view = useStore(ui, (s) => s.view);
-  const [density, setDensity] = useState(8);
   if (!g) return null;
   const sc = g.scenes[g.activeSceneId];
   const players = Object.values(g.players);
@@ -50,11 +48,6 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
         </span>
       )}
       <span className="grow" />
-      <label className="dim" title="Tamanho dos caracteres">
-        densidade
-        <input type="range" min={5} max={14} value={density} onChange={(e) => { setDensity(+e.target.value); renderer.setDensity(+e.target.value); }} />
-      </label>
-      <button onClick={() => ui.set({ view: view === 'ascii' ? 'raw' : 'ascii' })} title="Tab">{view === 'ascii' ? 'ver 3D' : 'ver ASCII'}</button>
       {isDm && <button onClick={() => { saveGame(g); events.emit({ k: 'toast', to: 'all', text: 'Jogo salvo.', tone: 'good' }); }}>salvar</button>}
       {isDm && <button onClick={() => exportSave(g)}>exportar</button>}
       <button onClick={() => { if (confirm(isDm ? 'Fechar a mesa? O jogo é salvo automaticamente.' : 'Sair da mesa?')) leaveGame(); }}>sair</button>
@@ -413,7 +406,7 @@ export function InitiativeTable() {
                 <div className="econ">
                   <span className={cb.actionUsed ? 'used' : 'free'}>● ação</span>
                   <span className={cb.bonusUsed ? 'used' : 'free'}>● bônus</span>
-                  <span className={moveLeft(cb, cur) > 0 ? 'free' : 'used'}>● mov {ft(moveLeft(cb, cur))}</span>
+                  <span className={moveLeft(cb, cur, g.rules) > 0 ? 'free' : 'used'}>● mov {ft(moveLeft(cb, cur, g.rules))}</span>
                 </div>
               )}
               <div className="row">
@@ -531,7 +524,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
             {myTurn ? <>
               <span className={cb.actionUsed && !cb.attacksLeft ? 'used' : 'free'} title="Ação: atacar, conjurar, Disparada, Esquivar...">● ação{cb.attacksLeft ? ` (+${cb.attacksLeft} ataque)` : ''}</span>
               <span className={cb.bonusUsed ? 'used' : 'free'}>● bônus</span>
-              <span className={moveLeft(cb, c) > 0 ? 'free' : 'used'}>● {ft(moveLeft(cb, c))}</span>
+              <span className={moveLeft(cb, c, g.rules) > 0 ? 'free' : 'used'}>● {ft(moveLeft(cb, c, g.rules))}</span>
             </> : <span className="dim">aguardando a vez</span>}
           </div>
         ) : ctrl ? <div className="dim small">{budget.can ? 'clique no chão para andar' : budget.why}</div> : null}
@@ -700,7 +693,6 @@ export function HelpOverlay() {
   arrastar c/ direito .... girar e inclinar a câmera   Q / E ... girar
   roda do mouse .......... zoom
   I ...................... ficha e inventário
-  Tab .................... alternar ASCII / 3D
   /r 1d20+5 no chat ...... rolar dados
 
 A câmera acompanha o seu personagem; gire e incline em volta dele.
@@ -723,7 +715,6 @@ ou confie na visão no escuro da sua raça (em cinza).
   I ...................... ficha e inventário
   F ...................... focar no selecionado
   Esc .................... desselecionar (ou botão no painel de baixo)
-  Tab .................... alternar ASCII / 3D
   /r 1d20+5 no chat ...... rolar dados
 
 (clique para fechar)`}</pre>
