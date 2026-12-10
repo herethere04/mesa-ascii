@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Creature, GameState, SceneData } from '../game/types';
 import { PostFX } from './post';
 import { groundMaterial, TILE_INDEX, wallMaterial, type GroundUniforms } from './materials';
-import { LAYER, worldTextures, type TexSet } from './textures';
+import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
 import { buildGrass } from './grass';
 import { loadModels } from './models';
 import { buildDust, buildEmbers, FX_TIME } from './particles';
@@ -15,8 +15,8 @@ import { LIGHT_SOURCES } from '../game/vision';
 /** Câmera do jogador: diagonal fixa, olhando de cima, centrada no personagem. */
 const FOLLOW_AZ = 0.6;
 const FOLLOW_PITCH = 0.95;
-/** Jogador: quanto pode inclinar para cima/baixo a partir do ângulo padrão (radianos, ~10°). */
-const FOLLOW_TILT = 0.18;
+/** Quanto o jogador pode inclinar a câmera (de bem baixo, ~32°, a quase de cima, ~80°). */
+const FOLLOW_PITCH_MIN = 0.55, FOLLOW_PITCH_MAX = 1.4;
 const FOLLOW_MIN = 6;
 const FOLLOW_MAX = 24;
 
@@ -89,6 +89,8 @@ export class Renderer {
   private ground: THREE.Mesh | null = null;
   /** Com uma janela que prende a atenção aberta (inventário), o teclado não move a câmera. */
   private inputLocked = false;
+  /** Texturas e modelos prontos: antes disso a cena usa cores provisórias. */
+  assetsReady: Promise<void> = Promise.resolve();
   lockInput(on: boolean) { this.inputLocked = on; if (on) this.keys.clear(); }
   private groundU: GroundUniforms;
   private tex: TexSet;
@@ -178,7 +180,14 @@ export class Renderer {
     this.rim.position.set(14, 10, -12);
     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
     // modelos prontos chegam depois: refaz os objetos de cena com eles
-    loadModels(() => { if (this.sceneData) this.buildProps(this.sceneData); });
+    let modelsDone: () => void = () => {};
+    const models = new Promise<void>((ok) => { modelsDone = ok; });
+    loadModels(() => { if (this.sceneData) this.buildProps(this.sceneData); modelsDone(); });
+    // tudo carregado (texturas e modelos), com limite de tempo para não prender a tela numa rede lenta
+    this.assetsReady = Promise.race([
+      Promise.all([texturesLoaded(), models]).then(() => undefined),
+      new Promise<void>((ok) => setTimeout(ok, 20000)),
+    ]);
     this.scene.add(this.hemi, this.moon, this.moon.target, this.rim, this.rim.target, this.world, this.propGroup, this.boxGroup, this.creatureGroup);
 
     this.bindInput();
@@ -224,7 +233,7 @@ export class Renderer {
             const dr = this.drag;
             if (!dr.axis && Math.hypot(e.clientX - dr.ox!, e.clientY - dr.oy!) >= 6) dr.axis = Math.abs(e.clientX - dr.ox!) >= Math.abs(e.clientY - dr.oy!) ? 'h' : 'v';
             if (dr.axis === 'h') this.tAz -= dx * 0.006;
-            else if (dr.axis === 'v') this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.003, FOLLOW_PITCH - FOLLOW_TILT, FOLLOW_PITCH + FOLLOW_TILT);
+            else if (dr.axis === 'v') this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.003, FOLLOW_PITCH_MIN, FOLLOW_PITCH_MAX);
           }
         }
         else if (!this.followId) this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse

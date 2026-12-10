@@ -28,7 +28,7 @@ export interface TexSet {
 }
 
 let shared: TexSet | null = null;
-let loading: Promise<void> | null = null;
+let loading: Promise<boolean> | null = null;
 
 async function readPixels(url: string, size: number): Promise<Uint8ClampedArray> {
   const blob = await (await fetch(url)).blob();
@@ -83,10 +83,18 @@ export function worldTextures(gl: THREE.WebGLRenderer): TexSet {
   }
   if (!loading) {
     const set = shared;
-    loading = build(gl, set).catch((e) => { console.warn('texturas do chão não carregaram; usando as procedurais', e); });
+    // rede ruim: tenta de novo algumas vezes antes de ficar com as cores procedurais
+    const attempt = (n: number): Promise<boolean> => build(gl, set).then(() => true).catch((e) => {
+      console.warn(`texturas do chão não carregaram (tentativa ${n})`, e);
+      return n < 3 ? new Promise<boolean>((ok) => setTimeout(() => ok(attempt(n + 1)), 1500 * n)) : false;
+    });
+    loading = attempt(1);
   }
   return shared;
 }
+
+/** Resolve quando as texturas reais estão prontas (true) ou desistiram (false). */
+export const texturesLoaded = (): Promise<boolean> => loading ?? Promise.resolve(false);
 
 /** GLSL comum: lê cor e relevo de uma camada e devolve a normal no mundo (chão: +y). */
 export const TEX_GLSL = /* glsl */ `

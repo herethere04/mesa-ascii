@@ -56,7 +56,7 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Inventário numa janela no centro, no estilo The Witcher 3 (abas Inventário/Personagem com Q/E), com a foto do
   modelo 3D do personagem (equipamento atual): categorias,
   ordenação, grade com tamanho por tipo de item (1×1, 1×2, 1×3, 2×2), cartão com comparação ao equipado,
-  arrastar para equipar, raridade por cor, ícones em `src/assets/itens/<id>.webp` (166 de 169; prompts em `ICONES.md`).
+  arrastar para equipar, raridade por cor, ícones em `src/assets/itens/<id>.webp` (todos os 171 e a moeda de ouro; prompts em `ICONES.md`).
   Atualiza na hora ao equipar/guardar; descrição ao lado do item; enquanto aberto, só ele recebe mouse e teclado.
   Espaços de roupa: Torso, Mãos, Calças e Pés (mesmo tamanho). Item largado vira um saquinho no canto do quadrado.
 - Armas: proficiência pela classe e raça (sem ela, o ataque não soma o bônus de proficiência; aviso na barra e no
@@ -178,6 +178,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Saves antigos atualizados ao abrir a mesa (`migrar.ts`) e na volta do jogador | Evita recriar personagens à mão e perder PV, itens e posição. |
 | 2026-12-10 | Inventário aberto bloqueia o resto da tela | Pedido do dono: cliques no mapa por engano moviam ou selecionavam peças. |
 | 2026-12-10 | Ícones de item num só módulo (`ui/icones.tsx`), usados em todas as telas | Antes cada tela mostrava o glifo e parecia que faltavam ícones que já existiam. |
+| 2026-12-10 | Véu "acendendo as tochas…" até texturas e modelos carregarem (máx. 20 s) | Sem ele o mapa aparecia primeiro com a reserva procedural e parecia feio; texturas tentam de novo até 3 vezes. |
+| 2026-12-10 | Câmera do jogador: inclinação de ~32° a ~80° | Pedido do dono: o ângulo vertical estava curto demais; substitui o limite de ~10° da mesma data. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -447,6 +449,17 @@ transmite o novo `GameState` → todos re-renderizam.
   ficou em estilo asteca. Prompts novos, a moeda e as 3 armas que faltam (com prompts que evitam a recusa) estão no
   novo `ICONES_FALTANDO.md`.
 
+### 2026-12-10: tela de carregamento, HUD maior, câmera e últimos ícones
+- A aba do mestre parecia "feia" e a do jogador "bonita": era só o carregamento (a segunda aba usava o cache).
+  Agora um véu escuro com "acendendo as tochas…" cobre o mapa até texturas e modelos chegarem (ou 20 s), e as
+  texturas tentam de novo até 3 vezes se a rede falhar.
+- Painel do mestre e painel do personagem maiores (`zoom` 1,3 e 1,22): o aumento anterior quase não aparecia.
+- Câmera do jogador inclina bem mais: de ~32° (quase rente) a ~80° (quase de cima). Em ângulos baixos a parede da
+  frente pode esconder o personagem.
+- Últimos ícones entregues pelo dono (moeda de ouro, maça, besta de mão, besta pesada, garras, presas) e três
+  refeitos (Placas Sombrias, Fantasia, Ídolo de Ouro). Comprimidos para `.webp`; originais em `icones-originais`.
+  `ICONES_FALTANDO.md` agora só explica como pôr um ícone novo.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -470,8 +483,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
-- [ ] Ícones de `ICONES_FALTANDO.md`: moeda de ouro, `mace`, `hand_crossbow`, `heavy_crossbow` e refazer
-      `dark_plate`, `costume` (e talvez `gold_idol`); comprimir para `.webp` e guardar o PNG em `icones-originais`.
+- [ ] Câmera baixa do jogador: a parede da frente pode esconder o personagem (deixar paredes próximas
+      transparentes ou baixas, como em jogos isométricos?).
 - [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?
 - [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.

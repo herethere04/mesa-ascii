@@ -10,6 +10,8 @@ export function GameScreen() {
   const host = useRef<HTMLDivElement>(null);
   const rRef = useRef<Renderer | null>(null);
   const [ready, setReady] = useState(false);
+  // texturas e modelos ainda chegando: um véu escuro cobre a cena (antes ela aparecia com cores provisórias)
+  const [loaded, setLoaded] = useState(false);
   const role = useStore(app, (s) => s.role);
   const panel = useStore(ui, (s) => s.panel);
   const lootId = useStore(ui, (s) => s.lootId);
@@ -20,6 +22,7 @@ export function GameScreen() {
     const r = new Renderer(host.current);
     rRef.current = r;
     (window as unknown as { __r: Renderer }).__r = r;
+    r.assetsReady.then(() => { if (rRef.current === r) setTimeout(() => setLoaded(true), 250); });
     r.onPointer = (p, kind) => handlePointer(r, p, kind);
     r.leftPans = () => ui.get().tool !== 'paint';
     // a visão acompanha a figura andando quadrado a quadrado (não pula para o destino no clique)
@@ -95,6 +98,7 @@ export function GameScreen() {
   return (
     <div className="game">
       <div className="viewport" ref={host} />
+      <div className={`loading-veil ${loaded ? 'done' : ''}`}><span>acendendo as tochas…</span></div>
       {ready && rRef.current && (
         <>
           <TopBar renderer={rRef.current} />
