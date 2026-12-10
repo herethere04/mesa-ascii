@@ -97,7 +97,6 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 
 /* mapa da campanha */
 .cmap { position: relative; border: 1px solid var(--line2); background: #0a0807; overflow: hidden; user-select: none; touch-action: none; }
-.cmap-land { margin: 0; font-size: 12px; line-height: 1.08; white-space: pre; opacity: 0.85; width: 100%; overflow: hidden; }
 .cmap-roads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .cmap-roads line { stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.55; }
 .cmap-pin {
@@ -114,7 +113,6 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 .cmap-pin.on .nm { border-color: var(--gold); color: var(--gold); }
 .place-name { font-family: var(--serif); font-size: 16px; color: var(--gold); background: transparent !important; border-color: transparent !important; padding: 0 !important; }
 .place-name:hover, .place-name:focus { border-color: var(--line2) !important; }
-.place-map { margin: 4px 0; font-size: 10px; line-height: 1.05; background: #050404; padding: 6px; border: 1px solid var(--line); overflow: hidden; }
 .foe { color: #d0503e; }
 .pcs { color: var(--blue); }
 
@@ -834,3 +832,21 @@ button.wide { width: 100%; margin-top: 6px; }
 
 .w3-charsheet { display: block !important; max-width: 760px; margin: 0 auto; padding: 14px 20px; border: 1px solid var(--w3-line); background: rgba(0, 0, 0, 0.35); font-family: var(--font); font-size: 12px; }
 @media (max-width: 1100px) { .w3-inv { grid-template-columns: 1fr; } .w3-doll { grid-template-columns: 150px 1fr 150px; } }
+
+/* logotipo do menu */
+.logo {
+  font-family: var(--serif); font-weight: normal; margin: 0; font-size: 44px; line-height: 1; letter-spacing: 0.14em;
+  text-transform: uppercase; color: #d8b56c;
+  background: linear-gradient(180deg, #f1d79a 0%, #c9a35a 45%, #7a5a2a 100%); -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 10px rgba(160, 30, 20, 0.55)) drop-shadow(0 2px 0 #000);
+}
+.logo span { display: block; font-size: 0.62em; letter-spacing: 0.62em; margin-top: 4px; padding-left: 0.1em; }
+
+/* mapas do menu do mestre (canvas) */
+.cmap-canvas { display: block; width: 100%; aspect-ratio: 2.15 / 1; }
+.cmap::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.65) 100%); box-shadow: inset 0 0 0 1px rgba(201, 163, 90, 0.15); }
+.place-canvas { display: block; max-width: 100%; max-height: 300px; width: auto; height: auto; margin: 4px 0; border: 1px solid var(--line); background: #050404; image-rendering: auto; }
+.place-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.place-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(0, 0, 0, 0.6); }
+.place-legend i.sq { border-radius: 2px; }

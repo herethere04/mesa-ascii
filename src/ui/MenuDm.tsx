@@ -6,7 +6,7 @@ import { newBlankCampaign, newDemoCampaign } from '../game/demo';
 import { applyIntent } from '../game/engine';
 import type { GameState, SceneData, TileCode } from '../game/types';
 import { deleteSave, exportSave, hostGame, listSaves, loadSave, saveGame } from '../net/session';
-import { AsciiBlock, CampaignMap, freeMapSpot, placePreview } from './CampaignMap';
+import { CampaignMap, PlacePreview, PREVIEW_COLORS, freeMapSpot } from './CampaignMap';
 import { Crumbs, Mode, randomRoom } from './menuParts';
 
 // Menu do mestre: campanhas > mapa da campanha > lugar > abrir a mesa.
@@ -222,8 +222,14 @@ function PlaceCard({ game, sc, persist }: { game: GameState; sc: SceneData; pers
         <span className="foe">{foes} inimigo{foes === 1 ? '' : 's'}</span> · {npcs} NPC{npcs === 1 ? '' : 's'} · <span className="gold">{chests} baú{chests === 1 ? '' : 's'}</span>
         {pcs.length > 0 && <> · <span className="pcs">aqui: {pcs.join(', ')}</span></>}
       </div>
-      <AsciiBlock rows={placePreview(game, sc)} className="place-map" fit={15} />
-      <div className="dim small">@ jogador · x inimigo · Ω chefe · n NPC · $ baú</div>
+      <PlacePreview game={game} sc={sc} />
+      <div className="dim small place-legend">
+        <span><i style={{ background: PREVIEW_COLORS.pc }} />jogador</span>
+        <span><i style={{ background: PREVIEW_COLORS.foe }} />inimigo</span>
+        <span><i style={{ background: PREVIEW_COLORS.boss, borderColor: '#ffd0a0' }} />chefe</span>
+        <span><i style={{ background: PREVIEW_COLORS.npc }} />NPC</span>
+        <span><i className="sq" style={{ background: PREVIEW_COLORS.chest }} />baú</span>
+      </div>
     </div>
   );
 }

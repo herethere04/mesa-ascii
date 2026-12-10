@@ -31,7 +31,7 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
   const players = Object.values(g.players);
   return (
     <div className="topbar">
-      <span className="brand">MESA·ASCII</span>
+      <span className="brand">MESA SOMBRIA</span>
       <span className="sep">|</span>
       <span title="Campanha">{g.campaign.name}</span>
       <span className="sep">/</span>

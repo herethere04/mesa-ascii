@@ -6,13 +6,6 @@ import type { GameState } from '../game/types';
 import { MenuDm } from './MenuDm';
 import { MenuPlayer } from './MenuPlayer';
 
-const TITLE = String.raw`
- __  __ _____ ____    _       _    ____   ____ ___ ___
-|  \/  | ____/ ___|  / \     / \  / ___| / ___|_ _|_ _|
-| |\/| |  _| \___ \ / _ \   / _ \ \___ \| |    | | | |
-| |  | | |___ ___) / ___ \ / ___ \ ___) | |___ | | | |
-|_|  |_|_____|____/_/   \_/_/   \_\____/ \____|___|___|`;
-
 type View = 'home' | 'dm' | 'player';
 
 export function Menu() {
@@ -58,7 +51,7 @@ export function Menu() {
     <div className="menu">
       <div className="menu-bg" ref={bg} />
       <div className={'menu-panel' + (view === 'dm' ? ' wide' : '')}>
-        <pre className="title">{TITLE}</pre>
+        <h1 className="logo">Mesa <span>Sombria</span></h1>
         <div className="subtitle">“Acendam as tochas. A noite é longa e os dados não perdoam.”</div>
 
         {view === 'home' && (

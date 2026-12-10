@@ -1,60 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameState, SceneData } from '../game/types';
 
-// Mapa da campanha no menu do mestre: um "mapa-múndi" em ASCII gerado a partir do id da
-// campanha, com os lugares (cenas) como marcadores. Clicar escolhe; arrastar reposiciona.
+// Mapa da campanha no menu do mestre: um mapa-múndi pintado (relevo, mar, matas e montanhas)
+// gerado a partir do id da campanha, com os lugares (cenas) como marcadores.
+// Clicar escolhe; arrastar reposiciona. Abaixo, a planta baixa de cada lugar.
 
-const COLS = 70;
-const ROWS = 19;
-
-type Cell = [string, string]; // [caractere, cor]
-
-/**
- * Junta caracteres vizinhos da mesma cor num único <span> (bem menos nós no DOM).
- * Com `fit`, ajusta o tamanho da fonte para o texto ocupar a largura toda (até `fit` px).
- */
-export function AsciiBlock({ rows, className, fit }: { rows: Cell[][]; className?: string; fit?: number }) {
-  const ref = useRef<HTMLPreElement>(null);
-  const cols = rows[0]?.length ?? 0;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !fit || !cols) return;
-    const adjust = () => {
-      const cs = getComputedStyle(el);
-      const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      // mede a largura de um caractere a 100px e escala
-      const probe = document.createElement('span');
-      probe.textContent = 'M'.repeat(20);
-      probe.style.cssText = 'position:absolute;visibility:hidden;font-size:100px;white-space:pre';
-      el.appendChild(probe);
-      const charW = probe.getBoundingClientRect().width / 20 / 100;
-      probe.remove();
-      if (charW > 0 && inner > 0) el.style.fontSize = `${Math.min(fit, inner / (cols * charW)) - 0.01}px`;
-    };
-    adjust();
-    const ro = new ResizeObserver(adjust);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [fit, cols]);
-  return (
-    <pre className={className} ref={ref}>
-      {rows.map((row, y) => {
-        const runs: { c: string; t: string }[] = [];
-        for (const [ch, col] of row) {
-          const last = runs[runs.length - 1];
-          if (last && last.c === col) last.t += ch;
-          else runs.push({ c: col, t: ch });
-        }
-        return (
-          <span key={y}>
-            {runs.map((r, i) => <span key={i} style={{ color: r.c }}>{r.t}</span>)}
-            {'\n'}
-          </span>
-        );
-      })}
-    </pre>
-  );
-}
+const MAP_W = 640;
+const MAP_H = 298;
 
 function hashStr(s: string) {
   let h = 2166136261;
@@ -77,27 +29,79 @@ function noise(x: number, y: number, seed: number) {
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
-function terrain(seed: number): Cell[][] {
-  const rows: Cell[][] = [];
-  for (let y = 0; y < ROWS; y++) {
-    const row: Cell[] = [];
-    for (let x = 0; x < COLS; x++) {
-      // caracteres são ~2x mais altos que largos: o eixo y anda mais rápido
-      let v = noise(x / 11, y / 5.5, seed) * 0.6 + noise(x / 5, y / 2.5, seed + 1) * 0.3 + noise(x / 2.5, y / 1.25, seed + 2) * 0.1;
-      // bordas viram mar, para parecer uma ilha/continente
-      const ex = Math.min(x, COLS - 1 - x) / 10, ey = Math.min(y, ROWS - 1 - y) / 4;
-      v -= Math.max(0, 1 - Math.min(ex, ey, 1)) * 0.35;
+/** Altura do terreno (0 = mar fundo, 1 = pico) num ponto do mapa (u, v de 0 a 1). */
+function height(u: number, v: number, seed: number) {
+  const x = u * 70, y = v * 38;
+  let h = noise(x / 11, y / 11, seed) * 0.6 + noise(x / 5, y / 5, seed + 1) * 0.3 + noise(x / 2.5, y / 2.5, seed + 2) * 0.1;
+  // bordas viram mar, para parecer uma ilha/continente
+  const ex = Math.min(u, 1 - u) * 7, ey = Math.min(v, 1 - v) * 4.2;
+  h -= Math.max(0, 1 - Math.min(ex, ey, 1)) * 0.35;
+  return h;
+}
+
+type RGB = [number, number, number];
+const mixc = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Pinta o mapa-múndi: mar com profundidade, costa, campos, matas, colinas e montanhas com sombra. */
+function paintWorld(ctx: CanvasRenderingContext2D, seed: number) {
+  const img = ctx.createImageData(MAP_W, MAP_H);
+  const d = img.data;
+  const hs = new Float32Array((MAP_W + 1) * (MAP_H + 1));
+  for (let y = 0; y <= MAP_H; y++) for (let x = 0; x <= MAP_W; x++) hs[y * (MAP_W + 1) + x] = height(x / MAP_W, y / MAP_H, seed);
+  const H = (x: number, y: number) => hs[Math.min(MAP_H, Math.max(0, y)) * (MAP_W + 1) + Math.min(MAP_W, Math.max(0, x))];
+  const SEA = 0.3;
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const h = H(x, y);
       const r = lattice(x, y, seed + 9);
-      if (v < 0.3) row.push([r < 0.2 ? '≈' : '~', '#2f4a5c']);
-      else if (v < 0.36) row.push(['.', '#6b5e45']);
-      else if (v < 0.52) row.push([r < 0.5 ? ',' : r < 0.8 ? '\'' : '"', '#4b5634']);
-      else if (v < 0.66) row.push([r < 0.7 ? '♣' : '♠', '#3d5a33']);
-      else if (v < 0.76) row.push(['^', '#6a5a48']);
-      else row.push([r < 0.5 ? '▲' : '^', '#8c7d68']);
+      let c: RGB;
+      if (h < SEA) {
+        c = mixc([8, 16, 22], [24, 44, 54], smooth(0.05, SEA, h));
+        // ondinhas
+        if (lattice(Math.floor(x / 3), Math.floor(y / 2), seed + 4) > 0.985) c = mixc(c, [70, 96, 104], 0.5);
+        // espuma junto à costa
+        c = mixc(c, [62, 78, 80], smooth(SEA - 0.018, SEA, h) * 0.6);
+      } else {
+        const t = h - SEA;
+        if (t < 0.05) c = mixc([82, 72, 50], [62, 66, 40], smooth(0.0, 0.05, t));
+        else if (t < 0.2) c = mixc([50, 60, 34], [40, 54, 30], smooth(0.05, 0.2, t));
+        else if (t < 0.34) c = mixc([30, 46, 26], [24, 38, 22], smooth(0.2, 0.34, t));
+        else if (t < 0.44) c = mixc([70, 62, 48], [92, 82, 66], smooth(0.34, 0.44, t));
+        else c = mixc([110, 100, 86], [168, 160, 146], smooth(0.44, 0.56, t));
+        // matas: copas escuras salpicadas
+        if (t > 0.16 && t < 0.36) {
+          const tree = lattice(Math.floor(x / 2), Math.floor(y / 2), seed + 5);
+          if (tree > 0.55) c = mixc(c, [12, 22, 12], 0.55 * (tree - 0.55) / 0.45 + 0.2);
+        }
+        // sombra do relevo (luz vindo do noroeste)
+        const sh = (H(x - 1, y - 1) - H(x + 1, y + 1)) * 26;
+        const k = Math.min(1.5, Math.max(0.45, 1 + sh));
+        c = [c[0] * k, c[1] * k, c[2] * k];
+        // contorno escuro da costa
+        if (t < 0.008) c = mixc(c, [20, 16, 10], 0.7);
+      }
+      // granulado de pergaminho
+      const g = 0.92 + r * 0.14;
+      const o = (y * MAP_W + x) * 4;
+      d[o] = c[0] * g; d[o + 1] = c[1] * g; d[o + 2] = c[2] * g; d[o + 3] = 255;
     }
-    rows.push(row);
   }
-  return rows;
+  ctx.putImageData(img, 0, 0);
+  // linhas de navegação discretas
+  ctx.strokeStyle = 'rgba(201, 163, 90, 0.07)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 8; i++) { ctx.beginPath(); ctx.moveTo((i * MAP_W) / 8, 0); ctx.lineTo((i * MAP_W) / 8, MAP_H); ctx.stroke(); }
+  for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, (i * MAP_H) / 4); ctx.lineTo(MAP_W, (i * MAP_H) / 4); ctx.stroke(); }
+}
+
+function WorldCanvas({ seed }: { seed: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (ctx) paintWorld(ctx, seed);
+  }, [seed]);
+  return <canvas ref={ref} className="cmap-canvas" width={MAP_W} height={MAP_H} />;
 }
 
 /** Um ponto livre no mapa, longe dos lugares que já existem. */
@@ -125,7 +129,7 @@ export function CampaignMap({ game, selected, onSelect, onMove }: {
   onMove: (sceneId: string, pos: { x: number; y: number }) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const land = useMemo(() => terrain(hashStr(game.campaign.id)), [game.campaign.id]);
+  const seed = useMemo(() => hashStr(game.campaign.id), [game.campaign.id]);
   const scenes = Object.values(game.scenes);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; moved: boolean; sx: number; sy: number } | null>(null);
 
@@ -139,7 +143,7 @@ export function CampaignMap({ game, selected, onSelect, onMove }: {
 
   return (
     <div className="cmap" ref={box}>
-      <AsciiBlock rows={land} className="cmap-land" fit={40} />
+      <WorldCanvas seed={seed} />
       <svg className="cmap-roads" viewBox="0 0 100 100" preserveAspectRatio="none">
         {scenes.slice(1).map((sc, i) => {
           const a = pos(scenes[i], i), b = pos(sc, i + 1);
@@ -183,33 +187,75 @@ export function CampaignMap({ game, selected, onSelect, onMove }: {
 
 // ------------------------------------------------------------------ prévia de um lugar
 
-const TILE: Record<string, Cell> = {
-  g: [',', '#55603a'], d: ['.', '#6e5c44'], s: ['·', '#625d55'], w: ['~', '#3f6378'],
-  '#': ['#', '#8d8272'], b: ['=', '#7d6142'], ' ': [' ', '#000'],
+const TILE_COLOR: Record<string, RGB> = {
+  g: [40, 54, 30], d: [74, 58, 40], s: [66, 64, 62], w: [24, 50, 66], '#': [120, 112, 100], b: [92, 66, 40], ' ': [5, 4, 4],
 };
-const PROP: Record<string, Cell> = {
-  tree: ['♣', '#4f7a40'], cypress: ['♠', '#3f6a38'], deadtree: ['Ψ', '#6e604c'], rock: ['o', '#8a8478'],
-  torch: ['*', '#e0a040'], brazier: ['*', '#e08a30'], pillar: ['I', '#a09888'], tower: ['Π', '#a09888'],
-  ruin: ['n', '#8a8070'], stairs: ['>', '#c9a35a'], grave: ['+', '#8a8478'], bones: ['%', '#b8ae98'], banner: ['¶', '#b04030'],
+type Mark = { color: string; r: number; shape?: 'sq' | 'cross' | 'glow' };
+const PROP_MARK: Record<string, Mark> = {
+  tree: { color: '#5d7c45', r: 0.45 }, cypress: { color: '#46663a', r: 0.38 }, deadtree: { color: '#5a4e3c', r: 0.3 },
+  rock: { color: '#77716a', r: 0.32 }, torch: { color: '#f0a040', r: 0.22, shape: 'glow' }, brazier: { color: '#f08a30', r: 0.3, shape: 'glow' },
+  pillar: { color: '#a09888', r: 0.3, shape: 'sq' }, tower: { color: '#a09888', r: 0.45, shape: 'sq' }, ruin: { color: '#7d7466', r: 0.35, shape: 'sq' },
+  stairs: { color: '#c9a35a', r: 0.36, shape: 'sq' }, grave: { color: '#8a8478', r: 0.3, shape: 'cross' }, bones: { color: '#b8ae98', r: 0.22 },
+  banner: { color: '#b04030', r: 0.25, shape: 'sq' },
 };
+export const PREVIEW_COLORS = { pc: '#7fa6d0', foe: '#d0503e', boss: '#ff6a4a', npc: '#c9b58a', chest: '#c9a35a' };
 
-/** Planta baixa do lugar em ASCII, reduzida para caber na largura pedida. */
-export function placePreview(game: GameState, sc: SceneData, maxCols = 54): Cell[][] {
-  const step = Math.max(1, Math.ceil(sc.w / maxCols));
-  const stepY = step * 2; // compensa a altura dos caracteres
-  const cols = Math.ceil(sc.w / step), rows = Math.ceil(sc.h / stepY);
-  const grid: Cell[][] = Array.from({ length: rows }, (_, y) =>
-    Array.from({ length: cols }, (_, x) => TILE[sc.tiles[y * stepY * sc.w + x * step]] ?? TILE[' ']),
-  );
-  const put = (x: number, y: number, c: Cell) => {
-    const gx = Math.floor(x / step), gy = Math.floor(y / stepY);
-    if (grid[gy]?.[gx]) grid[gy][gx] = c;
+function paintPlace(cv: HTMLCanvasElement, game: GameState, sc: SceneData) {
+  const cs = Math.max(4, Math.min(14, Math.floor(560 / Math.max(sc.w, sc.h))));
+  cv.width = sc.w * cs; cv.height = sc.h * cs;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = '#050404';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < sc.h; y++) {
+    for (let x = 0; x < sc.w; x++) {
+      const t = sc.tiles[y * sc.w + x];
+      const base = TILE_COLOR[t] ?? TILE_COLOR[' '];
+      if (t === ' ') continue;
+      const j = 0.85 + lattice(x, y, 3) * 0.3;
+      ctx.fillStyle = `rgb(${base[0] * j},${base[1] * j},${base[2] * j})`;
+      ctx.fillRect(x * cs, y * cs, cs, cs);
+      if (t === '#') { // parede: topo claro e sombra embaixo
+        ctx.fillStyle = 'rgba(255,240,210,0.12)'; ctx.fillRect(x * cs, y * cs, cs, Math.max(1, cs * 0.25));
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x * cs, (y + 1) * cs - Math.max(1, cs * 0.2), cs, Math.max(1, cs * 0.2));
+      }
+    }
+  }
+  // grade discreta
+  if (cs >= 6) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 1; x < sc.w; x++) { ctx.moveTo(x * cs + 0.5, 0); ctx.lineTo(x * cs + 0.5, cv.height); }
+    for (let y = 1; y < sc.h; y++) { ctx.moveTo(0, y * cs + 0.5); ctx.lineTo(cv.width, y * cs + 0.5); }
+    ctx.stroke();
+  }
+  const dot = (x: number, y: number, m: Mark) => {
+    const cx = (x + 0.5) * cs, cy = (y + 0.5) * cs, r = Math.max(1.5, m.r * cs);
+    if (m.shape === 'glow') {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, cs * 2.2);
+      g.addColorStop(0, 'rgba(255,170,80,0.45)'); g.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g; ctx.fillRect(cx - cs * 2.2, cy - cs * 2.2, cs * 4.4, cs * 4.4);
+    }
+    ctx.fillStyle = m.color;
+    if (m.shape === 'sq') ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    else if (m.shape === 'cross') { ctx.fillRect(cx - r * 0.25, cy - r, r * 0.5, r * 2); ctx.fillRect(cx - r * 0.7, cy - r * 0.5, r * 1.4, r * 0.45); }
+    else { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
   };
-  for (const p of sc.props) put(p.x, p.y, PROP[p.kind] ?? ['+', '#8a8070']);
-  for (const b of Object.values(game.containers)) if (b.sceneId === sc.id) put(b.x, b.y, ['$', '#c9a35a']);
+  for (const p of sc.props) dot(p.x, p.y, PROP_MARK[p.kind] ?? { color: '#8a8070', r: 0.25 });
+  for (const b of Object.values(game.containers)) if (b.sceneId === sc.id) dot(b.x, b.y, { color: PREVIEW_COLORS.chest, r: 0.3, shape: 'sq' });
   for (const c of Object.values(game.creatures)) {
     if (c.sceneId !== sc.id || c.dead) continue;
-    put(c.x, c.y, c.kind === 'pc' ? ['@', '#93abc4'] : c.hostile ? [c.boss ? 'Ω' : 'x', '#d0503e'] : ['n', '#c9b58a']);
+    const color = c.kind === 'pc' ? PREVIEW_COLORS.pc : c.hostile ? (c.boss ? PREVIEW_COLORS.boss : PREVIEW_COLORS.foe) : PREVIEW_COLORS.npc;
+    const cx = (c.x + 0.5) * cs, cy = (c.y + 0.5) * cs, r = Math.max(2, cs * (c.boss ? 0.48 : 0.36));
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.lineWidth = Math.max(1, cs * 0.1); ctx.strokeStyle = c.boss ? '#ffd0a0' : 'rgba(0,0,0,0.8)'; ctx.stroke();
   }
-  return grid;
+}
+
+/** Planta baixa do lugar: pisos, paredes, objetos, baús e criaturas. */
+export function PlacePreview({ game, sc }: { game: GameState; sc: SceneData }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => { if (ref.current) paintPlace(ref.current, game, sc); });
+  return <canvas ref={ref} className="place-canvas" />;
 }

@@ -38,8 +38,8 @@ npm run build      # checagem de tipos + build de produção em dist/
 ## Funcionalidades (estado atual)
 - Menu inicial só com **Mestre** e **Jogador**.
   - Mestre: suas campanhas (criar demonstração/em branco, importar, exportar, apagar) → mapa da
-    campanha (mapa-múndi ASCII com os lugares; arrastar reorganiza; criar lugar) → lugar (detalhes
-    e planta baixa ASCII, renomear) → abrir a mesa (código da sala, Local/Online).
+    campanha (mapa-múndi pintado com relevo e os lugares; arrastar reorganiza; criar lugar) → lugar
+    (detalhes e planta baixa colorida, renomear) → abrir a mesa (código da sala, Local/Online).
   - Jogador: seu nome, seus personagens (biblioteca no navegador), criar personagem pelo Livro do
     Jogador (ficha completa), ver/editar a ficha, entrar numa mesa com o personagem e o código da sala.
     Quatro personagens prontos de teste no 3º nível: guerreiro, clériga, ladino e mago (alto elfo, Evocação).
@@ -159,6 +159,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Materiais transparentes escrevem gInfo com alfa 0 | A mistura mantém o gInfo de baixo, sem sujar a grade. |
 | 2026-12-10 | Chuva desenhada no acabamento (riscos na tela, respingos pelo chão reconstruído) | Sem partículas na cena e sem mexer no gInfo. |
 | 2026-12-10 | Personagens prontos novos entram sozinhos na biblioteca (lista de ids já oferecidos) | Quem já tinha os três primeiros recebe o mago sem apagar nada; um pronto apagado não volta. |
+| 2026-12-10 | Nome "Mesa Sombria"; endereço e repositório continuam `mesa-ascii` | Sem ASCII o nome antigo não fazia sentido; trocar a URL quebraria o link já passado aos amigos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -356,6 +357,13 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mago de teste pronto (Elandril Vasquen, alto elfo, Escola de Evocação, 3º nível, Sábio), com grimório de 10 magias.
 - Testado: carga por script; inventário, os quatro climas, chuva, visão de um personagem e o mago numa mesa
   (17 PV, CA 13, CD 13, +5, espaços 4/2) no navegador; quem já tinha os prontos recebe só o mago.
+
+### 2026-12-10: nome "Mesa Sombria" e mapas do menu sem ASCII
+- O jogo passa a se chamar **Mesa Sombria** (logotipo no menu, barra de cima, título da aba). O endereço do
+  site e o repositório continuam `mesa-ascii`, para não quebrar o link dos amigos.
+- Mapa da campanha pintado em canvas (mar, costa, campos, matas, montanhas com sombra) e planta baixa do lugar
+  com pisos coloridos, luzes, objetos e criaturas como marcadores, com legenda.
+- Ponto de restauração antes dos assets 3D: etiqueta `checkpoint-antes-assets` no GitHub.
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
