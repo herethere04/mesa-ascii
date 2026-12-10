@@ -235,71 +235,104 @@ function HorrorMenu({ g, sel, scenePcs }: { g: GameState; sel: Creature | null; 
   const [who, setWho] = useState<'sel' | 'group'>(sel ? 'sel' : 'group');
   const [dc, setDc] = useState(15);
   const [curse, setCurse] = useState({ name: '', burden: '', resolution: '' });
+  const [curseForm, setCurseForm] = useState(false);
   const targets = who === 'sel' ? (sel ? [sel] : []) : scenePcs;
   const ids = targets.map((c) => c.id);
   const none = !ids.length;
+  const stressOn = g.rules.stress !== false;
+  const mistOn = g.rules.deadlyMist !== false;
+  /** Marcadores: cheios até `n`, num total de `max` (cresce se passar). */
+  const pips = (n: number, max: number, cls: string) => (
+    <span className={`hz-pips ${cls}`}>{Array.from({ length: Math.max(max, n) }, (_, k) => <i key={k} className={k < n ? 'on' : ''} />)}</span>
+  );
+  const step = (label: string, title: string, t: 'dm.stress' | 'dm.exhaustion') => (
+    <div className="hz-step" title={title}>
+      <span>{label}</span>
+      <div>
+        <button disabled={none} onClick={() => send({ t, ids, delta: -1 })}>−</button>
+        <button disabled={none} onClick={() => send({ t, ids, delta: 1 })}>+</button>
+      </div>
+    </div>
+  );
   return (
-    <>
+    <div className="hz">
       <h4>Horror</h4>
-      <div className="row">
-        <button className={who === 'sel' ? 'on' : ''} disabled={!sel} onClick={() => setWho('sel')}>{sel ? sel.name : 'selecionado'}</button>
-        <button className={who === 'group' ? 'on' : ''} onClick={() => setWho('group')}>grupo na cena ({scenePcs.length})</button>
+      <div className="hz-seg">
+        <button className={who === 'sel' ? 'on' : ''} disabled={!sel} onClick={() => setWho('sel')}>{sel ? sel.name : 'ninguém selecionado'}</button>
+        <button className={who === 'group' ? 'on' : ''} onClick={() => setWho('group')}>grupo ({scenePcs.length})</button>
       </div>
-      {targets.map((c) => (
-        <div key={c.id} className="dim small">
-          {c.name}: estresse {c.stress ?? 0} · exaustão {c.exhaustion ?? 0}{c.inMist ? ' · na névoa' : ''}{c.fearSeeds?.length ? ` · medos: ${c.fearSeeds.join(', ')}` : ''}
-        </div>
-      ))}
-      {g.rules.stress !== false && (
-        <div className="pcrow">
-          <span>Estresse</span>
-          <span className="row">
-            <button disabled={none} onClick={() => send({ t: 'dm.stress', ids, delta: -1 })}>−1</button>
-            <button disabled={none} onClick={() => send({ t: 'dm.stress', ids, delta: 1 })}>+1</button>
-          </span>
-        </div>
-      )}
-      <div className="pcrow">
-        <span>Exaustão</span>
-        <span className="row">
-          <button disabled={none} onClick={() => send({ t: 'dm.exhaustion', ids, delta: -1 })}>−1</button>
-          <button disabled={none} onClick={() => send({ t: 'dm.exhaustion', ids, delta: 1 })}>+1</button>
-        </span>
-      </div>
-      <div className="pcrow">
-        <span>Teste de Medo (Sab) CD <input type="number" min={5} max={30} value={dc} style={{ width: 48 }} onChange={(e) => setDc(+e.target.value || 15)} /></span>
-        <button disabled={none} onClick={() => send({ t: 'dm.fear', ids, dc })}>rolar</button>
-      </div>
-      {g.rules.deadlyMist !== false && (
-        <div className="pcrow">
-          <span>Névoa mortal</span>
-          <span className="row">
-            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: true })}>entrar</button>
-            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: false })}>sair</button>
-          </span>
-        </div>
-      )}
-      <div className="hint">Na névoa: Con CD 20 no começo de cada turno ou +1 de exaustão, e o descanso longo não tira exaustão.</div>
-      {sel && who === 'sel' && (
-        <>
-          <div className="dim small" style={{ marginTop: 6 }}>Maldições de {sel.name}</div>
-          {(sel.curses ?? []).map((k, i) => (
-            <div key={i} className="pcrow small">
-              <span title={k.resolution ? `Fim: ${k.resolution}` : undefined}><b>{k.name}</b>: {k.burden}</span>
-              <button onClick={() => send({ t: 'dm.curse', id: sel.id, remove: i })}>✕</button>
+
+      <div className="hz-list">
+        {targets.map((c) => (
+          <div key={c.id} className={`hz-who ${c.inMist ? 'mist' : ''}`}>
+            <div className="hz-name">
+              <b>{c.name}</b>
+              {c.inMist && <span className="hz-tag">na névoa</span>}
             </div>
-          ))}
-          <input placeholder="nome da maldição" value={curse.name} onChange={(e) => setCurse({ ...curse, name: e.target.value })} />
-          <input placeholder="o fardo (efeito)" value={curse.burden} onChange={(e) => setCurse({ ...curse, burden: e.target.value })} />
-          <input placeholder="como se livrar (opcional)" value={curse.resolution} onChange={(e) => setCurse({ ...curse, resolution: e.target.value })} />
-          <button className="wide" disabled={!curse.name.trim() || !curse.burden.trim()}
-            onClick={() => { send({ t: 'dm.curse', id: sel.id, curse: { name: curse.name.trim(), burden: curse.burden.trim(), resolution: curse.resolution.trim() || undefined } }); setCurse({ name: '', burden: '', resolution: '' }); }}>
-            + amaldiçoar
-          </button>
+            {stressOn && <div className="hz-meter"><span>estresse</span>{pips(c.stress ?? 0, 5, 'stress')}<em>{c.stress ?? 0}</em></div>}
+            <div className="hz-meter"><span>exaustão</span>{pips(c.exhaustion ?? 0, 6, 'exh')}<em>{c.exhaustion ?? 0}/6</em></div>
+            {!!c.fearSeeds?.length && <div className="hz-fears">teme {c.fearSeeds.join(', ')}</div>}
+          </div>
+        ))}
+        {none && <div className="hint">{who === 'sel' ? 'Selecione alguém no mapa.' : 'Nenhum personagem de jogador nesta cena.'}</div>}
+      </div>
+
+      <div className="hz-sec">Ajustar</div>
+      <div className="hz-steps">
+        {stressOn && step('Estresse', 'cada ponto tira 1 dos testes de resistência e ataques', 'dm.stress')}
+        {step('Exaustão', 'níveis de exaustão (6 = morte)', 'dm.exhaustion')}
+      </div>
+
+      <div className="hz-sec">Teste de Medo</div>
+      <div className="hz-fear">
+        <span>Sab · CD</span>
+        <input type="number" min={5} max={30} value={dc} onChange={(e) => setDc(+e.target.value || 15)} />
+        {[10, 15, 20].map((v) => <button key={v} className={`hz-dc ${dc === v ? 'on' : ''}`} onClick={() => setDc(v)}>{v}</button>)}
+        <button className="hz-go" disabled={none} onClick={() => send({ t: 'dm.fear', ids, dc })}>rolar</button>
+      </div>
+
+      {mistOn && (
+        <>
+          <div className="hz-sec">Névoa mortal</div>
+          <div className="hz-seg">
+            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: true })}>☁ entrar</button>
+            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: false })}>sair</button>
+          </div>
+          <div className="hint">Con CD 20 no começo de cada turno ou +1 de exaustão; descanso longo não tira exaustão.</div>
         </>
       )}
-      <button className="wide" style={{ marginTop: 6 }} onClick={() => send({ t: 'dm.tarokka' })}>🂠 Ler as cartas (só você vê)</button>
-    </>
+
+      {sel && who === 'sel' && (
+        <>
+          <div className="hz-sec">Maldições</div>
+          {(sel.curses ?? []).map((k, i) => (
+            <div key={i} className="hz-curse">
+              <div><b>{k.name}</b><span>{k.burden}</span>{k.resolution && <span className="dim">fim: {k.resolution}</span>}</div>
+              <button className="link" title="tirar a maldição" onClick={() => send({ t: 'dm.curse', id: sel.id, remove: i })}>✕</button>
+            </div>
+          ))}
+          {!(sel.curses ?? []).length && !curseForm && <div className="hint">{sel.name} não carrega maldições.</div>}
+          {curseForm ? (
+            <div className="hz-form">
+              <input placeholder="nome da maldição" value={curse.name} onChange={(e) => setCurse({ ...curse, name: e.target.value })} />
+              <input placeholder="o fardo (efeito)" value={curse.burden} onChange={(e) => setCurse({ ...curse, burden: e.target.value })} />
+              <input placeholder="como se livrar (opcional)" value={curse.resolution} onChange={(e) => setCurse({ ...curse, resolution: e.target.value })} />
+              <div className="hz-seg">
+                <button onClick={() => setCurseForm(false)}>cancelar</button>
+                <button className="on" disabled={!curse.name.trim() || !curse.burden.trim()}
+                  onClick={() => { send({ t: 'dm.curse', id: sel.id, curse: { name: curse.name.trim(), burden: curse.burden.trim(), resolution: curse.resolution.trim() || undefined } }); setCurse({ name: '', burden: '', resolution: '' }); setCurseForm(false); }}>
+                  amaldiçoar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="hz-add" onClick={() => setCurseForm(true)}>+ nova maldição</button>
+          )}
+        </>
+      )}
+
+      <button className="hz-cards" onClick={() => send({ t: 'dm.tarokka' })}>🂠 Ler as cartas <span>só você vê</span></button>
+    </div>
   );
 }
 

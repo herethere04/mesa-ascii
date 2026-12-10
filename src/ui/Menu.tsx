@@ -5,6 +5,7 @@ import { newDemoCampaign } from '../game/demo';
 import type { GameState } from '../game/types';
 import { MenuDm } from './MenuDm';
 import { MenuPlayer } from './MenuPlayer';
+import { afterPaint } from './hooks';
 
 type View = 'home' | 'dm' | 'player';
 
@@ -16,15 +17,26 @@ export function Menu() {
   const [view, setView] = useState<View>(() => (sessionStorage.getItem('mesa-menu-view') as View) || 'home');
 
   // cena de fundo girando devagar
+  // o menu aparece na hora; a cena é montada depois e surge aos poucos quando os shaders e texturas ficam prontos
+  const [bgOn, setBgOn] = useState(false);
   useEffect(() => {
-    if (!bg.current) return;
-    const r = new Renderer(bg.current);
-    rend.current = r;
-    demo.current = newDemoCampaign();
-    r.sync(demo.current);
-    r.focus(14, 15, true);
-    const t = setInterval(() => r.rotate(0.0025), 16);
-    return () => { clearInterval(t); r.dispose(); rend.current = null; };
+    const el = bg.current;
+    if (!el) return;
+    let r: Renderer | null = null;
+    let t = 0;
+    let dead = false;
+    afterPaint(() => {
+      if (dead) return;
+      const rr = new Renderer(el);
+      r = rr;
+      rend.current = rr;
+      demo.current = newDemoCampaign();
+      rr.sync(demo.current);
+      rr.focus(14, 15, true);
+      t = window.setInterval(() => rr.rotate(0.0025), 16);
+      rr.warm().then(() => rr.assetsReady).then(() => rr.warm()).then(() => { if (!dead) setBgOn(true); });
+    });
+    return () => { dead = true; clearInterval(t); r?.dispose(); rend.current = null; };
   }, []);
 
   /** Mostra no fundo um lugar de uma campanha (ou a demonstração, se nada for escolhido). */
@@ -49,7 +61,7 @@ export function Menu() {
 
   return (
     <div className="menu">
-      <div className="menu-bg" ref={bg} />
+      <div className={'menu-bg' + (bgOn ? ' on' : '')} ref={bg} />
       <div className={'menu-panel' + (view === 'dm' ? ' wide' : '')}>
         <h1 className="logo">Mesa <span>Sombria</span></h1>
         <div className="subtitle">“Acendam as tochas. A noite é longa e os dados não perdoam.”</div>

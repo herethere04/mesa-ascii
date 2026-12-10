@@ -8,7 +8,7 @@ import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
 import { portrait } from '../render/portrait';
 import { lookKey } from '../render/builders';
-import { Coin, ItemIcon } from './icones';
+import { Coin, ItemIcon, UiIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 
 const COLS = 5;
@@ -18,12 +18,12 @@ const COLS = 5;
 // Arrastar um item para um espaço equipa; arrastar do espaço para a grade guarda.
 
 type Cat = 'all' | 'weapons' | 'armor' | 'use' | 'misc';
-const CATS: { id: Cat; icon: string; label: string; types: string[] }[] = [
-  { id: 'all', icon: '✦', label: 'Tudo', types: [] },
-  { id: 'weapons', icon: '⚔', label: 'Armas', types: ['weapon', 'ammo'] },
-  { id: 'armor', icon: '⛨', label: 'Armaduras', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet'] },
-  { id: 'use', icon: '⚗', label: 'Consumíveis', types: ['potion', 'food'] },
-  { id: 'misc', icon: '❖', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
+const CATS: { id: Cat; label: string; types: string[] }[] = [
+  { id: 'all', label: 'Tudo', types: [] },
+  { id: 'weapons', label: 'Armas', types: ['weapon', 'ammo'] },
+  { id: 'armor', label: 'Armaduras', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet'] },
+  { id: 'use', label: 'Consumíveis', types: ['potion', 'food'] },
+  { id: 'misc', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
 ];
 const SECTION_OF = (d: ItemDef): Exclude<Cat, 'all'> => (CATS.find((c) => c.id !== 'all' && c.types.includes(d.type))?.id ?? 'misc') as Exclude<Cat, 'all'>;
 
@@ -65,6 +65,7 @@ function fits(d: ItemDef, slot: Slot) {
 }
 
 type Drag = { from: 'inv'; uid: string } | { from: 'slot'; slot: Slot };
+const isHand = (s: Slot) => s === 'mainHand' || s === 'offHand';
 
 export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl: boolean; canSee: boolean; isDm: boolean; rules: Rules }) {
   const [cat, setCat] = useState<Cat>('all');
@@ -74,6 +75,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<Slot | 'grid' | null>(null);
   const [give, setGive] = useState('potion_heal');
+  // item recém-guardado: a grade abre na aba dele e o destaca por um instante
+  const [fresh, setFresh] = useState<string | null>(null);
 
   const kg = carriedKg(c);
   const cap = capacity(c);
@@ -121,6 +124,23 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
     setHover({ d, it, slot, rect: (e.currentTarget as HTMLElement).getBoundingClientRect() });
   };
 
+  /** Guarda o item do espaço e abre a aba da categoria dele, com o item em destaque. */
+  const stash = (slot: Slot) => {
+    const it = c.equipment[slot];
+    const d = item(it);
+    if (!it || !d || !ctrl) return;
+    send({ t: 'unequip', id: c.id, slot });
+    setCat(SECTION_OF(d));
+    setFresh(it.uid);
+    setTimeout(() => setFresh((f) => (f === it.uid ? null : f)), 1600);
+  };
+  /** Arrastar de uma mão para a outra: troca (ou só muda de mão, se a outra estiver livre). */
+  const handSwapOk = (from: Slot, to: Slot) => {
+    if (from === to || !isHand(from) || !isHand(to)) return false;
+    const a = item(c.equipment[from]), b = item(c.equipment[to]);
+    return !!a && fits(a, to) && (!b || fits(b, from));
+  };
+
   // arrastar e soltar
   const onDropSlot = (slot: Slot) => (e: DragEvent) => {
     e.preventDefault(); setOver(null);
@@ -129,12 +149,12 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
       const it = c.inventory.find((i) => i.uid === drag.uid);
       const d = item(it);
       if (it && d && fits(d, slot)) equip(it, slot);
-    }
+    } else if (handSwapOk(drag.slot, slot)) send({ t: 'swapHands', id: c.id });
     setDrag(null);
   };
   const onDropGrid = (e: DragEvent) => {
     e.preventDefault(); setOver(null);
-    if (drag?.from === 'slot' && ctrl) send({ t: 'unequip', id: c.id, slot: drag.slot });
+    if (drag?.from === 'slot') stash(drag.slot);
     setDrag(null);
   };
   const dragItem = drag?.from === 'inv' ? item(c.inventory.find((i) => i.uid === drag.uid)) : undefined;
@@ -142,7 +162,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const slotBox = (slot: Slot, label?: string) => {
     const it = c.equipment[slot];
     const d = item(it);
-    const ok = !!dragItem && fits(dragItem, slot);
+    const ok = (!!dragItem && fits(dragItem, slot)) || (drag?.from === 'slot' && handSwapOk(drag.slot, slot));
     return (
       <div key={slot} className={`w3-slot ${d ? 'filled ' + rcls(d) : ''} ${ok ? 'can' : ''} ${over === slot ? 'over' : ''} ${sel?.slot === slot ? 'sel' : ''} ${slot === 'mainHand' || slot === 'offHand' || slot === 'chest' || slot === 'legs' || slot === 'hands' || slot === 'feet' ? 'tall' : ''}`}
         draggable={!!d && ctrl}
@@ -150,7 +170,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         onDragOver={(e) => { if (ok) { e.preventDefault(); setOver(slot); } }} onDragLeave={() => setOver(null)} onDrop={onDropSlot(slot)}
         onMouseEnter={(e) => d && it && tip(e, d, it, slot)} onMouseLeave={() => setHover(null)}
         onClick={() => d && it && setSel({ d, it, slot })}
-        onDoubleClick={() => d && ctrl && send({ t: 'unequip', id: c.id, slot })}>
+        onDoubleClick={() => stash(slot)}>
         <ItemIcon d={d} />
         <span className="w3-sl">{label ?? SLOT_LABEL[slot]}</span>
       </div>
@@ -169,7 +189,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         onDragOver={(e) => { if (drag?.from === 'slot') { e.preventDefault(); setOver('grid'); } }} onDrop={onDropGrid}>
         <div className="w3-cats">
           {CATS.map((k) => (
-            <button key={k.id} className={cat === k.id ? 'on' : ''} title={k.label} onClick={() => setCat(k.id)}>{k.icon}</button>
+            <button key={k.id} className={cat === k.id ? 'on' : ''} title={k.label} onClick={() => setCat(k.id)}><UiIcon id={'cat_' + k.id} /></button>
           ))}
           <span className="w3-sort">
             ordenar:
@@ -184,7 +204,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
                 <div className="w3-sec-h">{k.label}</div>
                 <div className="w3-grid">
                   {items.map(({ it, d }) => (
-                    <div key={it.uid} className={`w3-cell ${rcls(d)} ${sel?.it.uid === it.uid ? 'sel' : ''}`}
+                    <div key={it.uid} className={`w3-cell ${rcls(d)} ${sel?.it.uid === it.uid ? 'sel' : ''} ${fresh === it.uid ? 'fresh' : ''}`}
                       style={{ gridColumn: `span ${gridSize(d)[0]}`, gridRow: `span ${gridSize(d)[1]}` }}
                       draggable={ctrl && !!d.slot}
                       onDragStart={(e) => { e.dataTransfer.setData('text/plain', it.uid); setHover(null); setDrag({ from: 'inv', uid: it.uid }); }}
@@ -193,7 +213,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
                       onContextMenu={(e) => { e.preventDefault(); drop(it); }}>
                       <ItemIcon d={d} />
                       {it.qty > 1 && <span className="w3-qty">{it.qty}</span>}
-                      {d.attune && <span className="w3-dot" title="exige sintonização">◦</span>}
+                      {d.attune && <span className="w3-dot" title="exige sintonização" />}
                     </div>
                   ))}
                   {(() => {
@@ -209,7 +229,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         {isDm && (
           <div className="w3-give">
             <select value={give} onChange={(e) => setGive(e.target.value)}>
-              {Object.values(ITEMS).map((d) => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}
+              {Object.values(ITEMS).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
             <button onClick={() => send({ t: 'dm.giveItem', id: c.id, itemId: give })}>dar item</button>
           </div>
@@ -274,13 +294,13 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
               <span className="w3-gl">Vitalidade</span>
               <span className="w3-gbar"><i style={{ width: `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%` }} /></span>
               <b>{c.hp}<span className="dim">/{c.maxHp}</span>{c.tempHp ? <span className="gold"> +{c.tempHp}</span> : null}</b>
-              <span className="w3-gi">✚</span>
+              <span className="w3-gi"><UiIcon id="hp" /></span>
             </div>
             <div className="w3-gauge ac">
               <span className="w3-gl">Defesa</span>
               <span className="w3-gbar"><i style={{ width: `${Math.min(100, (armorClass(c) / 25) * 100)}%` }} /></span>
               <b>CA {armorClass(c)}</b>
-              <span className="w3-gi">⛨</span>
+              <span className="w3-gi"><UiIcon id="ac" /></span>
             </div>
           </div>
         </div>
@@ -290,7 +310,12 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
       {show && <ItemCard c={c} d={show.d} it={show.it} slot={show.slot} anchor={pinned ? undefined : show.rect} pinned={pinned}
         actions={pinned && ctrl ? (
           <div className="w3-acts">
-            {show.slot ? <button onClick={() => { send({ t: 'unequip', id: c.id, slot: show.slot! }); setSel(null); }}>Guardar</button> : <>
+            {show.slot ? <>
+              <button onClick={() => { stash(show.slot!); setSel(null); }}>Guardar</button>
+              {handSwapOk(show.slot, show.slot === 'mainHand' ? 'offHand' : 'mainHand') && (
+                <button onClick={() => { send({ t: 'swapHands', id: c.id }); setSel(null); }}>Passar para a mão {show.slot === 'mainHand' ? 'esquerda' : 'direita'}</button>
+              )}
+            </> : <>
               {(show.d.type === 'food' || show.d.type === 'potion') && <button onClick={() => { primary(show.it); setSel(null); }}>{show.d.type === 'food' ? 'Comer' : 'Beber'}</button>}
               {show.d.slot && (show.d.slot === 'mainHand' || show.d.slot === 'offHand') && show.d.armor?.kind !== 'shield' && !show.d.props?.includes('twoHanded') ? <>
                 <button onClick={() => { equip(show.it, 'mainHand'); setSel(null); }}>Mão direita</button>
@@ -305,7 +330,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
       {/* topo: peso e ouro (o título e as abas ficam no quadro) */}
       <div className="w3-purse">
         <span className={`w3-load ${load}`} title={`Capacidade: ${cap.factors.join(' · ')} = ${fmtKg(cap.max)}\nErguer, empurrar ou arrastar: até ${fmtKg(cap.drag)}${rules.encumbrance === 'variant' ? `\nSobrecarregado acima de ${fmtKg(cap.light)}; sobrecarga pesada acima de ${fmtKg(cap.heavy)}` : ''}\nMoedas: 100 ≈ 1 kg`}>
-          {fmtKg(kg)} / {fmtKg(cap.max)} ⚖
+          <UiIcon id="weight" /> {fmtKg(kg)} / {fmtKg(cap.max)}
         </span>
         <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{c.gold} po <Coin /></span>
         <div className="w3-loadline">

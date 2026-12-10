@@ -4,9 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Mesa Sombria</title>
+    <!-- tela de carregamento enquanto o jogo baixa (o React a troca pela tela de verdade) -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #060505; }
+      .boot { height: 100%; display: grid; place-items: center; align-content: center; gap: 18px; font-family: "Palatino Linotype", "Book Antiqua", Palatino, Garamond, Georgia, serif; text-transform: uppercase; }
+      .boot b { font-weight: normal; font-size: 30px; letter-spacing: 0.3em; color: #c9a35a; }
+      .boot i { font-style: normal; font-size: 12px; letter-spacing: 0.25em; color: #8c7a5a; animation: bootpulse 1.6s ease-in-out infinite; }
+      .boot s { display: block; width: 160px; height: 2px; background: #1c1512; overflow: hidden; text-decoration: none; }
+      .boot s::after { content: ""; display: block; width: 40%; height: 100%; background: #7a1612; animation: bootbar 1.4s ease-in-out infinite; }
+      @keyframes bootpulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+      @keyframes bootbar { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot"><b>Mesa Sombria</b><s></s><i>carregando…</i></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

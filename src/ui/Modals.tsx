@@ -3,20 +3,16 @@ import { ui, useStore } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
-import { LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
-import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, saveBonus, skillBonus } from '../game/templates';
-import { attackOptions, stealableItems } from '../game/engine';
-import { createPortal } from 'react-dom';
-import { crLabel, statPatch } from '../game/dnd/monstros';
-import { MonsterEditor } from './bestiario/MonsterEditor';
-import { StatBlock } from './bestiario/StatBlock';
+import { mod, skillBonus } from '../game/templates';
+import { stealableItems } from '../game/engine';
+import { crLabel } from '../game/dnd/monstros';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { RULE_FIELDS, getPath, setPath } from '../game/rules';
 import { controllable } from './controller';
-import { SLOTS, type ItemDef, type ItemInstance, type Rules, type Skill, type TileCode } from '../game/types';
-import { SPELL } from '../game/dnd/dados';
+import type { ItemDef, ItemInstance, Rules, TileCode } from '../game/types';
 import { Inventario } from './Inventario';
+import { Ficha } from './Ficha';
 import { Coin, Ic } from './icones';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -53,14 +49,11 @@ export function SheetModal() {
   const isDm = useIsDm();
   const id = useStore(ui, (s) => s.sheetId);
   const [tab, setTab] = useState<'inv' | 'char'>('inv');
-  const [editStat, setEditStat] = useState(false);
   const close = () => ui.set({ panel: 'none' });
   if (!g || !id || !g.creatures[id]) return null;
   const c = g.creatures[id];
   const ctrl = controllable(g, c.id);
   const canSee = ctrl || isDm;
-  const atks = attackOptions(c).map((o) => o.info);
-  const players = Object.values(g.players);
 
   const tabs: { id: 'inv' | 'char'; label: string }[] = [{ id: 'inv', label: 'Inventário' }, { id: 'char', label: 'Personagem' }];
   const cur = tabs.findIndex((t) => t.id === tab);
@@ -68,8 +61,9 @@ export function SheetModal() {
   return (<>
     {/* camada que cobre mapa e painéis: com o inventário aberto, só ele recebe cliques */}
     <div className="w3-block" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()} onWheel={(e) => e.stopPropagation()} />
-    <div className="w3-screen" tabIndex={-1} ref={(el) => el?.focus()}
+    <div className="w3-screen" tabIndex={-1} ref={(el) => { if (el && !el.contains(document.activeElement)) el.focus(); }}
       onKeyDown={(e) => { if (e.key === 'Tab' || e.key === 'q' || e.key === 'e') { if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return; e.preventDefault(); setTab(e.key === 'q' ? prev.id : next.id); } }}>
+      <button className="w3-x" onClick={close} title="fechar e voltar ao mapa (Esc)" aria-label="fechar" />
       <div className="w3-top">
         <div className="w3-top-l">{c.raceName ? `${c.raceName} · ` : ''}{c.className}</div>
         <div className="w3-title">
@@ -92,117 +86,7 @@ export function SheetModal() {
       </div>
       <div className="w3-body">
         {tab === 'inv' ? <Inventario c={c} ctrl={ctrl} canSee={canSee} isDm={isDm} rules={g.rules} /> : (
-          <div className="w3-charsheet sheet">
-        <div className="col stats">
-          {isDm ? (
-            <input className="nameedit" value={c.name} onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { name: e.target.value } })} />
-          ) : <h2>{c.name}</h2>}
-          <div className="dim">{c.raceName ? `${c.raceName} · ` : ''}{c.className} · {c.stat ? `ND ${crLabel(c.stat.cr)}` : `nível ${c.level}`} · {c.kind === 'pc' ? 'jogador' : c.hostile ? 'hostil' : 'neutro'}{c.boss ? ' · CHEFE' : ''}</div>
-          <div className="bigstats">
-            <div><b>{c.hp}</b>/{c.maxHp}<span>PV</span></div>
-            <div><b>{armorClass(c)}</b><span>CA</span></div>
-            <div><b>{c.speed / 5}</b><span>quadr.</span></div>
-            <div><b>{passivePerception(c)}</b><span>perc. pass.</span></div>
-          </div>
-          <div className="hpbar big"><div style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></div>
-          {c.conditions.length > 0 && <div className="cond">{c.conditions.join(', ')}</div>}
-          <div className="small senses-line">
-            <b>Sentidos:</b> {sensesText(sensesOf(c))}{c.light ? ` · ${LIGHT_SOURCES[c.light].name} acesa` : ''}
-            {isDm && (
-              <label className="dim" title="Alcance da visão no escuro em metros (0 = não tem)">
-                {' '}· visão no escuro{' '}
-                <input type="number" min={0} step={3} style={{ width: 52 }} value={Math.round((sensesOf(c).darkvision ?? 0) * 0.3)}
-                  onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), darkvision: Math.round((+e.target.value || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
-              </label>
-            )}
-          </div>
-          <div className="abil">
-            {(Object.keys(ABILITY_LABEL) as (keyof typeof ABILITY_LABEL)[]).map((a) => (
-              <div key={a} className="ab">
-                <span className="dim">{ABILITY_LABEL[a]}</span>
-                <b>{fmtMod(mod(c.abilities[a]))}</b>
-                <span>{c.abilities[a]}</span>
-              </div>
-            ))}
-          </div>
-          {atks.map((atk, i) => (
-            <div key={i} className="attack">{i === 0 ? 'Ataque' : 'ou'}: <b>{atk.name}</b> {fmtMod(atk.toHit)} · {atk.damage}{atk.dmgMod ? fmtMod(atk.dmgMod) : ''} {atk.damageType}{atk.extra ? <span className="dim"> · {atk.extra}</span> : null}</div>
-          ))}
-          {isDm && c.stat && (
-            <details className="sb-details">
-              <summary>Bloco de estatísticas · ND {crLabel(c.stat.cr)}</summary>
-              <button onClick={() => setEditStat(true)}>editar esta criatura</button>
-              <span className="dim small"> (só esta peça; para todas as próximas, edite no bestiário)</span>
-              <StatBlock m={c.stat} hp={{ now: c.hp, max: c.maxHp }} />
-            </details>
-          )}
-          {editStat && c.stat && createPortal(
-            <div className="overlay">
-              <div className="creator bestiary"><div className="cr-body solo">
-                <MonsterEditor initial={c.stat} onCancel={() => setEditStat(false)}
-                  onSave={(m) => { send({ t: 'dm.updateCreature', id: c.id, patch: statPatch(c, m) }); setEditStat(false); }} />
-              </div></div>
-            </div>,
-            document.body,
-          )}
-          {canSee && c.saves && (
-            <div className="small saves">
-              Resistência:{' '}
-              {(Object.keys(ABILITY_LABEL) as (keyof typeof ABILITY_LABEL)[]).map((a) => (
-                <span key={a} className={c.saves!.includes(a) ? 'gold' : 'dim'} title="clique para rolar"
-                  onClick={() => ctrl && send({ t: 'roll', expr: `1d20${fmtMod(saveBonus(c, a))}`, label: `Resistência de ${ABILITY_LABEL[a]} (${c.name})` })}>
-                  {ABILITY_LABEL[a]} {fmtMod(saveBonus(c, a))}{' '}
-                </span>
-              ))}
-            </div>
-          )}
-          {canSee && c.spellcasting && (
-            <div className="small spells">
-              {(c.spellcasting.sources && c.spellcasting.sources.length > 1
-                ? c.spellcasting.sources.map((x) => <div key={x.className}>{x.className}: CD <b>{x.dc}</b> · ataque <b>{fmtMod(x.attack)}</b></div>)
-                : [<div key="m">Magia: CD <b>{c.spellcasting.dc}</b> · ataque <b>{fmtMod(c.spellcasting.attack)}</b></div>])}
-              {c.spellcasting.slots.some(Boolean) && (
-                <div>Espaços{' '}
-                  {c.spellcasting.slots.map((n, i) => (n ? <span key={i}>{i + 1}º {'◆'.repeat(Math.max(0, n - (c.spellcasting!.used[i] ?? 0)))}{'◇'.repeat(c.spellcasting!.used[i] ?? 0)} </span> : null))}
-                </div>
-              )}
-              {c.spellcasting.pactSlots && (
-                <div>Pacto{' '}
-                  {c.spellcasting.pactSlots.map((n, i) => (n ? <span key={i}>{i + 1}º {'◆'.repeat(Math.max(0, n - (c.spellcasting!.pactUsed?.[i] ?? 0)))}{'◇'.repeat(c.spellcasting!.pactUsed?.[i] ?? 0)} </span> : null))}
-                </div>
-              )}
-              {c.spellcasting.cantrips.length > 0 && <div><span className="dim">Truques:</span> {c.spellcasting.cantrips.map((id) => SPELL[id]?.name ?? id).join(', ')}</div>}
-              {c.spellcasting.spells.length > 0 && <div><span className="dim">Magias:</span> {c.spellcasting.spells.map((id) => SPELL[id]?.name ?? id).join(', ')}</div>}
-            </div>
-          )}
-          {canSee && (
-            <div className="skills">
-              {(Object.keys(SKILL_LABEL) as Skill[]).map((s) => (
-                <div key={s} className={c.skills.includes(s) ? 'prof' : ''} onClick={() => ctrl && send({ t: 'roll', expr: `1d20${fmtMod(skillBonus(c, s))}`, label: `${SKILL_LABEL[s]} (${c.name})` })} title="clique para rolar">
-                  <span>{c.expertise?.includes(s) ? '◉' : c.skills.includes(s) ? '●' : '○'} {SKILL_LABEL[s]} <span className="dim">({ABILITY_LABEL[SKILL_ABILITY[s]]})</span></span>
-                  <b>{fmtMod(skillBonus(c, s))}</b>
-                </div>
-              ))}
-            </div>
-          )}
-          {isDm && (
-            <div className="dmedit">
-              <div className="row">
-                <button onClick={() => send({ t: 'dm.heal', id: c.id, amount: -1 })}>−1 PV</button>
-                <button onClick={() => send({ t: 'dm.heal', id: c.id, amount: 1 })}>+1 PV</button>
-                <button onClick={() => send({ t: 'dm.heal', id: c.id, amount: c.maxHp })}>curar tudo</button>
-              </div>
-              <div className="row">
-                <button className={c.hostile ? 'danger' : ''} onClick={() => send({ t: 'dm.updateCreature', id: c.id, patch: { hostile: !c.hostile } })}>{c.hostile ? 'hostil' : 'neutro'}</button>
-                <select value={c.ownerKey ?? ''} onChange={(e) => send({ t: 'dm.assign', id: c.id, ownerKey: e.target.value || null })}>
-                  <option value="">controlado pelo mestre</option>
-                  {players.map((p) => <option key={p.key} value={p.key}>jogador: {p.name}</option>)}
-                </select>
-              </div>
-            </div>
-          )}
-        </div>
-          </div>
+          <Ficha g={g} c={c} isDm={isDm} ctrl={ctrl} canSee={canSee} />
         )}
       </div>
       <div className="w3-bottom">

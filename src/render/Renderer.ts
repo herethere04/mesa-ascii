@@ -91,6 +91,8 @@ export class Renderer {
   private inputLocked = false;
   /** Texturas e modelos prontos: antes disso a cena usa cores provisórias. */
   assetsReady: Promise<void> = Promise.resolve();
+  /** Pré-compilações em andamento (ver `warm`): os quadros esperam. */
+  private warming = 0;
   lockInput(on: boolean) { this.inputLocked = on; if (on) this.keys.clear(); }
   private groundU: GroundUniforms;
   private tex: TexSet;
@@ -690,8 +692,27 @@ export class Renderer {
 
   // ------------------------------------------------------------------ quadro
 
-  private frame() {
+  /**
+   * Compila os shaders da cena antes de desenhar, em paralelo onde o navegador permite
+   * (KHR_parallel_shader_compile). Enquanto isso os quadros param: desenhar antes travaria a página
+   * esperando cada shader. Chame com a tela coberta pelo véu de carregamento.
+   */
+  async warm(): Promise<void> {
     if (this.disposed) return;
+    this.warming++;
+    try {
+      const prev = this.gl.getRenderTarget();
+      // compila para o alvo de verdade (MRT): o programa depende dele
+      this.gl.setRenderTarget(this.rt);
+      const done = this.gl.compileAsync(this.scene, this.camera);
+      this.gl.setRenderTarget(prev);
+      await done;
+    } catch { /* sem pré-compilação: compila no primeiro quadro */ }
+    finally { this.warming--; }
+  }
+
+  private frame() {
+    if (this.disposed || this.warming) return;
     const dt = Math.min(0.05, this.clock.getDelta());
     const t = this.clock.elapsedTime;
     this.groundU.uTime.value = t;

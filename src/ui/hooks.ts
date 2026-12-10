@@ -10,3 +10,11 @@ export function useGame(): GameState | null {
 }
 
 export const useIsDm = () => useStore(app, (s) => s.role === 'dm');
+
+/** Roda `fn` depois que o navegador pintou a tela (com reserva, se a aba estiver oculta e o rAF parado). */
+export function afterPaint(fn: () => void) {
+  let done = false;
+  const go = () => { if (!done) { done = true; fn(); } };
+  requestAnimationFrame(() => setTimeout(go, 0));
+  setTimeout(go, 400);
+}

@@ -28,3 +28,20 @@ export function Coin() {
   const url = ICON_URL.gold_coin;
   return url ? <img className="ic-img coin" src={url} alt="po" draggable={false} /> : <span className="ic-glyph gold">◉</span>;
 }
+
+// Ícones da interface (ficha e inventário): src/assets/interface/<id>.webp, prompts em ICONES_INTERFACE.md.
+// Enquanto um não existe, usa o ícone de um item parecido (UI_FALLBACK); sem nenhum dos dois, não mostra nada.
+const UI_URL: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob('../assets/interface/*.{webp,png,jpg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
+    .map(([path, url]) => [path.replace(/^.*\/(.+)\.(webp|png|jpg)$/, '$1'), url]),
+);
+const UI_FALLBACK: Record<string, string> = {
+  hp: 'potion_heal', ac: 'shield', speed: 'boots', spells: 'spellbook', attack: 'longsword', gear: 'explorers_pack', unarmed: 'gauntlets',
+  cat_all: 'explorers_pack', cat_weapons: 'longsword', cat_armor: 'breastplate', cat_use: 'potion_heal', cat_misc: 'ruby',
+};
+
+/** Ícone da interface pelo id (ver ICONES_INTERFACE.md). */
+export function UiIcon({ id, className }: { id: string; className?: string }) {
+  const url = UI_URL[id] ?? ICON_URL[UI_FALLBACK[id] ?? ''];
+  return url ? <img className={`ui-ic ${className ?? ''}`} src={url} alt="" draggable={false} /> : null;
+}

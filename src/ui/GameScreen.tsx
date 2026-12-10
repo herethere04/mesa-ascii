@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { app, shownEvents, shownGame, stage, ui, useStore } from '../store';
 import { Renderer } from '../render/Renderer';
+import { afterPaint } from './hooks';
 import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
 import { DiceStage, TurnBanner } from './DiceStage';
 import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, ContextMenu, Toasts, HelpOverlay } from './Hud';
@@ -10,31 +11,60 @@ export function GameScreen() {
   const host = useRef<HTMLDivElement>(null);
   const rRef = useRef<Renderer | null>(null);
   const [ready, setReady] = useState(false);
-  // texturas e modelos ainda chegando: um véu escuro cobre a cena (antes ela aparecia com cores provisórias)
-  const [loaded, setLoaded] = useState(false);
+  // véu de carregamento: cobre a cena enquanto ela é montada, os shaders compilam e as texturas chegam
+  // (sem ele a página parecia travada e o mapa aparecia com cores provisórias)
+  const [veil, setVeil] = useState({ on: true, text: 'acendendo as tochas…' });
   const role = useStore(app, (s) => s.role);
   const panel = useStore(ui, (s) => s.panel);
   const lootId = useStore(ui, (s) => s.lootId);
   const stealId = useStore(ui, (s) => s.stealTargetId);
 
   useEffect(() => {
-    if (!host.current) return;
-    const r = new Renderer(host.current);
+    const el = host.current;
+    if (!el) return;
+    let dead = false;
+    let stop: (() => void) | null = null;
+    // espera o véu chegar à tela: montar a cena segura a página por um instante
+    afterPaint(() => { if (!dead) stop = start(el); });
+    return () => { dead = true; stop?.(); };
+  }, []);
+
+  function start(el: HTMLDivElement) {
+    const r = new Renderer(el);
     rRef.current = r;
     (window as unknown as { __r: Renderer }).__r = r;
-    r.assetsReady.then(() => { if (rRef.current === r) setTimeout(() => setLoaded(true), 250); });
+    const lift = () => { if (rRef.current === r) setTimeout(() => setVeil((v) => ({ ...v, on: false })), 250); };
     r.onPointer = (p, kind) => handlePointer(r, p, kind);
     r.leftPans = () => ui.get().tool !== 'paint';
     // a visão acompanha a figura andando quadrado a quadrado (não pula para o destino no clique)
     setDisplayPositions((id) => r.displayTile(id));
     r.onTilesMoved = () => applyVision(r);
+    // troca de mapa: escurece a tela primeiro, monta o mapa novo por baixo e só então mostra
+    let builtScene: string | null = null;
+    let switching = false;
     const sync = () => {
+      if (switching) return;
       const g = shownGame();
       if (!g) return;
+      if (builtScene !== null && g.activeSceneId !== builtScene) {
+        switching = true;
+        setVeil({ on: true, text: 'preparando o mapa…' });
+        setTimeout(() => afterPaint(() => {
+          if (rRef.current !== r) return;
+          switching = false;
+          builtScene = shownGame()?.activeSceneId ?? builtScene;
+          sync();
+          r.warm().then(lift);
+        }), 220);
+        return;
+      }
+      builtScene = g.activeSceneId;
       r.sync(g);
       updateView(r);
     };
     sync();
+    // shaders da cena, depois texturas e modelos (que trazem materiais novos), e os shaders de novo
+    r.warm().then(() => r.assetsReady).then(() => r.warm()).then(lift);
     // foca no meu personagem
     const g = shownGame();
     if (g) {
@@ -93,12 +123,12 @@ export function GameScreen() {
     window.addEventListener('keydown', onKey);
     setReady(true);
     return () => { un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
-  }, []);
+  }
 
   return (
     <div className="game">
       <div className="viewport" ref={host} />
-      <div className={`loading-veil ${loaded ? 'done' : ''}`}><span>acendendo as tochas…</span></div>
+      <div className={`loading-veil ${veil.on ? '' : 'done'}`}><span>{veil.text}</span></div>
       {ready && rRef.current && (
         <>
           <TopBar renderer={rRef.current} />
