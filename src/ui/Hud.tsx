@@ -15,9 +15,10 @@ import { Bestiario } from './bestiario/Bestiario';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe } from './controller';
-import { LIGHT_LABEL, LIGHT_SOURCES, lightOptions, sensesOf, sensesText } from '../game/vision';
+import { LIGHT_LABEL, LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
-import type { Creature, GameState, PropKind, TileCode } from '../game/types';
+import type { Creature, GameState, ItemDef, PropKind, TileCode } from '../game/types';
+import { attackItem } from './Ficha';
 import { Ic, UiIcon } from './icones';
 import { chestThumb, portrait, propThumb } from '../render/portrait';
 
@@ -503,25 +504,36 @@ function panelCreature(g: GameState, selectedId: string | null, isDm: boolean): 
   return myCreatures(g).find((c) => c.sceneId === g.activeSceneId) ?? myCreatures(g)[0] ?? null;
 }
 
-function HandSlot({ label, c, slot }: { label: string; c: Creature; slot: 'mainHand' | 'offHand' }) {
+function HandSlot({ c, slot }: { c: Creature; slot: 'mainHand' | 'offHand' }) {
   const it = c.equipment[slot];
   const d = it ? ITEMS[it.itemId] : undefined;
+  const side = slot === 'mainHand' ? 'r' : 'l';
   let extra = '';
   if (d?.type === 'weapon' && d.damage) {
     const a = attackInfo(c, slot === 'mainHand' ? 'main' : 'off');
-    extra = `${fmtMod(a.toHit)} · ${a.damage}${a.dmgMod ? fmtMod(a.dmgMod) : ''} ${a.damageType}`;
+    extra = `${a.damage}${a.dmgMod ? fmtMod(a.dmgMod) : ''} ${a.damageType}`;
   } else if (d?.armor?.kind === 'shield') extra = `+${d.armor.base} CA`;
   // a mão esquerda livre segura a luz acesa
-  const lightHere = !d && slot === 'offHand' && c.light ? LIGHT_SOURCES[c.light].name : '';
+  const lit = !d && slot === 'offHand' && c.light ? LIGHT_SOURCES[c.light] : undefined;
   const twoHanded = slot === 'offHand' && !d && item(c.equipment.mainHand)?.props?.includes('twoHanded');
-  return (
-    <div className="hand">
-      <span className="hl">{label}</span>
-      <span className="hv">{d ? <><Ic d={d} /> {d.name}</> : twoHanded ? <span className="dim">(arma de duas mãos)</span> : lightHere ? <span className="gold"><Ic d={ITEMS[LIGHT_SOURCES[c.light!].item ?? '']} /> {lightHere} acesa</span> : <span className="dim">vazia</span>}</span>
-      {extra && <span className="hx dim">{extra}</span>}
-    </div>
-  );
+  if (d) return <HudHand side={side} d={d} name={d.name} sub={extra} />;
+  if (lit) return <HudHand side={side} d={ITEMS[lit.item ?? '']} name={`${lit.name} acesa`} />;
+  return <HudHand side={side} name={twoHanded ? 'duas mãos' : 'vazia'} empty />;
 }
+
+// Moldura do HUD (imagens do dono em src/assets/hud; originais no branch icones-originais).
+// A do mestre tem o X para desselecionar e trocar de personagem.
+const HUD_IMG = import.meta.glob('../assets/hud/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const HUD_DM = HUD_IMG['../assets/hud/hud_mestre.webp'];
+const HUD_PJ = HUD_IMG['../assets/hud/hud_jogador.webp'];
+
+/** Coração da barra de vida. */
+const Heart = () => (
+  <svg className="hud-heart" viewBox="0 0 24 22" aria-hidden="true">
+    <defs><linearGradient id="hudheart" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ff5a48" /><stop offset="1" stopColor="#8a120c" /></linearGradient></defs>
+    <path d="M12 21.5 2.6 12.3A5.9 5.9 0 0 1 12 4.6a5.9 5.9 0 0 1 9.4 7.7Z" fill="url(#hudheart)" stroke="#2a0806" strokeWidth="1" />
+  </svg>
+);
 
 export function CharPanel({ renderer }: { renderer: Renderer }) {
   const g = useGame();
@@ -535,79 +547,69 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const sc = g.scenes[c.sceneId];
   const lv = c.sceneId === g.activeSceneId && sc ? screenLight(g)[c.y * sc.w + c.x] : 2;
   const senses = sensesOf(c);
-  const lights = ctrl ? lightOptions(c) : [];
   const cb = g.combat;
   const inCombat = !!cb?.order.some((o) => o.creatureId === c.id);
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
-  const chest = c.equipment.chest ? ITEMS[c.equipment.chest.itemId] : undefined;
   const natural = c.stat?.attacks.length ? attackOptions(c) : [];
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
+  const photo = portrait(c);
+  const lightTip = `${LIGHT_LABEL[lv]}${lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}${lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''} · ${sensesText(senses)}`;
+  const endTurn = ctrl && myTurn && !c.dead
+    ? <button className="hud-end" onClick={() => send({ t: 'endTurn', id: c.id })}>Fim do turno ›</button> : null;
   return (
-    <div className={`charpanel ${myTurn ? 'myturn' : ''}`}>
-      {ctrl && <ActionBar g={g} c={c} isDm={isDm} renderer={renderer} />}
-      <div className="cp-id" onClick={() => renderer.focus(c.x, c.y)} title="centralizar">
-        <div className="cp-name">{c.name}</div>
-        <div className="dim small">{[c.raceName, c.className, c.kind === 'pc' ? `nv ${c.level}` : ''].filter(Boolean).join(' · ')}</div>
-        <div className={`cp-hp ${pct <= 25 ? 'low' : ''}`}>
-          <div className="cp-hpbar"><div style={{ width: `${pct}%` }} /></div>
-          <span className="cp-hpn">{c.hp}<span className="dim">/{c.maxHp} PV</span>{c.tempHp ? <span className="gold" title="PV temporários"> +{c.tempHp}</span> : null}</span>
+    <div className={`hud ${myTurn ? 'myturn' : ''}`}>
+      <img className="hud-frame" src={isDm ? HUD_DM : HUD_PJ} alt="" draggable={false} />
+      <div className="hud-portrait" onClick={() => renderer.focus(c.x, c.y)} title="centralizar">
+        {photo && <img src={photo} alt="" draggable={false} />}
+      </div>
+      <div className="hud-id">
+        <div className={`hud-name ${c.name.length > 22 ? 'long' : c.name.length > 17 ? 'mid' : ''}`} onClick={() => renderer.focus(c.x, c.y)} title="centralizar">{c.name}</div>
+        <div className="hud-lvl">{c.stat ? `${c.className} · ND ${crLabel(c.stat.cr)}` : [c.raceName, c.className, `Nível ${c.level}`].filter(Boolean).join(' · ')}</div>
+        <div className={`hud-hp ${pct <= 25 ? 'low' : ''}`}>
+          <Heart />
+          <span className="hud-hpbar"><i style={{ width: `${pct}%` }} /></span>
+          <span className="hud-hpn">{c.hp} / {c.maxHp}{c.tempHp ? <em title="PV temporários"> +{c.tempHp}</em> : null}</span>
         </div>
-        <div className="cp-stats">
-          <span title="Classe de Armadura">🛡 CA <b>{armorClass(c)}</b></span>
-          <span title="Deslocamento">» {ft(c.speed)}</span>
-          {c.conditions.length > 0 && <span className="cond">{c.conditions.join(', ')}</span>}
-          {c.concentration && <span className="conc" title="Concentração: sofrer dano pede teste de Constituição">◎ {SPELL[c.concentration]?.name ?? c.concentration}</span>}
-          {c.stress ? <span className="cond" title="Estresse: penalidade nas jogadas de ataque, testes e resistências">☠ estresse {c.stress}</span> : null}
+        <div className="hud-chips">
+          <span title="Classe de Armadura">CA <b>{armorClass(c)}</b></span>
+          <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : c.speed)}</span>
+          {inCombat && cb && (myTurn ? <>
+            <span className={`eco ${cb.actionUsed && !cb.attacksLeft ? 'used' : ''}`} title="Ação: atacar, conjurar, Disparada, Esquivar...">ação{cb.attacksLeft ? ` +${cb.attacksLeft}` : ''}</span>
+            <span className={`eco ${cb.bonusUsed ? 'used' : ''}`} title="Ação bônus">bônus</span>
+          </> : <span className="dim">aguardando a vez</span>)}
+          <span className={`lv lv${lv}`} title={lightTip}>{lv === 2 ? 'luz' : lv === 1 ? 'penumbra' : 'escuro'}</span>
+          {c.conditions.map((k) => <span key={k} className="cond">{k}</span>)}
+          {c.concentration && <span className="conc" title="Concentração: sofrer dano pede teste de Constituição">{SPELL[c.concentration]?.name ?? c.concentration}</span>}
+          {c.stress ? <span className="cond" title="Estresse: penalidade nas jogadas de ataque, testes e resistências">estresse {c.stress}</span> : null}
           {c.exhaustion ? <span className="cond" title="Exaustão: 1 desvantagem em testes · 2 deslocamento pela metade · 3 desvantagem em ataques e resistências · 4 PV máx. pela metade · 5 deslocamento 0 · 6 morte">exaustão {c.exhaustion}</span> : null}
           {c.inMist ? <span className="cond" title="Na névoa mortal: Con CD 20 todo turno">névoa</span> : null}
           {c.curses?.length ? <span className="cond" title={c.curses.map((k) => `${k.name}: ${k.burden}`).join('\n')}>maldição ×{c.curses.length}</span> : null}
         </div>
       </div>
-
-      <div className="cp-gear">
-        {natural.length > 0
-          ? natural.slice(0, 3).map(({ key, info }) => (
-            <div key={String(key)} className="hand">
-              <span className="hl">{info.ranged ? 'distância' : 'ataque'}</span>
-              <span className="hv">{info.name}</span>
-              <span className="hx dim">{fmtMod(info.toHit)} · {info.damage}{info.dmgMod ? fmtMod(info.dmgMod) : ''} {info.damageType}</span>
-            </div>
-          ))
-          : <>
-            <HandSlot label="mão direita" c={c} slot="mainHand" />
-            <HandSlot label="mão esquerda" c={c} slot="offHand" />
-          </>}
-        <div className="hand">
-          <span className="hl">armadura</span>
-          <span className="hv">{chest ? chest.name : <span className="dim">nenhuma</span>}</span>
-        </div>
-        <div className={`small light-line lv${lv}`} title="Luz no quadrado e sentidos (Livro do Jogador, Luz e Visão)">
-          {lv === 2 ? '☀' : lv === 1 ? '◐' : '☾'} {LIGHT_LABEL[lv]}
-          {lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}
-          {lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''}
-          <span className="dim"> · {sensesText(senses)}</span>
-        </div>
-      </div>
-
-      <div className="cp-act">
-        {inCombat && cb ? (
-          <div className="econ">
-            {myTurn ? <>
-              <span className={cb.actionUsed && !cb.attacksLeft ? 'used' : 'free'} title="Ação: atacar, conjurar, Disparada, Esquivar...">● ação{cb.attacksLeft ? ` (+${cb.attacksLeft} ataque)` : ''}</span>
-              <span className={cb.bonusUsed ? 'used' : 'free'}>● bônus</span>
-              <span className={moveLeft(cb, c, g.rules) > 0 ? 'free' : 'used'}>● {ft(moveLeft(cb, c, g.rules))}</span>
-            </> : <span className="dim">aguardando a vez</span>}
-          </div>
-        ) : ctrl ? <div className="dim small">{budget.can ? 'clique no chão para andar' : budget.why}</div> : null}
-        <div className="cp-btns">
-          <button onClick={() => ui.set({ panel: 'sheet', sheetId: c.id })}>ficha [I]</button>
-          {ctrl && !c.dead && (c.light
-            ? <button onClick={() => send({ t: 'light', id: c.id, source: null })}>apagar {LIGHT_SOURCES[c.light].name.toLowerCase()}</button>
-            : lights.slice(0, 2).map((l) => <button key={l} onClick={() => send({ t: 'light', id: c.id, source: l })} title={`Luz plena ${(LIGHT_SOURCES[l].bright * 0.3).toLocaleString('pt-BR')} m + penumbra ${(LIGHT_SOURCES[l].dim * 0.3).toLocaleString('pt-BR')} m`}>acender {LIGHT_SOURCES[l].name.toLowerCase()}</button>))}
-          {ctrl && myTurn && <button className="primary" onClick={() => send({ t: 'endTurn', id: c.id })}>fim do turno ›</button>}
-        </div>
-      </div>
+      {natural.length > 0
+        ? natural.slice(0, 2).map(({ key, info }, i) => (
+          <HudHand key={String(key)} side={i === 0 ? 'r' : 'l'} d={attackItem(c, key, info.name)} name={info.name}
+            sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`} />
+        ))
+        : <>
+          <HandSlot c={c} slot="mainHand" />
+          <HandSlot c={c} slot="offHand" />
+        </>}
+      <ActionBar g={g} c={c} isDm={isDm} ctrl={ctrl} renderer={renderer} extra={endTurn} />
     </div>
+  );
+}
+
+/** Uma das duas mãos na moldura: ícone no quadro e o nome com o dano ao lado. */
+function HudHand({ side, d, name, sub, empty }: { side: 'r' | 'l'; d?: ItemDef; name: ReactNode; sub?: ReactNode; empty?: boolean }) {
+  return (
+    <>
+      <div className={`hud-slot s-${side}`}>{d && <Ic d={d} />}</div>
+      <div className={`hud-hand h-${side} ${empty ? 'empty' : ''}`}>
+        <b>{name}</b>
+        {sub && <span>{sub}</span>}
+      </div>
+    </>
   );
 }
 

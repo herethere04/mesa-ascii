@@ -18,12 +18,16 @@ import { ui } from '../store';
 import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft, sorceryMax, type BasicPiece, type Piece } from '../game/tabuleiro';
 import type { Renderer } from '../render/Renderer';
 import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
+import { LIGHT_SOURCES, lightOptions } from '../game/vision';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
 // (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
 // aparece a lista de alvos ao alcance.
 
 type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items' | 'hands';
+// abas da moldura do HUD: cada uma agrupa menus (Ações tem abas internas: Atacar, Ação bônus, Outras ações, Mãos)
+const ACOES: Menu[] = ['attack', 'bonus', 'actions', 'hands'];
+const MAGIAS: Menu[] = ['cantrips', 'spells'];
 
 type Step =
   | { kind: 'attack'; weapon: AttackKey; label: string; range: number; longRange: number; hostile: true; empower?: 'heal' | 'boost' }
@@ -134,7 +138,7 @@ function spellDesc(sp: SpellDef): ReactNode {
   );
 }
 
-export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature; isDm: boolean; renderer: Renderer }) {
+export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; renderer: Renderer; extra?: ReactNode }) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -155,7 +159,6 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('mousedown', down); };
   }, [menu, step]);
 
-  if (c.dead) return null;
   const cb = g.combat;
   const inFight = !!cb?.order.some((o) => o.creatureId === c.id);
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
@@ -429,6 +432,13 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
         <Opt label="◌ Esconder" off={aw} desc="Gasta a ação e rola Destreza (Furtividade). O mestre compara com a Percepção de quem procura você."  sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide' }); close(); }} />
         {lvB >= 6 && <Opt label="♚ Salto do Rei" off={waiting ? notTurn : sorceryLeft(c) < 2 ? 'precisa de 2 pontos de feitiçaria' : ''} sub="2 pontos · sem ação · até 3 m" desc="Salta até 3 m em qualquer direção, por cima de obstáculos e criaturas, sem gastar deslocamento e sem provocar ataques de oportunidade. Depois de clicar, escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'king' } }); }} />}
         {pieceLeap(c) && <Opt label={pieceLeap(c) === 'knight' ? '♞ Salto do Cavalo' : '♛ Salto da Rainha'} off={waiting ? notTurn : ''} sub={`sem ação · ${pieceLeap(c) === 'knight' ? 'em L' : 'até 3 m'} · uma vez`} desc="Benefício especial da peça: pula por cima de tudo, sem provocar ataques de oportunidade, e termina num espaço livre. Uma vez por promoção. Escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'piece' } }); }} />}
+        {c.light
+          ? <Opt label={<><Ic d={ITEMS[LIGHT_SOURCES[c.light].item ?? '']} /> Apagar {LIGHT_SOURCES[c.light].name.toLowerCase()}</>} sub="a luz se apaga" onClick={() => { send({ t: 'light', id: c.id, source: null }); close(); }} />
+          : lightOptions(c).map((l) => (
+            <Opt key={l} label={<><Ic d={ITEMS[LIGHT_SOURCES[l].item ?? '']} /> Acender {LIGHT_SOURCES[l].name.toLowerCase()}</>}
+              sub={`luz plena ${(LIGHT_SOURCES[l].bright * 0.3).toLocaleString('pt-BR')} m + penumbra ${(LIGHT_SOURCES[l].dim * 0.3).toLocaleString('pt-BR')} m`}
+              onClick={() => { send({ t: 'light', id: c.id, source: l }); close(); }} />
+          ))}
         {myPromo && <Opt label={`✕ Deixar de ser ${myPromo.name}`} sub="encerra a promoção (grátis)" onClick={() => { send({ t: 'unpromote', id: c.id, target: c.id }); close(); }} />}
         {!potionBonus && potions.map((it) => (
           <Opt key={it.uid} label={<><Ic d={ITEMS[it.itemId]} /> Beber {ITEMS[it.itemId].name}</>} off={aw} sub="Usar um Objeto" desc={itemDesc(ITEMS[it.itemId])} onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
@@ -513,23 +523,45 @@ export function ActionBar({ g, c, isDm, renderer }: { g: GameState; c: Creature;
     );
   }
 
-  const B = (id: Menu, label: string, cls = '', title?: string) => (
-    <button className={`${menu === id ? 'on' : ''} ${cls}`} title={title} onClick={() => { setStep(null); setPicked([]); setMenu(menu === id ? null : id); }}>{label}</button>
+  // abas internas dentro da janela de opções
+  const S = (id: Menu, label: string, cls = '', title?: string) => (
+    <button className={`${menu === id ? 'on' : ''} ${cls}`} title={title} onClick={() => { setStep(null); setPicked([]); setMenu(id); }}>{label}</button>
   );
   const hasSpells = !!sc && (cantrips.length > 0 || spells.length > 0);
+  const gearOk = !c.stat?.attacks.length;
+  const dead = c.dead || !ctrl;
+  const inAcoes = !!menu && ACOES.includes(menu);
+  const inMagias = !!menu && MAGIAS.includes(menu);
+  const toggle = (group: Menu[], first: Menu) => {
+    setStep(null); setPicked([]);
+    if (menu && group.includes(menu)) close(); else setMenu(first);
+  };
+  const strip = step ? null : inAcoes ? (
+    <div className="ab-sub">
+      {S('attack', 'Atacar', attackFree && !waiting ? 'ready' : '', 'ataques com arma')}
+      {S('bonus', 'Ação bônus', bonusFree && !waiting && inFight ? 'ready' : '')}
+      {S('actions', 'Outras ações', '', 'Disparada, Desengajar, Esquivar, Esconder, luz')}
+      {gearOk && S('hands', 'Mãos', '', 'o que vai em cada mão')}
+    </div>
+  ) : inMagias && cantrips.length > 0 && spells.length > 0 ? (
+    <div className="ab-sub">
+      {S('cantrips', 'Truques')}
+      {S('spells', 'Magias')}
+    </div>
+  ) : null;
+  // áreas clicáveis em cima das abas desenhadas na moldura (posições em CSS: .hud-tab.t-*)
+  const Tab = ({ k, on, off, title, onClick, cls = '' }: { k: string; on?: boolean; off?: boolean; title: string; onClick: () => void; cls?: string }) => (
+    <button className={`hud-tab t-${k} ${on ? 'on' : ''} ${off ? 'off' : ''} ${cls}`} title={title} aria-label={title} disabled={off} onClick={onClick} />
+  );
   return (
     <div className="cp-bar" ref={box}>
-      {(menu || step) && <div className="ab-pop">{body}</div>}
-      <div className="ab-btns">
-        {B('attack', '⚔ Atacar', attackFree && !waiting ? 'ready' : '', 'ataques com arma')}
-        {hasSpells && cantrips.length > 0 && B('cantrips', '✦ Truques')}
-        {hasSpells && spells.length > 0 && B('spells', '✧ Magias')}
-        {B('bonus', '⚡ Ação bônus', bonusFree && !waiting && inFight ? 'ready' : '')}
-        {B('actions', '» Ações', '', 'Disparada, Desengajar, Esquivar, Esconder')}
-        {!c.stat?.attacks.length && B('items', '🎒 Itens')}
-        {!c.stat?.attacks.length && B('hands', '✋ Mãos', '', 'o que vai em cada mão')}
-        {isDm && <button className="ab-desel" title="desselecionar (Esc)" aria-label="desselecionar" onClick={() => { close(); ui.set({ selectedId: null, contextMenu: null }); }}>✕</button>}
-      </div>
+      {(menu || step) && <div className="ab-pop">{strip}{body}</div>}
+      {extra}
+      <Tab k="acoes" on={inAcoes} off={dead} cls={myTurn && attackFree ? 'ready' : ''} title="Ações: atacar, ação bônus, outras ações e mãos" onClick={() => toggle(ACOES, 'attack')} />
+      <Tab k="magias" on={inMagias} off={dead || !hasSpells} title={hasSpells ? 'Magias e truques' : `${c.name} não conjura magias`} onClick={() => toggle(MAGIAS, spells.length ? 'spells' : 'cantrips')} />
+      <Tab k="inv" title="Inventário e ficha [I]" onClick={() => { close(); ui.set({ panel: 'sheet', sheetId: c.id }); }} />
+      <Tab k="itens" on={menu === 'items'} off={dead || !gearOk} title={gearOk ? 'Itens: poções, comida e equipamento' : 'esta criatura não usa itens'} onClick={() => toggle(['items'], 'items')} />
+      {isDm && <Tab k="x" title="desselecionar (Esc)" onClick={() => { close(); ui.set({ selectedId: null, contextMenu: null }); }} />}
     </div>
   );
 }

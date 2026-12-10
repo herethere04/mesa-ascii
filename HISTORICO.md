@@ -64,6 +64,9 @@ npm run build      # checagem de tipos + build de produção em dist/
   resistências e perícias (clique rola), ataques e equipamento com ícones, magia, traços, horror e edição do mestre.
   Ícones da interface em `src/assets/interface/<id>.webp` (prompts em `ICONES_INTERFACE.md`; sem a imagem, usa
   o ícone de um item parecido ou só o texto).
+- HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/`; a do mestre tem o X para soltar o
+  personagem): abas Ações, Magias, Inventário e Itens; retrato redondo, nome, nível, barra de vida com coração e
+  as duas mãos com ícone e dano/CA. As opções abrem numa caixa acima da moldura.
 - Ferramentas do mestre com imagens: terreno com amostra da textura real, objetos/baú/criatura com miniatura do
   próprio modelo 3D (`render/portrait.ts`); as opções da ferramenta abrem numa caixa ao lado.
 - Telas de carregamento: no site (enquanto o jogo baixa), no menu (cena do fundo surge quando pronta), ao abrir a
@@ -194,6 +197,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Ícones da interface com reserva no ícone de um item parecido | A ficha já fica ilustrada hoje; cada ícone próprio entra só soltando o arquivo na pasta. |
 | 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
 | 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
+| 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -494,6 +498,16 @@ transmite o novo `GameState` → todos re-renderizam.
   Selecionar e Apagar usam luvas e pé de cabra até ter ícone próprio; criaturas da lista com losangos por cor.
 - Escolher Terreno, Objetos ou Criaturas abre as opções numa caixa separada ao lado das ferramentas.
 
+### 2026-12-10: HUD na moldura nova
+- O painel do personagem virou a moldura enviada pelo dono (`hud_mestre.webp` com o X, `hud_jogador.webp` sem;
+  convertidos de `hudpersonagem.png` e `hudmestre.png`, que estavam com os nomes trocados). O vermelho da aba
+  Ações, que vinha pintado na imagem, foi tirado: só a aba aberta fica vermelha.
+- Abas: Ações (Atacar, Ação bônus, Outras ações, Mãos), Magias (Truques e Magias), Inventário (abre a ficha),
+  Itens; X do mestre fecha o personagem selecionado. Acender/apagar luz foi para Outras ações.
+- Retrato redondo 3D, nome (encolhe se for longo), nível ou ND, barra de vida vermelha com coração, linha com CA,
+  deslocamento, luz e condições; mão direita e esquerda com ícone, nome e dano/CA (monstros mostram os ataques
+  naturais). Sem barra de mana. Tudo escala com a largura da moldura (unidades `cqw`).
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -527,6 +541,7 @@ transmite o novo `GameState` → todos re-renderizam.
       como Escudo Arcano disparando sozinhas no ataque.
 - [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa
       como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
+- [ ] HUD: testar numa tela pequena (notebook) e num combate real (fim do turno, ação gasta, condições).
 - [ ] Conferir o ângulo inicial e a distância da câmera do jogador com os vídeos de referência.
 - [ ] Sons ambientes e de dados.
 - [ ] Ataques Múltiplos: conferir quais ataques (um de mordida e dois de garra) e ações como Olhar Pavoroso.

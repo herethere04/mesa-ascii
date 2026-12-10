@@ -24,7 +24,7 @@ const ABILITIES = Object.keys(ABILITY_LABEL) as Ability[];
 const NAME_TO_ITEM: Record<string, ItemDef> = Object.fromEntries(Object.values(ITEMS).map((d) => [d.name.toLowerCase(), d]));
 
 /** Item que representa o ataque (para o ícone): a arma na mão, ou uma parecida pelo nome no bloco do monstro. */
-function attackItem(c: Creature, key: AttackKey, name: string): ItemDef | undefined {
+export function attackItem(c: Creature, key: AttackKey, name: string): ItemDef | undefined {
   if (key === 'main' || key === 'thrown') return item(c.equipment.mainHand);
   if (key === 'bite') return ITEMS.bite;
   const n = name.toLowerCase();
