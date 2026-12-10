@@ -6,6 +6,9 @@ import { armorClass } from '../game/templates';
 import { attackOptions } from '../game/engine';
 import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
+import { ABILITY_LABEL } from '../game/templates';
+import { attuneBlock, attuneProgress, attuneState, MAGIC_SLOTS, magicActive, MAX_ATTUNED } from '../game/sintonia';
+import { useTick } from './hooks';
 import { portrait } from '../render/portrait';
 import { lookKey } from '../render/builders';
 import { Coin, ItemIcon } from './icones';
@@ -21,7 +24,7 @@ type Cat = 'all' | 'weapons' | 'armor' | 'use' | 'misc';
 const CATS: { id: Cat; icon: string; label: string; types: string[] }[] = [
   { id: 'all', icon: '✦', label: 'Tudo', types: [] },
   { id: 'weapons', icon: '⚔', label: 'Armas', types: ['weapon', 'ammo'] },
-  { id: 'armor', icon: '⛨', label: 'Armaduras', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet'] },
+  { id: 'armor', icon: '⛨', label: 'Armaduras e acessórios', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet', 'ring', 'cloak', 'belt', 'wondrous'] },
   { id: 'use', icon: '⚗', label: 'Consumíveis', types: ['potion', 'food'] },
   { id: 'misc', icon: '❖', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
 ];
@@ -61,6 +64,7 @@ function fits(d: ItemDef, slot: Slot) {
     if (d.props?.includes('twoHanded')) return slot === 'mainHand';
     return true;
   }
+  if (slot === 'ring1' || slot === 'ring2') return d.slot === 'ring1';
   return d.slot === slot;
 }
 
@@ -78,6 +82,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   // item recém-guardado: a grade abre na aba dele e o destaca por um instante
   const [fresh, setFresh] = useState<string | null>(null);
 
+  // a barra da sintonização anda com o relógio
+  useTick(!!c.attuning);
   const kg = carriedKg(c);
   const cap = capacity(c);
   const load = loadOf(c, rules.encumbrance ?? 'basic');
@@ -105,8 +111,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const equip = (it: ItemInstance, slot?: Slot) => {
     const d = ITEMS[it.itemId];
     if (!d) return;
-    const hand = slot === 'mainHand' || slot === 'offHand' ? slot : undefined;
-    send({ t: 'equip', id: c.id, itemUid: it.uid, slot: hand });
+    const pick = slot === 'mainHand' || slot === 'offHand' || slot === 'ring1' || slot === 'ring2' ? slot : undefined;
+    send({ t: 'equip', id: c.id, itemUid: it.uid, slot: pick });
   };
   const primary = (it: ItemInstance) => {
     const d = ITEMS[it.itemId];
@@ -164,7 +170,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
     const d = item(it);
     const ok = (!!dragItem && fits(dragItem, slot)) || (drag?.from === 'slot' && handSwapOk(drag.slot, slot));
     return (
-      <div key={slot} className={`w3-slot ${d ? 'filled ' + rcls(d) : ''} ${ok ? 'can' : ''} ${over === slot ? 'over' : ''} ${sel?.slot === slot ? 'sel' : ''} ${slot === 'mainHand' || slot === 'offHand' || slot === 'chest' || slot === 'legs' || slot === 'hands' || slot === 'feet' ? 'tall' : ''}`}
+      <div key={slot} className={`w3-slot ${d ? 'filled ' + rcls(d) : ''} ${ok ? 'can' : ''} ${over === slot ? 'over' : ''} ${sel?.slot === slot ? 'sel' : ''} ${it && attuneState(c, it) === 'idle' ? 'asleep' : ''} ${slot === 'mainHand' || slot === 'offHand' || slot === 'chest' || slot === 'legs' || slot === 'hands' || slot === 'feet' ? 'tall' : ''} ${MAGIC_SLOTS.includes(slot) ? 'small' : ''}`}
         draggable={!!d && ctrl}
         onDragStart={(e) => { e.dataTransfer.setData('text/plain', slot); setHover(null); setDrag({ from: 'slot', slot }); }} onDragEnd={() => { setDrag(null); setOver(null); }}
         onDragOver={(e) => { if (ok) { e.preventDefault(); setOver(slot); } }} onDragLeave={() => setOver(null)} onDrop={onDropSlot(slot)}
@@ -172,6 +178,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         onClick={() => d && it && setSel({ d, it, slot })}
         onDoubleClick={() => stash(slot)}>
         <ItemIcon d={d} />
+        {it && <AttuneMark c={c} it={it} />}
         <span className="w3-sl">{label ?? SLOT_LABEL[slot]}</span>
       </div>
     );
@@ -213,7 +220,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
                       onContextMenu={(e) => { e.preventDefault(); drop(it); }}>
                       <ItemIcon d={d} />
                       {it.qty > 1 && <span className="w3-qty">{it.qty}</span>}
-                      {d.attune && <span className="w3-dot" title="exige sintonização">◦</span>}
+                      <AttuneMark c={c} it={it} />
                     </div>
                   ))}
                   {(() => {
@@ -276,6 +283,13 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
           {photo ? <img className="w3-photo" src={photo} alt={c.name} draggable={false} /> : <div className="w3-photo none" />}
           <div className="w3-figname">{c.name}</div>
           {atk && <div className="w3-figatk">{atk.name} · {fmtMod(atk.toHit)} · {atk.damage}{atk.dmgMod ? fmtMod(atk.dmgMod) : ''} {atk.damageType}</div>}
+          <div className="w3-frame four magic">
+            {slotBox('ring1', 'Anel')}
+            {slotBox('ring2', 'Anel')}
+            {slotBox('cloak', 'Capa')}
+            {slotBox('belt', 'Cinto')}
+            <AttuneBar c={c} />
+          </div>
         </div>
 
         <div className="w3-col">
@@ -323,6 +337,13 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
               </> : show.d.slot && <button onClick={() => { equip(show.it); setSel(null); }}>Equipar</button>}
               <button className="danger" onClick={() => drop(show.it)}>Largar</button>
             </>}
+            {show.d.attune && (() => {
+              const st = attuneState(c, show.it);
+              if (st === 'attuning' || st === 'ending') return <button onClick={() => send({ t: 'attuneCancel', id: c.id })}>Parar</button>;
+              if (st === 'attuned') return <button onClick={() => send({ t: 'unattune', id: c.id, itemUid: show.it.uid })} title="Outro descanso curto focado no item">Desfazer sintonização</button>;
+              const why = attuneBlock(c, show.it);
+              return <button className="att" disabled={!!why} title={why ?? 'Descanso curto (1 hora) em contato com o item'} onClick={() => send({ t: 'attune', id: c.id, itemUid: show.it.uid })}>✦ Sintonizar</button>;
+            })()}
             <button className="link" onClick={() => setSel(null)}>fechar</button>
           </div>
         ) : null} />}
@@ -377,7 +398,7 @@ function ItemCard({ c, d, it, slot, anchor, pinned, actions }: {
     <div ref={ref} className={`w3-card ${rcls(d)} ${pinned ? 'pinned' : ''}`} style={style}>
       <div className="w3-card-h">
         <div className="w3-card-n">{d.name}{it.qty > 1 ? ` ×${it.qty}` : ''}</div>
-        <div className="w3-card-t">{TYPE_LABEL[d.type]}{d.slot ? ` · ${SLOT_LABEL[d.slot]}` : ''}{slot ? ' · equipado' : ''}</div>
+        <div className="w3-card-t">{TYPE_LABEL[d.type]}{d.slot && SLOT_LABEL[d.slot] !== TYPE_LABEL[d.type] ? ` · ${SLOT_LABEL[d.slot]}` : ''}{slot ? ' · equipado' : ''}</div>
       </div>
       <div className="w3-card-b">
         {d.damage && (
@@ -393,14 +414,12 @@ function ItemCard({ c, d, it, slot, anchor, pinned, actions }: {
           </div>
         )}
         {d.heal && <div className="w3-stat"><b>{d.heal}</b> PV recuperados</div>}
-        {d.bonus && d.damage ? <div className="w3-prop">+{d.bonus} para acertar e no dano</div> : null}
-        {d.extraDamage && <div className="w3-prop">+{d.extraDamage.dice} {d.extraDamage.type}{d.extraDamage.vs === 'undead' ? ' contra mortos-vivos' : d.extraDamage.vs === 'undeadFiend' ? ' contra mortos-vivos e ínferos' : ''}</div>}
+        <MagicProps c={c} d={d} it={it} />
         {d.type === 'weapon' && !weaponProficient(c, d.id) ? <div className="w3-prop" style={{ color: '#e0857a' }}>Sem proficiência: o ataque não soma o bônus de proficiência</div> : null}
         {d.props?.length ? <div className="w3-prop">{d.props.map((p) => PROP[p] ?? p).join(' · ')}{d.range ? ` · alcance ${(d.range * 1.5).toLocaleString('pt-BR')} m` : ''}</div> : null}
         {d.silvered && <div className="w3-prop">Prateada</div>}
-        {d.killTempHp && <div className="w3-prop">Ao derrubar alguém: {d.killTempHp} PV temporários</div>}
         <div className="w3-desc">{d.desc}</div>
-        {d.attune && <div className="w3-prop">Exige sintonização{typeof d.attune === 'string' ? ` ${d.attune}` : ''}</div>}
+        {d.attune && <AttuneInfo c={c} d={d} it={it} />}
         <div className="w3-rar">{RARITY_LABEL[r] ?? r}</div>
         <div className="w3-foot"><span>{fmtKg(KG(d.weight) * (it.qty || 1))}{it.qty > 1 ? ` (${fmtKg(KG(d.weight))} cada)` : ''} ⚖</span><span>{d.value} po <Coin /></span><span className="dim">{gridSize(d).join('×')}</span></div>
         {!pinned && <div className="w3-hint">clique: fixar · duplo clique: {slot ? 'guardar' : d.type === 'food' || d.type === 'potion' ? 'usar' : d.slot ? 'equipar' : '—'}{!slot ? ' · botão direito: largar' : ''}</div>}
@@ -413,3 +432,84 @@ function ItemCard({ c, d, it, slot, anchor, pinned, actions }: {
 const PROP: Record<string, string> = {
   finesse: 'acuidade', light: 'leve', heavy: 'pesada', twoHanded: 'duas mãos', ranged: 'à distância', thrown: 'arremesso', reach: 'alcance', versatile: 'versátil',
 };
+
+/** Marquinha no ícone: ✦ sintonizado, anel de progresso sintonizando, ◦ adormecido. */
+function AttuneMark({ c, it }: { c: Creature; it: ItemInstance }) {
+  const st = attuneState(c, it);
+  if (st === 'none') return null;
+  if (st === 'attuned') return <span className="w3-att on" title="Sintonizado: poderes ativos">✦</span>;
+  if (st === 'idle') return <span className="w3-att off" title="Exige sintonização: poderes adormecidos">◦</span>;
+  const p = attuneProgress(c)!;
+  return (
+    <span className={`w3-att ring ${st}`} style={{ ['--p' as string]: `${(st === 'ending' ? 1 - p.frac : p.frac) * 360}deg` }}
+      title={`${st === 'ending' ? 'Desfazendo a sintonização' : 'Sintonizando'}: faltam ${p.minutes} min`}>
+      <b>{p.minutes}</b>
+    </span>
+  );
+}
+
+/** Contador de sintonia (3 losangos) e a barra do descanso em andamento. */
+function AttuneBar({ c }: { c: Creature }) {
+  const n = c.attuned?.length ?? 0;
+  const p = attuneProgress(c);
+  const d = c.attuning ? item([...c.inventory, ...Object.values(c.equipment)].find((x) => x?.uid === c.attuning!.uid)) : undefined;
+  return (
+    <div className="w3-attbar" title={`Sintonia: ${n} de ${MAX_ATTUNED} itens mágicos. Sintonizar é um descanso curto (1 hora) com o item; o combate interrompe.`}>
+      <span className="w3-attpips">{Array.from({ length: MAX_ATTUNED }, (_, i) => <i key={i} className={i < n ? 'on' : ''}>◆</i>)}</span>
+      <span className="w3-attl">Sintonia {n}/{MAX_ATTUNED}</span>
+      {p && d && (
+        <div className="w3-attload">
+          <span className="w3-attname">{c.attuning!.end ? 'Desfazendo' : 'Sintonizando'}: {d.name}</span>
+          <span className="w3-attprog"><i style={{ width: `${p.frac * 100}%` }} /></span>
+          <span className="w3-atttime">faltam {p.minutes} min</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Linhas das propriedades mágicas; apagadas enquanto o item não estiver sintonizado. */
+function MagicProps({ c, d, it }: { c: Creature; d: ItemDef; it: ItemInstance }) {
+  const lines: string[] = [];
+  if (d.bonus && d.damage) lines.push(`+${d.bonus} para acertar e no dano`);
+  if (d.extraDamage) lines.push(`+${d.extraDamage.dice} de ${d.extraDamage.type}${d.extraDamage.vs === 'undead' ? ' contra mortos-vivos' : d.extraDamage.vs === 'undeadFiend' ? ' contra mortos-vivos e ínferos' : ''}`);
+  if (d.bonus && d.armor) lines.push(`+${d.bonus} na CA (mágico)`);
+  if (d.acBonus) lines.push(`+${d.acBonus} na CA`);
+  if (d.saveBonus) lines.push(`+${d.saveBonus} em todos os testes de resistência`);
+  for (const [a, v] of Object.entries(d.setScore ?? {})) lines.push(`${ABILITY_LABEL[a as keyof typeof ABILITY_LABEL] ?? a} passa a ser ${v}`);
+  if (d.resist?.length) lines.push(`Resistência a dano de ${d.resist.join(', ')}`);
+  if (d.killTempHp) lines.push(`Ao derrubar alguém: ${d.killTempHp} PV temporários`);
+  if (d.power) lines.push(d.power);
+  if (!lines.length) return null;
+  const on = magicActive(c, it);
+  return (
+    <div className={`w3-magic ${on ? '' : 'asleep'}`}>
+      {lines.map((l) => <div key={l} className="w3-prop">✦ {l}</div>)}
+      {!on && <div className="w3-asleep">adormecido até sintonizar</div>}
+    </div>
+  );
+}
+
+/** Regras de sintonização do item e o estado para este personagem. */
+function AttuneInfo({ c, d, it }: { c: Creature; d: ItemDef; it: ItemInstance }) {
+  const st = attuneState(c, it);
+  const p = attuneProgress(c);
+  return (
+    <div className={`w3-attinfo ${st}`}>
+      <div className="w3-atth">Exige sintonização{typeof d.attune === 'string' ? ` ${d.attune}` : ''}</div>
+      {st === 'attuned' && <div className="w3-attst on">✦ Sintonizado com {c.name}: poderes ativos</div>}
+      {(st === 'attuning' || st === 'ending') && p && (
+        <div className="w3-attst run">
+          {st === 'ending' ? 'Desfazendo a sintonização' : 'Sintonizando'}… faltam {p.minutes} min
+          <span className="w3-attprog"><i style={{ width: `${p.frac * 100}%` }} /></span>
+        </div>
+      )}
+      {st === 'idle' && <div className="w3-attst off">Não sintonizado: funciona só como item comum.</div>}
+      <ul className="w3-attrules">
+        <li>Sintonizar é um descanso curto (1 hora) em contato com o item; o combate interrompe e tem de recomeçar.</li>
+        <li>No máximo {MAX_ATTUNED} itens sintonizados ({c.attuned?.length ?? 0} agora) e só uma cópia de cada.</li>
+        <li>Acaba se o item sair das mãos do portador ou se ele morrer; desfazer de propósito é outro descanso curto.</li>
+      </ul>
+    </div>
+  );
+}

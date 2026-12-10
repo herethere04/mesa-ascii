@@ -1,4 +1,4 @@
-import type { AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
+import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
 import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid } from './items';
 import { dualWielder, weaponProficient } from './armas';
@@ -8,6 +8,7 @@ import { dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
 import { monsterToCreature, splitDamage } from './dnd/monstros';
 import { canSee, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
 import { SPELL } from './dnd/dados';
+import { abilityScore, activeWorn, attuneBlock, ATTUNE_MS, carried, isAttuned, magicActive } from './sintonia';
 import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, tarokkaReading, touchDice } from './dnd/ravenloft';
 import { boardLevel, checkmateReady, checkmateVictims, checkmateWait, leapCells, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft } from './tabuleiro';
 import {
@@ -152,6 +153,8 @@ function adjustDamage(t: Creature, amount: number, type: string): [number, strin
   if (t.stat && has(t.stat.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
   if (t.stat && has(t.stat.vulnerable)) return [amount * 2, ' (vulnerável: dobro)'];
   if (has(t.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
+  const worn = activeWorn(t).find((d) => has(d.resist));
+  if (worn) return [Math.floor(amount / 2), ` (resistente pelo ${worn.name}: metade)`];
   return [amount, ''];
 }
 
@@ -232,16 +235,17 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
   if (typeof hand === 'number') hand = 'main';
   if (hand === 'bite') {
     // Dhampir: Mordida Vampírica usa Constituição
-    const con = mod(c.abilities.con);
+    const con = mod(abilityScore(c, 'con'));
     return { name: 'Mordida Vampírica', toHit: con + c.prof, damage: '1d4', dmgMod: con, damageType: 'perfurante', ranged: false, range: 1, longRange: 1, extra: undefined as string | undefined };
   }
   const thrown = hand === 'thrown';
   if (thrown) hand = 'main';
-  const w = item(hand === 'main' ? c.equipment.mainHand : c.equipment.offHand);
+  const wi = hand === 'main' ? c.equipment.mainHand : c.equipment.offHand;
+  const w = item(wi);
   const isWeapon = w && w.type === 'weapon';
   const props = (isWeapon && w.props) || [];
   const ranged = props.includes('ranged');
-  const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
+  const str = mod(abilityScore(c, 'str')), dex = mod(abilityScore(c, 'dex'));
   const abil = ranged ? dex : props.includes('finesse') ? Math.max(str, dex) : str;
   const reach = props.includes('reach') ? 2 : 1;
   // Estilos de Luta: Arquearia (+2 para acertar à distância) e Duelismo (+2 de dano com uma arma só)
@@ -250,7 +254,7 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
   const duel = isWeapon && !ranged && !thrown && !props.includes('twoHanded') && other?.type !== 'weapon' && c.styles?.includes('Duelismo') ? 2 : 0;
   // sem proficiência com a arma, o ataque não soma o bônus de proficiência
   const pb = isWeapon && !weaponProficient(c, (hand === 'main' ? c.equipment.mainHand : c.equipment.offHand)?.itemId) ? 0 : c.prof;
-  const magic = isWeapon ? w.bonus ?? 0 : 0;
+  const magic = isWeapon && magicActive(c, wi) ? w.bonus ?? 0 : 0;
   if (thrown && isWeapon) {
     // arremesso: ataque à distância com o mesmo atributo do corpo a corpo (6/18 m na adaga e na machadinha)
     const near = w.range ?? 4;
@@ -287,7 +291,7 @@ function sortOrder(s: GameState, order: Combatant[]) {
 }
 
 function initEvent(c: Creature, o: Combatant): GameEvent {
-  const m = mod(c.abilities.dex);
+  const m = mod(abilityScore(c, 'dex'));
   return { k: 'dice', to: 'all', who: c.name, id: c.id, label: 'Iniciativa', value: o.initiative, detail: `d20 ${o.roll} ${fmtMod(m)}`, faces: [{ sides: 20, value: o.roll }], mod: m, group: 'init' };
 }
 
@@ -303,7 +307,7 @@ function startCombat(s: GameState, ids: string[], events: GameEvent[]) {
       r = rnd(20);
       if (gk) groupRolls.set(gk, r);
     }
-    const init = r + mod(c.abilities.dex);
+    const init = r + mod(abilityScore(c, 'dex'));
     return { creatureId: c.id, initiative: init, roll: r };
   });
   sortOrder(s, order);
@@ -525,7 +529,62 @@ function gearInCombat(s: GameState, ctx: Ctx, c: Creature, slot: Slot, shield: b
 }
 
 /** Aplica uma intenção ao estado. Muta `s` e devolve eventos para animação/avisos. */
+const inCombat = (s: GameState, id: string) => !!s.combat?.order.some((o) => o.creatureId === id);
+
+/** Começa (ou desfaz, com `end`) a hora de descanso focada no item. */
+function startAttune(s: GameState, c: Creature, uid: string, end: boolean) {
+  const d = item(carried(c).find((x) => x.uid === uid));
+  c.attuning = { uid, start: Date.now(), need: ATTUNE_MS, end: end || undefined };
+  log(s, 'system', end
+    ? `${c.name} começa um descanso curto para desfazer a sintonização com ${d?.name ?? 'o item'}.`
+    : `✦ ${c.name} começa a se sintonizar com ${d?.name ?? 'o item'} (descanso curto de 1 hora).`);
+}
+
+function finishAttune(s: GameState, c: Creature, events: GameEvent[]) {
+  const a = c.attuning;
+  if (!a) return;
+  c.attuning = undefined;
+  const d = item(carried(c).find((x) => x.uid === a.uid));
+  if (!d) return;
+  if (a.end) {
+    c.attuned = (c.attuned ?? []).filter((u) => u !== a.uid);
+    log(s, 'system', `${c.name} desfez a sintonização com ${d.name}.`);
+    return;
+  }
+  c.attuned = [...(c.attuned ?? []).filter((u) => u !== a.uid), a.uid];
+  log(s, 'system', `✦ ${c.name} se sintonizou com ${d.name}: os poderes do item despertaram.`);
+  events.push({ k: 'toast', to: 'all', text: `${c.name} se sintonizou com ${d.name}`, tone: 'good' });
+}
+
+/** Depois de cada ação: tira sintonizações de itens que saíram de perto, de mortos, e interrompe no combate. */
+function attuneUpkeep(s: GameState) {
+  for (const c of Object.values(s.creatures)) {
+    if (!c.attuned?.length && !c.attuning) continue;
+    if (c.dead) {
+      if (c.attuned?.length) log(s, 'system', `A sintonização de ${c.name} com os itens mágicos se desfez.`);
+      c.attuned = undefined; c.attuning = undefined;
+      continue;
+    }
+    const have = new Set(carried(c).map((x) => x.uid));
+    if (c.attuned) {
+      const keep = c.attuned.filter((u) => have.has(u));
+      c.attuned = keep.length ? keep : undefined;
+    }
+    if (c.attuning && (!have.has(c.attuning.uid) || inCombat(s, c.id))) {
+      const d = item(carried(c).find((x) => x.uid === c.attuning!.uid));
+      log(s, 'system', `${c.name}: a sintonização${d ? ` com ${d.name}` : ''} foi interrompida e terá de recomeçar.`);
+      c.attuning = undefined;
+    }
+  }
+}
+
 export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
+  const r = applyIntentCore(s, intent, ctx);
+  if (r.ok) attuneUpkeep(s);
+  return r;
+}
+
+function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
   const events: GameEvent[] = [];
   const fail = (error: string): Result => ({ ok: false, error, events: [] });
   const playerName = ctx.isDm ? 'Mestre' : s.players[ctx.playerKey]?.name ?? 'Jogador';
@@ -612,7 +671,10 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (!info.ranged && a.darkGift === 'living_shadow' && dd <= info.longRange + 2 && (a.used?.shadow ?? 0) < a.prof) shadow = true;
         else return fail(`${t.name} está fora de alcance (${dd} quadrados).`);
       }
-      const wpn = typeof intent.weapon === 'number' || intent.weapon === 'bite' || a.stat?.attacks.length ? undefined : item(intent.weapon === 'off' ? a.equipment.offHand : a.equipment.mainHand);
+      const wpnInst = typeof intent.weapon === 'number' || intent.weapon === 'bite' || a.stat?.attacks.length ? undefined : intent.weapon === 'off' ? a.equipment.offHand : a.equipment.mainHand;
+      const wpn = item(wpnInst);
+      // sem sintonização, a arma mágica é só uma arma comum
+      const wpnMagic = magicActive(a, wpnInst);
       // vantagem e desvantagem se anulam, não importa quantas fontes de cada
       const advWhy: string[] = [], disWhy: string[] = [];
       if (info.ranged) {
@@ -707,7 +769,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         faces.push(...rr.dice);
       }
       // arma mágica: dano extra (Espada Solar contra mortos-vivos, Fêmur contra ínferos e mortos-vivos)
-      const xd = wpn?.extraDamage;
+      const xd = wpnMagic ? wpn?.extraDamage : undefined;
       if (xd && (!xd.vs || isUndead(t) || (xd.vs === 'undeadFiend' && isFiend(t)))) {
         const rr = roll(xd.dice, crit);
         dmgTotal += rr.total;
@@ -771,7 +833,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         }
       }
       // Lança Sanguinária: derrubar alguém dá PV temporários
-      if (wpn?.killTempHp && !info.ranged && t.hp <= 0) {
+      if (wpnMagic && wpn?.killTempHp && !info.ranged && t.hp <= 0) {
         const rr = roll(wpn.killTempHp);
         if (rr.total > (a.tempHp ?? 0)) a.tempHp = rr.total;
         log(s, 'combat', `${wpn.name}: ${a.name} ganha ${rr.total} PV temporários (${rr.text}).`);
@@ -781,7 +843,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const turnKey = s.combat ? `${s.combat.round}:${s.combat.turn}` : `${Date.now()}`;
       if (dread && t.hp > 0 && dread.usedTurn !== turnKey) {
         dread.usedTurn = turnKey;
-        const dc = a.spellcasting?.dc ?? 8 + a.prof + mod(a.abilities.cha);
+        const dc = a.spellcasting?.dc ?? 8 + a.prof + mod(abilityScore(a, 'cha'));
         const b = saveBonus(t, 'wis') - stressPen(s, t), rr = d20(), tot = rr.value + b;
         if (tot < dc) addEffect(t, { spell: 'dread_fear', name: 'Forma do Pavor', by: a.id, cond: 'amedrontado', ttlEnds: 2 });
         log(s, 'combat', `💀 Forma do Pavor: ${t.name} testa Sabedoria ${rr.value}${fmtMod(b)} = ${tot} vs CD ${dc} — ${tot < dc ? 'fica amedrontado até o fim do próximo turno de ' + a.name : 'resiste'}.`);
@@ -952,6 +1014,11 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (d.props?.includes('twoHanded') && intent.slot === 'offHand') return fail(`${d.name} precisa das duas mãos.`);
         slot = intent.slot;
       }
+      // anéis: dois espaços; sem escolha, vai para o que estiver livre
+      if (slot === 'ring1') {
+        if (intent.slot === 'ring1' || intent.slot === 'ring2') slot = intent.slot;
+        else if (c.equipment.ring1 && !c.equipment.ring2) slot = 'ring2';
+      }
       // pôr ou tirar o escudo do braço gasta a ação
       const shieldOff = (slot === 'offHand' || !!d.props?.includes('twoHanded')) && item(c.equipment.offHand)?.armor?.kind === 'shield';
       const err = gearInCombat(s, ctx, c, slot, d.armor?.kind === 'shield' || shieldOff);
@@ -965,6 +1032,12 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (slot === 'offHand' && c.light && LIGHT_SOURCES[c.light]?.item) c.light = undefined;
       c.equipment[slot] = it;
       log(s, 'system', `${c.name} ${hand ? `empunhou ${d.name} na mão ${slot === 'mainHand' ? 'direita' : 'esquerda'}` : `equipou ${d.name}`}.`);
+      // item que exige sintonização: começa o descanso de sintonização assim que vai para o corpo
+      if (d.attune && !isAttuned(c, it.uid)) {
+        const why = inCombat(s, c.id) ? 'em combate não dá para sintonizar' : attuneBlock(c, it);
+        if (why) events.push({ k: 'toast', to: ctx.playerKey, text: `${d.name}: sem sintonização os poderes mágicos ficam adormecidos (${why.replace(/\.$/, '')}).`, tone: 'info' });
+        else startAttune(s, c, it.uid, false);
+      }
       return { ok: true, events };
     }
 
@@ -978,6 +1051,46 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       c.equipment[intent.slot] = null;
       addToInventory(c, it);
       log(s, 'system', `${c.name} guardou ${ITEMS[it.itemId]?.name ?? 'o item'}.`);
+      return { ok: true, events };
+    }
+
+    case 'attune':
+    case 'unattune': {
+      const c = s.creatures[intent.id];
+      if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
+      const it = carried(c).find((x) => x.uid === intent.itemUid);
+      const d = item(it);
+      if (!it || !d) return fail('Item não encontrado.');
+      if (inCombat(s, c.id)) return fail('Sintonizar pede um descanso curto: não dá no meio do combate.');
+      if (c.dead) return fail(`${c.name} está morto.`);
+      if (intent.t === 'attune') {
+        const why = attuneBlock(c, it);
+        if (why) return fail(why);
+        startAttune(s, c, it.uid, false);
+      } else {
+        if (!isAttuned(c, it.uid)) return fail(`${c.name} não está sintonizado com ${d.name}.`);
+        if (c.attuning) return fail(`${c.name} já está concentrado em outro item.`);
+        startAttune(s, c, it.uid, true);
+      }
+      return { ok: true, events };
+    }
+
+    case 'attuneCancel': {
+      const c = s.creatures[intent.id];
+      if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
+      if (!c.attuning) return fail('Nada em sintonização.');
+      const d = item(carried(c).find((x) => x.uid === c.attuning!.uid));
+      c.attuning = undefined;
+      log(s, 'system', `${c.name} parou de se concentrar em ${d?.name ?? 'o item'}.`);
+      return { ok: true, events };
+    }
+
+    case 'attuneDone': {
+      // mandado pelo relógio do anfitrião quando a hora de descanso termina
+      const c = s.creatures[intent.id];
+      if (!c?.attuning || !ctx.isDm) return fail('Nada em sintonização.');
+      if (Date.now() < c.attuning.start + c.attuning.need) return fail('Ainda não terminou.');
+      finishAttune(s, c, events);
       return { ok: true, events };
     }
 
@@ -1155,7 +1268,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         const expr = spellDamage(sp, c, L)!;
         const rr = roll(expr, crit);
         // Arma Espiritual e afins: dano + modificador de conjuração
-        const dm = healAddsMod(sp) ? mod(c.abilities[stats.ability as keyof typeof c.abilities]) : 0;
+        const dm = healAddsMod(sp) ? mod(abilityScore(c, stats.ability as Ability)) : 0;
         if (dm) { rr.total += dm; rr.text += ` ${fmtMod(dm)}`; }
         const [amt, note] = adjustDamage(t, Math.max(0, rr.total), sp.damageType ?? '');
         log(s, 'combat', `${head}: ${crit ? 'CRÍTICO' : 'acerta'} (${r.value}${fmtMod(stats.attack)} = ${total} vs CA ${ac}) — ${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}].${advTxt}`);
@@ -1205,7 +1318,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         // cura em área só pega os aliados (até o máximo da magia)
         if (area) victims = victims.filter((v) => v.hostile === c.hostile).slice(0, maxTargets(sp, L || 1));
         const expr = spellHeal(sp, L)!;
-        const m = healAddsMod(sp) ? mod(c.abilities[stats.ability as keyof typeof c.abilities]) : 0;
+        const m = healAddsMod(sp) ? mod(abilityScore(c, stats.ability as Ability)) : 0;
         const parts: string[] = [];
         for (const t of victims) {
           if (t.stat && /morto-vivo|constructo/i.test(t.stat.type)) { parts.push(`${t.name}: sem efeito`); continue; }
@@ -1384,7 +1497,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         c.used.checkmate = s.combat?.round ?? 1;
         const light = lightGrid(s, c.sceneId);
         const victims = checkmateVictims(s, t, piece).filter((v) => canSee(s, c, v, light));
-        const dc = c.spellcasting?.dc ?? 8 + c.prof + mod(c.abilities.cha);
+        const dc = c.spellcasting?.dc ?? 8 + c.prof + mod(abilityScore(c, 'cha'));
         const FX: [string, Partial<Effect>][] = [
           ['Imobilização', { stuck: true, cond: 'imobilizado', ttlOwnEnds: 1 }],
           ['Desorientação', { disNext: true, cond: 'desorientado', ttlOwnEnds: 10 }],
@@ -1487,7 +1600,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
       const c = s.creatures[intent.id];
       if (!s.combat || !c) return fail('Sem combate.');
       if (s.combat.order.some((o) => o.creatureId === c.id)) return fail('Já está no combate.');
-      const r = rnd(20), init = r + mod(c.abilities.dex);
+      const r = rnd(20), init = r + mod(abilityScore(c, 'dex'));
       const cur = s.combat.order[s.combat.turn];
       const entry = { creatureId: c.id, initiative: init, roll: r };
       s.combat.order.push(entry);
@@ -1755,6 +1868,7 @@ export function applyIntent(s: GameState, intent: Intent, ctx: Ctx): Result {
         const sc = c.spellcasting;
         if (sc?.pactUsed) sc.pactUsed = sc.pactUsed.map(() => 0);
         if (c.used) { c.used.secondWind = 0; c.used.nat1 = 0; }
+        if (c.attuning) finishAttune(s, c, events);
         if (intent.kind === 'long') {
           endConcentration(s, c, 'descanso');
           for (const e of [...(c.effects ?? [])]) dropEffect(c, e);

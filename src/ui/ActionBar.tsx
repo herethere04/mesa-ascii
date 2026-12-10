@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
+import { abilityScore } from '../game/sintonia';
 import { dualWielder, weaponProficient } from '../game/armas';
 import { Coin, Ic } from './icones';
 import { ITEMS, item } from '../game/items';
@@ -12,7 +13,7 @@ import {
   spellHeal, spellKind, spellRange, targetMode,
 } from '../game/magia';
 import type { SpellDef } from '../game/dnd/tipos';
-import type { AttackKey, Creature, GameState } from '../game/types';
+import type { Ability, AttackKey, Creature, GameState } from '../game/types';
 import { visibleToMe } from './controller';
 import { ui } from '../store';
 import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft, sorceryMax, type BasicPiece, type Piece } from '../game/tabuleiro';
@@ -27,7 +28,7 @@ import { LIGHT_SOURCES, lightOptions } from '../game/vision';
 type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items' | 'hands';
 // abas da moldura do HUD: cada uma agrupa menus (Ações tem abas internas: Atacar, Ação bônus, Outras ações, Mãos)
 const ACOES: Menu[] = ['attack', 'bonus', 'actions', 'hands'];
-const MAGIAS: Menu[] = ['cantrips', 'spells'];
+const MAGIAS: Menu[] = ['spells', 'cantrips'];
 
 type Step =
   | { kind: 'attack'; weapon: AttackKey; label: string; range: number; longRange: number; hostile: true; empower?: 'heal' | 'boost' }
@@ -48,7 +49,7 @@ export function spellLine(sp: SpellDef, c: Creature, level = sp.level): string {
   const dmg = spellDamage(sp, c, Math.max(1, level));
   if (dmg && k !== 'utility') parts.push(`${dmg} ${sp.damageType ?? ''}`.trim());
   const heal = spellHeal(sp, Math.max(1, level));
-  if (heal && k === 'heal') parts.push(`cura ${heal}${healAddsMod(sp) && st ? fmtMod(mod(c.abilities[st.ability as keyof typeof c.abilities])) : ''}`);
+  if (heal && k === 'heal') parts.push(`cura ${heal}${healAddsMod(sp) && st ? fmtMod(mod(abilityScore(c, st.ability as Ability))) : ''}`);
   if (sp.concentration) parts.push('concentração');
   return parts.join(' · ');
 }
@@ -359,7 +360,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
                   <Opt label={`${menu === 'cantrips' ? '✦' : '✧'} ${sp.name}${freeLeft(sp) > 0 ? ' · grátis' : ''}`} sub={spellLine(sp, c)} off={off}
                     desc={<>{spellDesc(sp)}{freeLeft(sp) > 0 && <><br /><b>Grátis</b>: {freeLeft(sp)} uso(s) sem gastar espaço, até o descanso longo.</>}{domain && DOMAIN_BLOCKED[sp.id] && <><br />⚠ No domínio: {DOMAIN_BLOCKED[sp.id]}.</>}{domain && REVIVAL_SPELLS.includes(sp.id) && <><br />⚠ No domínio: quem estava morto havia 24 h ou mais volta com uma loucura.</>}</>}
                     onClick={() => cast(sp, sp.level ? (freeLeft(sp) > 0 ? sp.level : higher[0] ?? sp.level) : 0)} />
-                  {!off && higher.length > 1 && (
+                  {!off && (higher.length > 1 || (freeLeft(sp) <= 0 && (higher[0] ?? 0) > sp.level)) && (
                     <span className="ab-up">{higher.map((l) => <button key={l} title={`conjurar com espaço de ${l}º nível${sp.higher ? ': ' + sp.higher : ''}`} onClick={() => cast(sp, l)}>{l}º</button>)}</span>
                   )}
                 </div>
@@ -545,8 +546,8 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     </div>
   ) : inMagias && cantrips.length > 0 && spells.length > 0 ? (
     <div className="ab-sub">
-      {S('cantrips', 'Truques')}
       {S('spells', 'Magias')}
+      {S('cantrips', 'Truques')}
     </div>
   ) : null;
   // áreas clicáveis em cima das abas desenhadas na moldura (posições em CSS: .hud-tab.t-*)

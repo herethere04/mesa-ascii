@@ -1,6 +1,7 @@
 import type { ItemDef, ItemInstance } from './types';
 import { ITEMS_PHB } from './dnd/itens';
 import { ITEMS_RAVENLOFT } from './dnd/itens_ravenloft';
+import { ITEMS_MAGIC } from './dnd/itens_magicos';
 
 // Catálogo de itens baseado no SRD 5.2 (CC-BY-4.0) + alguns itens próprios.
 // O mestre pode dar qualquer um destes a um personagem, NPC ou baú.
@@ -82,6 +83,8 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries(
 for (const d of ITEMS_PHB) if (!ITEMS[d.id]) ITEMS[d.id] = d;
 // Equipamento e tesouros da campanha de horror gótico.
 for (const d of ITEMS_RAVENLOFT) if (!ITEMS[d.id]) ITEMS[d.id] = d;
+// Itens mágicos do SRD (anéis, capas, cintos, armas +1...).
+for (const d of ITEMS_MAGIC) if (!ITEMS[d.id]) ITEMS[d.id] = d;
 
 let uidCounter = 0;
 export function newUid(prefix = 'i'): string {
@@ -98,10 +101,10 @@ export const item = (i: ItemInstance | null | undefined): ItemDef | undefined =>
 
 export const SLOT_LABEL: Record<string, string> = {
   head: 'Cabeça', neck: 'Pescoço', chest: 'Torso', hands: 'Mãos', legs: 'Calças', feet: 'Pés',
-  mainHand: 'Mão principal', offHand: 'Mão secundária',
+  mainHand: 'Mão principal', offHand: 'Mão secundária', ring1: 'Anel', ring2: 'Anel', cloak: 'Capa', belt: 'Cinto',
 };
 
 export const TYPE_LABEL: Record<string, string> = {
   weapon: 'Arma', armor: 'Armadura', shield: 'Escudo', helm: 'Elmo', gloves: 'Luvas', boots: 'Botas',
-  amulet: 'Amuleto', food: 'Comida', potion: 'Poção', treasure: 'Tesouro', misc: 'Diversos', ammo: 'Munição',
+  amulet: 'Amuleto', ring: 'Anel', cloak: 'Capa', belt: 'Cinto', wondrous: 'Item maravilhoso', food: 'Comida', potion: 'Poção', treasure: 'Tesouro', misc: 'Diversos', ammo: 'Munição',
 };

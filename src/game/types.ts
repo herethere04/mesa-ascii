@@ -13,15 +13,16 @@ export type Skill =
   | 'perception' | 'performance' | 'persuasion' | 'religion' | 'sleight'
   | 'stealth' | 'survival';
 
-export type Slot = 'head' | 'chest' | 'hands' | 'legs' | 'feet' | 'mainHand' | 'offHand' | 'neck';
-export const SLOTS: Slot[] = ['head', 'neck', 'chest', 'hands', 'legs', 'feet', 'mainHand', 'offHand'];
+export type Slot = 'head' | 'chest' | 'hands' | 'legs' | 'feet' | 'mainHand' | 'offHand' | 'neck'
+  | 'ring1' | 'ring2' | 'cloak' | 'belt';
+export const SLOTS: Slot[] = ['head', 'neck', 'chest', 'hands', 'legs', 'feet', 'mainHand', 'offHand', 'ring1', 'ring2', 'cloak', 'belt'];
 
 /** Material visual da peça (cor, textura, brilho metálico). */
 export type LookMaterial =
   | 'cloth' | 'leather' | 'chain' | 'plate' | 'bone' | 'wood' | 'gold' | 'fur' | 'skin' | 'fire' | 'steel';
 
 export type ItemType = 'weapon' | 'armor' | 'shield' | 'helm' | 'gloves' | 'boots' | 'amulet'
-  | 'food' | 'potion' | 'treasure' | 'misc' | 'ammo';
+  | 'food' | 'potion' | 'treasure' | 'misc' | 'ammo' | 'ring' | 'cloak' | 'belt' | 'wondrous';
 
 export interface ItemDef {
   id: string;
@@ -49,6 +50,16 @@ export interface ItemDef {
   rarity?: 'comum' | 'incomum' | 'rara' | 'muito rara' | 'lendária' | 'artefato';
   /** Exige sintonização (texto: "por um clérigo ou paladino bom"). */
   attune?: string | true;
+  /** +N na CA vindo de um item que não é armadura (Anel e Capa de Proteção). */
+  acBonus?: number;
+  /** +N em todos os testes de resistência. */
+  saveBonus?: number;
+  /** Fixa o valor de atributos (Manoplas de Poder do Ogro: For 19); não abaixa quem já tem mais. */
+  setScore?: Partial<Abilities>;
+  /** Resistência a tipos de dano enquanto vestido. */
+  resist?: string[];
+  /** Efeito que o mestre narra (não calculado pelo jogo), mostrado no cartão do item. */
+  power?: string;
   /** Prateada: vence a resistência de licantropos e afins. */
   silvered?: boolean;
   /** PV temporários ao derrubar alguém (Lança Sanguinária). */
@@ -173,6 +184,10 @@ export interface Creature {
   exhaustion?: number;
   /** Está dentro da névoa mortal (marcado pelo mestre). */
   inMist?: boolean;
+  /** Itens mágicos sintonizados (uids, no máximo 3). */
+  attuned?: string[];
+  /** Sintonização em andamento (ou desfazendo, se `end`): começo e duração em ms reais. */
+  attuning?: { uid: string; start: number; need: number; end?: boolean };
   /** Bárbaro Totêmico que escolheu o Urso no Aspecto da Besta (carga dobrada). */
   bearAspect?: boolean;
 }
@@ -393,7 +408,11 @@ export type Intent =
   | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
   | { t: 'openContainer'; id: string; container: string }
   | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }
-  | { t: 'equip'; id: string; itemUid: string; slot?: 'mainHand' | 'offHand' }
+  | { t: 'equip'; id: string; itemUid: string; slot?: Slot }
+  | { t: 'attune'; id: string; itemUid: string }
+  | { t: 'unattune'; id: string; itemUid: string }
+  | { t: 'attuneCancel'; id: string }
+  | { t: 'attuneDone'; id: string }
   | { t: 'swapHands'; id: string }
   | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number }
   | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread'; bonus?: boolean }

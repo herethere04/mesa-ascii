@@ -111,6 +111,17 @@ function hostApply(intent: Intent, isDm: boolean, playerKey: string): { ok: bool
   return r;
 }
 
+/** Relógio do anfitrião: conclui as sintonizações cujo descanso de 1 hora já passou. */
+let attuneClock: number | undefined;
+function attuneTick() {
+  const g = app.get().game;
+  if (!g || app.get().role !== 'dm') return;
+  const now = Date.now();
+  for (const c of Object.values(g.creatures)) {
+    if (c.attuning && now >= c.attuning.start + c.attuning.need) hostApply({ t: 'attuneDone', id: c.id }, true, app.get().playerKey);
+  }
+}
+
 function freeSpot(g: GameState): { x: number; y: number } {
   const sc = g.scenes[g.activeSceneId];
   const block = blockGrid(g, sc.id);
@@ -183,6 +194,8 @@ export async function hostGame(state: GameState, room: string, online: boolean) 
     for (const p of Object.values(state.players)) p.online = false;
     app.set({ game: state, role: 'dm', roomCode: room, online, screen: 'game', connecting: false });
     saveGame(state);
+    clearInterval(attuneClock);
+    attuneClock = window.setInterval(attuneTick, 1000);
   } catch (e) {
     app.set({ connecting: false, error: (e as Error).message });
   }
@@ -241,6 +254,7 @@ export function leaveGame() {
   transport?.close();
   transport = null;
   peerToKey.clear();
+  clearInterval(attuneClock);
   resetStage();
   app.set({ screen: 'menu', game: null, role: null });
   ui.set({ selectedId: null, panel: 'none', sheetId: null, lootId: null });

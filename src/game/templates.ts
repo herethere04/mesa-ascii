@@ -184,37 +184,41 @@ export function createPc(name: string, classId: string, ownerKey: string, sceneI
 }
 
 export function armorClass(c: Creature): number {
-  if (c.fixedAc) return c.fixedAc;
-  const dex = mod(c.abilities.dex);
+  // itens mágicos (anel e capa de proteção) somam também na CA fixa do bestiário
+  const worn = activeWorn(c);
+  const magicAc = worn.reduce((n, d) => n + (d.acBonus ?? 0), 0);
+  if (c.fixedAc) return c.fixedAc + magicAc;
+  const dex = mod(abilityScore(c, 'dex'));
   const chest = c.equipment.chest;
   const off = c.equipment.offHand;
   let ac = 10 + dex;
   const a = chest ? ITEMS_ARMOR(chest.itemId) : undefined;
-  if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax)) + (ITEMS[chest!.itemId]?.bonus ?? 0);
-  else if (c.unarmored) ac = 10 + dex + mod(c.abilities[c.unarmored]);
-  else if (c.className === 'Bárbaro') ac = 10 + dex + mod(c.abilities.con);
+  if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax)) + (magicActive(c, chest) ? ITEMS[chest!.itemId]?.bonus ?? 0 : 0);
+  else if (c.unarmored) ac = 10 + dex + mod(abilityScore(c, c.unarmored));
+  else if (c.className === 'Bárbaro') ac = 10 + dex + mod(abilityScore(c, 'con'));
   if (c.naturalAc && (!a || c.naturalAc > ac)) ac = c.naturalAc;
   const s = off ? ITEMS_ARMOR(off.itemId) : undefined;
-  if (s && s.kind === 'shield') ac += s.base + (ITEMS[off!.itemId]?.bonus ?? 0);
+  if (s && s.kind === 'shield') ac += s.base + (magicActive(c, off) ? ITEMS[off!.itemId]?.bonus ?? 0 : 0);
   // Estilo de Luta Defesa: +1 vestindo armadura; magias como Escudo da Fé
   if (a && a.kind !== 'shield' && c.styles?.includes('Defesa')) ac += 1;
   // talento Ambidestro: +1 com uma arma corpo a corpo em cada mão
   const melee = (id?: string) => { const d = id ? ITEMS[id] : undefined; return d?.type === 'weapon' && !d.props?.includes('ranged'); };
   if (c.feats?.includes('dual_wielder') && melee(c.equipment.mainHand?.itemId) && melee(off?.itemId)) ac += 1;
   for (const e of c.effects ?? []) ac += e.ac ?? 0;
-  return ac;
+  return ac + magicAc;
 }
 
 import { ITEMS } from './items';
+import { abilityScore, activeWorn, magicActive } from './sintonia';
 const ITEMS_ARMOR = (id: string) => ITEMS[id]?.armor;
 
 export function skillBonus(c: Creature, s: Skill): number {
   const p = c.expertise?.includes(s) ? c.prof * 2 : c.skills.includes(s) ? c.prof : 0;
-  return mod(c.abilities[SKILL_ABILITY[s]]) + p;
+  return mod(abilityScore(c, SKILL_ABILITY[s])) + p;
 }
 
 export function saveBonus(c: Creature, a: keyof Abilities): number {
-  return mod(c.abilities[a]) + (c.saves?.includes(a) ? c.prof : 0);
+  return mod(abilityScore(c, a)) + (c.saves?.includes(a) ? c.prof : 0) + activeWorn(c).reduce((n, d) => n + (d.saveBonus ?? 0), 0);
 }
 
 export function passivePerception(c: Creature): number {

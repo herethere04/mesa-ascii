@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import { send } from '../net/session';
 import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, saveBonus, skillBonus } from '../game/templates';
 import { attackOptions } from '../game/engine';
+import { abilityScore, attuneState } from '../game/sintonia';
+
+const ATT_TXT: Record<string, string> = { attuned: ' · ✦ sintonizado', attuning: ' · sintonizando…', ending: ' · desfazendo a sintonia…', idle: ' · sem sintonia (poderes adormecidos)', none: '' };
 import { fmtMod } from '../game/dice';
 import { crLabel, statPatch } from '../game/dnd/monstros';
 import { FEAT, SPELL } from '../game/dnd/dados';
@@ -86,8 +89,8 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
           </div>
           <div className="fa-big"><UiIcon id="ac" /><div><b>{armorClass(c)}</b><span>Classe de armadura</span></div></div>
           <div className="fa-big"><UiIcon id="speed" /><div><b>{(c.speed * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m</b><span>Deslocamento</span></div></div>
-          <div className="fa-big" onClick={() => roll(`1d20${fmtMod(mod(c.abilities.dex))}`, 'Iniciativa')} title={ctrl ? 'clique para rolar' : undefined}>
-            <UiIcon id="initiative" /><div><b>{fmtMod(mod(c.abilities.dex))}</b><span>Iniciativa</span></div>
+          <div className="fa-big" onClick={() => roll(`1d20${fmtMod(mod(abilityScore(c, 'dex')))}`, 'Iniciativa')} title={ctrl ? 'clique para rolar' : undefined}>
+            <UiIcon id="initiative" /><div><b>{fmtMod(mod(abilityScore(c, 'dex')))}</b><span>Iniciativa</span></div>
           </div>
           <div className="fa-big"><UiIcon id="perception" /><div><b>{passivePerception(c)}</b><span>Percepção passiva</span></div></div>
         </div>
@@ -98,11 +101,11 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
           <Sec title="Atributos" className="fa-abil">
             {ABILITIES.map((a) => (
               <div key={a} className="fa-ab">
-                <div className="fa-ab-main" onClick={() => roll(`1d20${fmtMod(mod(c.abilities[a]))}`, `Teste de ${ABILITY_NAME[a]}`)} title={ctrl ? 'clique para rolar o teste' : undefined}>
+                <div className="fa-ab-main" onClick={() => roll(`1d20${fmtMod(mod(abilityScore(c, a)))}`, `Teste de ${ABILITY_NAME[a]}`)} title={ctrl ? 'clique para rolar o teste' : undefined}>
                   <UiIcon id={`attr_${a}`} />
                   <span className="fa-ab-n">{ABILITY_NAME[a]}</span>
-                  <b>{fmtMod(mod(c.abilities[a]))}</b>
-                  <em>{c.abilities[a]}</em>
+                  <b>{fmtMod(mod(abilityScore(c, a)))}</b>
+                  <em title={abilityScore(c, a) !== c.abilities[a] ? `${c.abilities[a]} sem o item mágico` : undefined} className={abilityScore(c, a) !== c.abilities[a] ? 'magic' : undefined}>{abilityScore(c, a)}</em>
                 </div>
                 {canSee && (
                   <div className={`fa-save ${c.saves?.includes(a) ? 'prof' : ''}`} onClick={() => roll(`1d20${fmtMod(saveBonus(c, a))}`, `Resistência de ${ABILITY_NAME[a]}`)}
@@ -151,7 +154,7 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
               return (
                 <div key={sl} className="fa-gi">
                   <span className="fa-gi-ic"><Ic d={d} /></span>
-                  <div><b>{d.name}</b><span>{sl === 'mainHand' ? 'Mão direita' : sl === 'offHand' ? 'Mão esquerda' : SLOT_LABEL[sl]}</span></div>
+                  <div><b>{d.name}</b><span>{sl === 'mainHand' ? 'Mão direita' : sl === 'offHand' ? 'Mão esquerda' : SLOT_LABEL[sl]}{d.attune ? ATT_TXT[attuneState(c, it!)] : ''}</span></div>
                 </div>
               );
             }) : <p className="fa-dim">Nada equipado.</p>) : <p className="fa-dim">Você não sabe o que essa criatura carrega.</p>}

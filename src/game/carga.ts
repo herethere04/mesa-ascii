@@ -1,4 +1,5 @@
 import { ITEMS } from './items';
+import { abilityScore } from './sintonia';
 import type { Creature, ItemDef } from './types';
 
 // Peso, tamanho na grade do inventário e capacidade de carga (Livro do Jogador, cap. 7).
@@ -40,7 +41,7 @@ export function gridSize(d: ItemDef): [number, number] {
   switch (d.type) {
     case 'weapon': return d.props?.includes('twoHanded') || d.props?.includes('heavy') || d.props?.includes('reach') || LONG.has(d.id) ? [1, 3] : [1, 2];
     case 'armor': case 'shield': return [2, 2];
-    case 'ammo': case 'boots': return [1, 2];
+    case 'ammo': case 'boots': case 'cloak': return [1, 2];
     default: return d.slot === 'legs' ? [1, 2] : [1, 1];
   }
 }
@@ -72,7 +73,7 @@ export interface Capacity {
 }
 
 export function capacity(c: Creature): Capacity {
-  const str = c.abilities.str;
+  const str = abilityScore(c, 'str');
   let mult = 1;
   const factors = [`Força ${str} × 7,5 kg`];
   const size = c.stat?.size;

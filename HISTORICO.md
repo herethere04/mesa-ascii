@@ -64,6 +64,12 @@ npm run build      # checagem de tipos + build de produção em dist/
   resistências e perícias (clique rola), ataques e equipamento com ícones, magia, traços, horror e edição do mestre.
   Ícones da interface em `src/assets/interface/<id>.webp` (prompts em `ICONES_INTERFACE.md`; sem a imagem, usa
   o ícone de um item parecido ou só o texto).
+- Itens mágicos (`game/sintonia.ts`, `dnd/itens_magicos.ts`): espaços de Anel (2), Capa e Cinto embaixo do personagem
+  no inventário; 18 itens do SRD (anéis de proteção/resistência, capas, cintos, amuletos, armas e escudo +1, Língua
+  Flamejante). Sintonização pelas regras do Guia do Mestre: descanso curto de 1 hora (1 s real = 1 min fora de
+  combate) ou descanso do mestre, o que vier primeiro; combate interrompe; máximo 3; pré-requisito de classe;
+  acaba se o item sair das mãos ou o portador morrer. Antes de sintonizar o item vale como comum (propriedades
+  riscadas no cartão, ícone apagado); depois somam CA, resistências, atributos fixos, bônus e dano extra.
 - HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/`; a do mestre tem o X para soltar o
   personagem): abas Ações, Magias, Inventário e Itens; retrato redondo, nome, nível, barra de vida com coração e
   as duas mãos com ícone e dano/CA. As opções abrem numa caixa acima da moldura.
@@ -197,6 +203,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Ícones da interface com reserva no ícone de um item parecido | A ficha já fica ilustrada hoje; cada ícone próprio entra só soltando o arquivo na pasta. |
 | 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
 | 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
+| 2026-12-10 | Sintonização por tempo real acelerado ou descanso, o que vier primeiro | Dá a sensação de "carregar" sem travar a mesa; o mestre ainda encerra na hora com um descanso, como no livro. |
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
@@ -508,6 +515,19 @@ transmite o novo `GameState` → todos re-renderizam.
   deslocamento, luz e condições; mão direita e esquerda com ícone, nome e dano/CA (monstros mostram os ataques
   naturais). Sem barra de mana. Tudo escala com a largura da moldura (unidades `cqw`).
 
+### 2026-12-10: itens mágicos com sintonização, menu de magias maior e prompts dos ícones de magias
+- Espaços novos no inventário (anéis, capa, cinto) e 18 itens mágicos do SRD com textos próprios.
+- Sintonização: começa ao vestir (ou pelo botão "✦ Sintonizar"), barra com "faltam N min" no espaço, no inventário e
+  no HUD; o relógio do anfitrião conclui depois de 1 minuto real, e o descanso curto/longo do mestre conclui na
+  hora. Combate interrompe; limite de 3; desfazer é outro descanso. Os efeitos só valem sintonizados: CA e
+  resistências (`armorClass`, `saveBonus`), atributos (`abilityScore` usado no motor, carga e ficha), bônus e
+  dano extra de armas.
+- Menu de magias: Magias à esquerda e Truques à direita; as caixas da barra de ações ficaram 30% maiores.
+  Quando só sobra espaço de nível maior, aparece o botão do nível que será gasto.
+- Conferidos os espaços de magia (tabelas de conjurador completo, meio, um terço, bruxo e multiclasse; gasto,
+  upcast, truques, pacto no descanso curto e tudo no longo): estavam certos.
+- `ICONES_MAGIAS.md`: prompt de ícone para cada uma das 361 magias; `ICONES_FALTANDO.md`: prompts dos 18 itens mágicos.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -541,6 +561,9 @@ transmite o novo `GameState` → todos re-renderizam.
       como Escudo Arcano disparando sozinhas no ataque.
 - [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa
       como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
+- [ ] Gerar os ícones de `ICONES_MAGIAS.md` (361) e dos itens mágicos novos e ligar as imagens das magias na barra.
+- [ ] Recuperação Arcana do mago (espaços no descanso curto, 1×/dia).
+- [ ] Capa e itens mágicos aparecerem no modelo 3D; efeitos narrados (Capa Élfica, Queda Suave) com mecânica.
 - [ ] HUD: testar numa tela pequena (notebook) e num combate real (fim do turno, ação gasta, condições).
 - [ ] Conferir o ângulo inicial e a distância da câmera do jogador com os vídeos de referência.
 - [ ] Sons ambientes e de dados.

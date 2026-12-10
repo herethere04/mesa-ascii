@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
-import { useGame, useIsDm } from './hooks';
+import { useGame, useIsDm, useTick } from './hooks';
 import { leaveGame, exportSave, saveGame, send } from '../net/session';
 import { currentCombatant, attackInfo, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
+import { abilityScore, attuneProgress } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
 import { castTime, knownSpells, slotChoices, spellArea, spellKind, spellRange, targetMode } from '../game/magia';
 import { SPELL } from '../game/dnd/dados';
@@ -445,7 +446,7 @@ export function InitiativeTable() {
                 const own = controllable(g, c.id);
                 const prev = cb.order[i - 1], next = cb.order[i + 1];
                 const tied = (prev && prev.initiative === o.initiative) || (next && next.initiative === o.initiative);
-                const m = mod(c.abilities.dex);
+                const m = mod(abilityScore(c, 'dex'));
                 const out = c.conditions.includes('inconsciente');
                 return (
                   <tr key={o.creatureId}
@@ -535,6 +536,15 @@ const Heart = () => (
   </svg>
 );
 
+/** "✦ sintonizando 42 min" no HUD, andando com o relógio. */
+function AttuneChip({ c }: { c: Creature }) {
+  useTick(true);
+  const p = attuneProgress(c);
+  const d = item([...c.inventory, ...Object.values(c.equipment)].find((x) => x?.uid === c.attuning?.uid));
+  if (!p) return null;
+  return <span className="att" title={`${c.attuning?.end ? 'Desfazendo a sintonização com' : 'Sintonizando com'} ${d?.name ?? 'o item'} (descanso curto)`}>✦ {p.minutes} min</span>;
+}
+
 export function CharPanel({ renderer }: { renderer: Renderer }) {
   const g = useGame();
   const isDm = useIsDm();
@@ -572,6 +582,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         </div>
         <div className="hud-chips">
           <span title="Classe de Armadura">CA <b>{armorClass(c)}</b></span>
+          {c.attuning && <AttuneChip c={c} />}
           <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : c.speed)}</span>
           {inCombat && cb && (myTurn ? <>
             <span className={`eco ${cb.actionUsed && !cb.attacksLeft ? 'used' : ''}`} title="Ação: atacar, conjurar, Disparada, Esquivar...">ação{cb.attacksLeft ? ` +${cb.attacksLeft}` : ''}</span>
