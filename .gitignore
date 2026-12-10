@@ -25,3 +25,6 @@ saves/
 /GM.md
 /MM.md
 /Curse_of_Strahd.md
+
+# ícones originais (grandes): ficam no branch icones-originais; na main só os .webp comprimidos
+src/assets/itens/*.png

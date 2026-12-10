@@ -56,7 +56,7 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Inventário numa janela no centro, no estilo The Witcher 3 (abas Inventário/Personagem com Q/E), com a foto do
   modelo 3D do personagem (equipamento atual): categorias,
   ordenação, grade com tamanho por tipo de item (1×1, 1×2, 1×3, 2×2), cartão com comparação ao equipado,
-  arrastar para equipar, raridade por cor, ícones opcionais em `src/assets/itens/<id>.png` (prompts em `ICONES.md`).
+  arrastar para equipar, raridade por cor, ícones em `src/assets/itens/<id>.webp` (166 de 169; prompts em `ICONES.md`).
 - Carga (Livro do Jogador, em kg): capacidade For × 7,5 kg por tamanho, Aspecto do Urso, Força do Touro;
   regra da sala "Carga" (básica: acima da capacidade anda 1,5 m; variante: sobrecarregado −3 m e muito
   sobrecarregado −6 m com desvantagem; desligada). Pesos dos itens pelo livro.
@@ -167,6 +167,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Materiais de modelos .glb passam por `adopt()` em `materials.ts` | Assim escrevem o gInfo como `lit()`: grade, marcas e névoa continuam certas sobre eles. |
 | 2026-12-10 | O nível de luz das regras manda no brilho da tela | A luz 3D sozinha não bate com as regras; clarear por quadrado garante que o que a ficha diz que se vê aparece. |
 | 2026-12-10 | Câmera do jogador: só gira na horizontal e dá zoom (inclinação fixa) | Pedido do dono; substitui a decisão de 2026-12-06 que deixava o jogador inclinar. |
+| 2026-12-10 | Ícones em `.webp` na `main`, originais num branch à parte | Os PNGs somavam 255 MB; o site e o repositório ficam leves e os originais não se perdem. |
+| 2026-12-10 | Câmera do jogador: inclinação limitada (~10°) e um eixo por arrasto | Pedido do dono; substitui a inclinação fixa da mesma data. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
 ## Diário
@@ -401,6 +403,14 @@ transmite o novo `GameState` → todos re-renderizam.
 - Testado no navegador com o mago (Elandril) no Templo Submerso: antes/depois do truque Luz, visão do mestre,
   inventário e ângulos da câmera.
 
+### 2026-12-10: ícones dos itens e câmera com inclinação limitada
+- 166 ícones gerados pelo dono (fundo transparente) entraram no jogo: os PNGs originais (255 MB) foram para o branch
+  `icones-originais`; na `main` ficam cópias em `.webp` (lado maior até 300 px, ~1,9 MB no total). Nomes conferidos
+  com o `ICONES.md`: faltam só `mace`, `hand_crossbow` e `heavy_crossbow` (a IA recusou), que seguem com o glifo.
+- Inventário aceita `.webp`/`.png`/`.jpg`; saiu a mistura "clarear" dos ícones (era para fundo preto).
+- Câmera do jogador: inclina só ~10° para cima/baixo do ângulo padrão, e cada arrasto com o botão direito vale num
+  eixo só (de lado gira, para cima/baixo inclina; nunca na diagonal). Mestre segue livre.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -422,7 +432,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Mais modelos prontos CC0 (barris, caixotes, baú, estátua gótica, fogueira de pedra) com o mesmo
       carregador de `models.ts`; o baú precisa da tampa separada para abrir.
 - [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
-- [ ] Gerar os ícones de `ICONES.md` e soltar em `src/assets/itens/`.
+- [ ] Ícones que faltam: `mace`, `hand_crossbow`, `heavy_crossbow` (gerar em outra IA, comprimir para `.webp`).
 - [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
 - [ ] Magias de efeito contínuo (Raio Lunar, Guardiões Espirituais) agindo a cada turno; reações

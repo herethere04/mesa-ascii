@@ -15,6 +15,8 @@ import { LIGHT_SOURCES } from '../game/vision';
 /** Câmera do jogador: diagonal fixa, olhando de cima, centrada no personagem. */
 const FOLLOW_AZ = 0.6;
 const FOLLOW_PITCH = 0.95;
+/** Jogador: quanto pode inclinar para cima/baixo a partir do ângulo padrão (radianos, ~10°). */
+const FOLLOW_TILT = 0.18;
 const FOLLOW_MIN = 6;
 const FOLLOW_MAX = 24;
 
@@ -113,11 +115,11 @@ export class Renderer {
   private dist = 12;
   private tDist = 12;
   private keys = new Set<string>();
-  private drag: { mode: 'rotate' | 'pan'; x: number; y: number; pending?: boolean } | null = null;
+  private drag: { mode: 'rotate' | 'pan'; x: number; y: number; pending?: boolean; axis?: 'h' | 'v'; ox?: number; oy?: number } | null = null;
   private dragged = false;
   /** O controlador diz se o botão esquerdo pode arrastar o mapa (não com a ferramenta de terreno). */
   leftPans: () => boolean = () => true;
-  // câmera do jogador: segue o próprio personagem, inclinação fixa; só gira na horizontal e dá zoom
+  // câmera do jogador: segue o próprio personagem; gira na horizontal, inclina pouco (um eixo por vez) e dá zoom
   private followId: string | null = null;
   // névoa de guerra: o que a tela enxerga em cada quadrado + o que já foi visto nesta cena
   private visTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -189,7 +191,7 @@ export class Renderer {
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointerdown', (e) => {
       c.setPointerCapture(e.pointerId);
-      if (e.button === 2) this.drag = { mode: 'rotate', x: e.clientX, y: e.clientY };
+      if (e.button === 2) this.drag = { mode: 'rotate', x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY };
       else if (e.button === 1) this.drag = { mode: 'pan', x: e.clientX, y: e.clientY };
       // mestre (câmera livre): arrastar com o esquerdo anda no mapa; só começa depois de alguns pixels,
       // para não atrapalhar cliques (e nunca com a ferramenta de pintar terreno)
@@ -209,9 +211,18 @@ export class Renderer {
         const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
         this.drag.x = e.clientX; this.drag.y = e.clientY;
         if (this.drag.mode === 'rotate') {
-          this.tAz -= dx * 0.006; // ângulo horizontal
-          // inclinar só na câmera livre do mestre; a do jogador fica no ângulo fixo (gira e dá zoom)
-          if (!this.followId) this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
+          if (!this.followId) {
+            // mestre: câmera livre, gira e inclina ao mesmo tempo
+            this.tAz -= dx * 0.006;
+            this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
+          } else {
+            // jogador: cada arrasto vale num eixo só (o que andou mais nos primeiros pixels):
+            // de lado gira, para cima/baixo inclina um pouco; nunca os dois juntos
+            const dr = this.drag;
+            if (!dr.axis && Math.hypot(e.clientX - dr.ox!, e.clientY - dr.oy!) >= 6) dr.axis = Math.abs(e.clientX - dr.ox!) >= Math.abs(e.clientY - dr.oy!) ? 'h' : 'v';
+            if (dr.axis === 'h') this.tAz -= dx * 0.006;
+            else if (dr.axis === 'v') this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.003, FOLLOW_PITCH - FOLLOW_TILT, FOLLOW_PITCH + FOLLOW_TILT);
+          }
         }
         else if (!this.followId) this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
       }

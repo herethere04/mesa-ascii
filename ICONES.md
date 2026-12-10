@@ -5,9 +5,11 @@ Lista de todos os 169 itens do jogo com o prompt pronto para outra IA de imagem.
 
 ## Como gerar e onde colocar
 - **Um arquivo por item**, PNG, com o nome exato indicado (`id.png`), por exemplo `longsword.png`.
-- Pasta no projeto: `src/assets/itens/`. O jogo usa a imagem sozinho quando o arquivo existe; sem ela, continua o glifo ASCII.
-- **Fundo transparente** é o ideal. Se a IA não fizer transparência, peça fundo **preto puro**: o jogo mistura o preto
-  com a célula e ele some.
+- No jogo ficam versões **comprimidas em `.webp`** em `src/assets/itens/<id>.webp` (lado maior até 300 px, ~10 KB cada).
+  Os PNGs originais (grandes) não entram na `main`: ficam no branch `icones-originais`. O jogo usa a imagem quando o
+  arquivo existe; sem ela, continua o glifo ASCII.
+- **Fundo transparente** (PNG com alfa). Os 166 atuais vieram assim; fundo preto apareceria como um quadrado preto.
+- **Faltam 3** (a IA recusou): `mace.png`, `hand_crossbow.png`, `heavy_crossbow.png`.
 - **Proporção**: use a indicada em cada item. Se a IA não tiver 1:2 ou 1:3, gere em retrato (2:3 ou 9:16) com o objeto
   de pé no centro: a imagem é encaixada sem cortar.
 - Gere todos com a **mesma IA e o mesmo estilo**, de preferência na mesma sessão, para o conjunto ficar coerente.

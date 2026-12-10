@@ -772,7 +772,7 @@ button.wide { width: 100%; margin-top: 6px; }
 .w3-cell.sel, .w3-slot.sel { border-color: #f0ead8; box-shadow: 0 0 0 1px #f0ead8, 0 0 12px rgba(240, 234, 216, 0.3); }
 .w3-glyph { font: 24px/1 var(--font); color: #ddd3bb; text-shadow: 0 0 6px rgba(0, 0, 0, 0.9), 0 0 12px rgba(255, 230, 180, 0.15); }
 .w3-cell[style*='span 2'] .w3-glyph, .w3-cell[style*='span 3'] .w3-glyph { font-size: 32px; }
-.w3-img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 3px; mix-blend-mode: lighten; pointer-events: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8)); }
+.w3-img { max-width: 100%; max-height: 100%; object-fit: contain; padding: 3px; pointer-events: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8)); }
 .w3-slot .w3-img { flex: 1; min-height: 0; }
 .w3-qty { position: absolute; right: 3px; bottom: 1px; font-size: 13px; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
 .w3-dot { position: absolute; left: 3px; top: 0; color: #cfc7b3; font-size: 12px; }

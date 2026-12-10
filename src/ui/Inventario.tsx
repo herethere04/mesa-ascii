@@ -9,11 +9,11 @@ import { portrait } from '../render/portrait';
 import { lookKey } from '../render/builders';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 
-// Ícones em imagem: um PNG por item em src/assets/itens/<id>.png (lista e prompts em ICONES.md).
+// Ícones em imagem: um arquivo por item em src/assets/itens/<id>.webp (ou .png/.jpg; lista e prompts em ICONES.md).
 // Sem o arquivo, fica o glifo ASCII.
 const ICON_URL: Record<string, string> = Object.fromEntries(
-  Object.entries(import.meta.glob('../assets/itens/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
-    .map(([path, url]) => [path.replace(/^.*\/(.+)\.png$/, '$1'), url]),
+  Object.entries(import.meta.glob('../assets/itens/*.{webp,png,jpg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
+    .map(([path, url]) => [path.replace(/^.*\/(.+)\.(webp|png|jpg)$/, '$1'), url]),
 );
 function ItemIcon({ d }: { d?: ItemDef }) {
   if (!d) return <span className="w3-glyph" />;
