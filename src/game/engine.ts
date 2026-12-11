@@ -48,7 +48,7 @@ export type GameEvent =
   | { k: 'miss'; id: string }
   | { k: 'attack'; id: string; target: string }
   /** Magia conjurada: a tela toca a animação (origem = conjurador; alvos; ponto mirado; teleporte de `from` para `to`). */
-  | { k: 'spell'; id: string; spell: string; level: number; targets: string[]; at?: { x: number; y: number }; from?: { x: number; y: number }; to?: { x: number; y: number }; hit?: boolean }
+  | { k: 'spell'; id: string; spell: string; level: number; targets: string[]; at?: { x: number; y: number }; src?: { x: number; y: number }; dst?: { x: number; y: number }; hit?: boolean }
   | { k: 'openLoot'; to: string; container: string }
   | { k: 'combatPrompt'; to: 'dm'; ids: string[] };
 
@@ -1239,7 +1239,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         k: 'spell', id: c.id, spell: sp.id, level: L, targets: victims.map((v) => v.id),
         at: mode === 'cell' ? intent.cell : center ? { x: center.x, y: center.y } : undefined,
       };
-      if (mode === 'cell') { fxEv.from = { x: c.x, y: c.y }; fxEv.to = { ...intent.cell! }; }
+      if (mode === 'cell') { fxEv.src = { x: c.x, y: c.y }; fxEv.dst = { ...intent.cell! }; }
       events.push(fxEv);
       if (useFree) (c.used ??= {})[`free:${sp.id}`] = (c.used[`free:${sp.id}`] ?? 0) + 1;
       if (useFree) log(s, 'combat', `${c.name} usa o uso grátis de ${sp.name} (volta no descanso longo).`);
@@ -1387,7 +1387,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const p = intent.cell!;
         c.facing = Math.atan2(p.x - c.x, p.y - c.y);
         c.x = p.x; c.y = p.y;
-        log(s, 'combat', `${head}: some numa névoa prateada e reaparece ${Math.round(dist(fxEv.from!.x, fxEv.from!.y, p.x, p.y) * 1.5 * 10) / 10} m adiante.`);
+        log(s, 'combat', `${head}: some numa névoa prateada e reaparece ${Math.round(dist(fxEv.src!.x, fxEv.src!.y, p.x, p.y) * 1.5 * 10) / 10} m adiante.`);
         return { ok: true, events };
       }
 

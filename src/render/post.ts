@@ -223,6 +223,14 @@ export class PostFX {
         }
 
         rc = applyVis(rc, wp);
+        // luz de magias e chamas: o brilho volta colorido depois do filtro de visão (no escuro vê-se a chama),
+        // só onde o personagem enxerga alguma coisa (nunca visto continua preto)
+        if (uVisMode > 0.5 && uVisMode < 1.5) {
+          // só na visão no escuro e na penumbra (onde o filtro tira a cor); na luz normal o brilho já está lá
+          float lv = wp.w < 0.5 ? 0.0 : levelAt(floor(wp.xz));
+          float seen = step(1.5, lv) * step(lv, 3.5);
+          rc += aces(glow * uBloom * 0.9) * 0.45 * seen;
+        }
         // gama sRGB aqui: o FXAA e a granulação trabalham na imagem final
         rc = pow(max(rc, 0.0), vec3(1.0 / 2.2));
         outColor = vec4(rc, dot(rc, vec3(0.299, 0.587, 0.114)));

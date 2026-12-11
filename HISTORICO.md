@@ -212,6 +212,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
 | 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
 | 2026-12-10 | Sintonização por tempo real acelerado ou descanso, o que vier primeiro | Dá a sensação de "carregar" sem travar a mesa; o mestre ainda encerra na hora com um descanso, como no livro. |
+| 2026-12-11 | Câmera do jogador troca de eixo no meio do arrasto, mas nunca gira e inclina juntos | Mantém o controle simples de um eixo só, sem obrigar a soltar o botão para mudar de movimento. |
 | 2026-12-11 | Magias utilitárias viram efeitos com condição visível (`EFFECTS`), o resto fica com o mestre | Dá retorno na mesa sem implementar 361 regras; invocações, adivinhações e muralhas continuam narradas. |
 | 2026-12-11 | Ícones de magia em webp 256 px no jogo; originais fora do jogo | 256 px fica nítido na página da magia e soma só ~6 MB; as PNGs de 1024 px (647 MB) não precisam ir no site. |
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
@@ -562,6 +563,16 @@ transmite o novo `GameState` → todos re-renderizam.
   Místico e Arma Elemental davam dano na hora; alcance "Visão/Ilimitado" nunca alcançava (Tsunami, Tempestade).
 - As animações foram escritas por um agente com modelo menor a partir de uma especificação; regras e revisão aqui.
 
+### 2026-12-11: Passo Nebuloso some e reaparece, HUD menor e câmera do jogador
+- O evento `spell` usava o campo `to` para a casa de destino, e `to` é o campo que diz a quem o evento vai:
+  com um objeto ali, ninguém recebia a animação. Renomeado para `src`/`dst`. Agora o Passo Nebuloso some numa
+  nuvem de fumaça e reaparece na casa escolhida, sem andar até lá.
+- Raio de Fogo: projétil maior e mais lento, explosão mais forte; o brilho das magias não é mais apagado pela
+  visão no escuro (cinza) nas casas de penumbra.
+- HUD do personagem menor (no máximo 800 px de largura, encolhe até 540 px em telas pequenas).
+- Câmera do jogador: continua um eixo por vez, mas o eixo segue o movimento recente do mouse (troca sem soltar
+  o botão); inclinação vai de quase rente ao chão até quase vista de cima.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -586,6 +597,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
 - [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).
+- [ ] Conferir num PC real a câmera do jogador (troca de eixo no arrasto) e o Raio de Fogo.
 - [ ] Câmera baixa do jogador: a parede da frente pode esconder o personagem (deixar paredes próximas
       transparentes ou baixas, como em jogos isométricos?).
 - [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?

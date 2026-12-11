@@ -51,8 +51,8 @@ const VERT = /* glsl */ `
         a = (1.0 - s.y) * (1.0 - smoothstep(T, T + 0.1, t)) * 1.0; sz = 1.1 * (1.0 - s.y * 0.6); heat = 1.0 - s.y;
       } else if (uP.z > 0.5 && t > T) {
         float tb = t - T;
-        p = uB + sph(s.yz) * tb * (1.2 + s.x * 3.0) - vec3(0.0, tb * tb * 2.0, 0.0);
-        a = max(0.0, 1.0 - tb / 0.45) * 1.5; sz = 0.9; heat = 1.0 - tb * 2.0;
+        p = uB + sph(s.yz) * (1.0 - exp(-tb * 6.0)) * (0.35 + s.x * 0.9) - vec3(0.0, tb * tb * 1.2, 0.0);
+        a = max(0.0, 1.0 - tb / 0.75) * 1.5; sz = 1.1; heat = 1.0 - tb * 1.4;
       }
     } else if (uMode == 2) {                // toque: clarão + anel subindo
       if (s.x < 0.45) {
@@ -262,7 +262,7 @@ export class SpellFx {
     const tg = e.targets.map((id) => ({ id, v: env.get(id) })).filter((t): t is { id: string; v: NonNullable<ReturnType<FxEnv['get']>> } => !!t.v);
     const others = tg.filter((t) => t.id !== e.id);
     const atW = e.at ? cell(e.at) : null;
-    const tele = !!(e.from && e.to);
+    const tele = !!(e.src && e.dst);
     const aim = tele ? null : others[0]?.v.p ?? atW;
 
     // direção horizontal e mão direita do conjurador (já virado para o alvo)
@@ -277,10 +277,10 @@ export class SpellFx {
     this.add({ mode: M.channel, delay: 0, dur: CHANNEL + 0.05, a: hand, col, size: 2.2 });
 
     const proj = (to: THREE.Vector3, delay: number, curve: number, miss: boolean) => {
-      const d = to.distanceTo(hand), travel = Math.min(0.45, 0.28 + d * 0.012);
+      const d = to.distanceTo(hand), travel = Math.min(0.75, 0.42 + d * 0.03);
       const b = miss ? to.clone().addScaledVector(to.clone().sub(hand).normalize(), 3).add(new THREE.Vector3(0, 0.3, 0)) : to;
-      this.add({ mode: M.bolt, delay: T0 + delay, dur: travel + 0.5, a: hand, b, col, p: [travel, curve, miss ? 0 : 1, 0] });
-      if (!miss) this.flash(to, col, T0 + delay + travel, 0.35, 2.2);
+      this.add({ mode: M.bolt, delay: T0 + delay, dur: travel + 0.8, a: hand, b, col, size: 3.6, p: [travel, curve, miss ? 0 : 1, 0] });
+      if (!miss) this.flash(to, col, T0 + delay + travel, 0.6, 3.2);
     };
     const touch = (to: THREE.Vector3) => {
       this.add({ mode: M.touch, delay: T0, dur: 0.7, a: to, col });
@@ -294,7 +294,7 @@ export class SpellFx {
       this.add({ mode: M.rune, delay: T0, dur: big ? 1.3 : 1.1, a: ground(p), col, p: [0, rad, big ? 1 : 0, 0] });
 
     if (tele) {
-      const from = cell(e.from!), to = cell(e.to!);
+      const from = cell(e.src!), to = cell(e.dst!);
       const silver = new THREE.Color('#cfd8ee');
       this.add({ mode: M.mist, delay: CHANNEL - 0.05, dur: 0.9, a: from, col: silver, size: 3.2, boost: 0.85, p: [0, cv.h * 0.9, 0, 0] });
       this.add({ mode: M.mist, delay: CHANNEL + 0.3, dur: 0.9, a: to, col: silver, size: 3.2, boost: 0.85, p: [0, cv.h * 0.9, 0, 0] });

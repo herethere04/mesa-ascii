@@ -18,7 +18,7 @@ import { LIGHT_SOURCES } from '../game/vision';
 const FOLLOW_AZ = 0.6;
 const FOLLOW_PITCH = 0.95;
 /** Quanto o jogador pode inclinar a câmera (de bem baixo, ~32°, a quase de cima, ~80°). */
-const FOLLOW_PITCH_MIN = 0.55, FOLLOW_PITCH_MAX = 1.4;
+const FOLLOW_PITCH_MIN = 0.32, FOLLOW_PITCH_MAX = 1.5;
 const FOLLOW_MIN = 6;
 const FOLLOW_MAX = 24;
 
@@ -127,7 +127,7 @@ export class Renderer {
   private dist = 12;
   private tDist = 12;
   private keys = new Set<string>();
-  private drag: { mode: 'rotate' | 'pan'; x: number; y: number; pending?: boolean; axis?: 'h' | 'v'; ox?: number; oy?: number } | null = null;
+  private drag: { mode: 'rotate' | 'pan'; x: number; y: number; pending?: boolean; axis?: 'h' | 'v'; ax?: number; ay?: number } | null = null;
   private dragged = false;
   /** O controlador diz se o botão esquerdo pode arrastar o mapa (não com a ferramenta de terreno). */
   leftPans: () => boolean = () => true;
@@ -211,7 +211,7 @@ export class Renderer {
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointerdown', (e) => {
       c.setPointerCapture(e.pointerId);
-      if (e.button === 2) this.drag = { mode: 'rotate', x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY };
+      if (e.button === 2) this.drag = { mode: 'rotate', x: e.clientX, y: e.clientY, ax: 0, ay: 0 };
       else if (e.button === 1) this.drag = { mode: 'pan', x: e.clientX, y: e.clientY };
       // mestre (câmera livre): arrastar com o esquerdo anda no mapa; só começa depois de alguns pixels,
       // para não atrapalhar cliques (e nunca com a ferramenta de pintar terreno)
@@ -236,12 +236,16 @@ export class Renderer {
             this.tAz -= dx * 0.006;
             this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, 0.45, 1.35);
           } else {
-            // jogador: cada arrasto vale num eixo só (o que andou mais nos primeiros pixels):
-            // de lado gira, para cima/baixo inclina um pouco; nunca os dois juntos
+            // jogador: um eixo por vez (de lado gira, para cima/baixo inclina), nunca os dois juntos.
+            // O eixo segue o movimento recente do mouse: dá para trocar sem soltar o botão.
             const dr = this.drag;
-            if (!dr.axis && Math.hypot(e.clientX - dr.ox!, e.clientY - dr.oy!) >= 6) dr.axis = Math.abs(e.clientX - dr.ox!) >= Math.abs(e.clientY - dr.oy!) ? 'h' : 'v';
+            dr.ax = dr.ax! * 0.8 + Math.abs(dx);
+            dr.ay = dr.ay! * 0.8 + Math.abs(dy);
+            if (!dr.axis) { if (dr.ax + dr.ay >= 6) dr.axis = dr.ax >= dr.ay ? 'h' : 'v'; }
+            else if (dr.axis === 'h' && dr.ay > 8 && dr.ay > dr.ax * 1.6) dr.axis = 'v';
+            else if (dr.axis === 'v' && dr.ax > 8 && dr.ax > dr.ay * 1.6) dr.axis = 'h';
             if (dr.axis === 'h') this.tAz -= dx * 0.006;
-            else if (dr.axis === 'v') this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.003, FOLLOW_PITCH_MIN, FOLLOW_PITCH_MAX);
+            else if (dr.axis === 'v') this.tPitch = THREE.MathUtils.clamp(this.tPitch + dy * 0.004, FOLLOW_PITCH_MIN, FOLLOW_PITCH_MAX);
           }
         }
         else if (!this.followId) this.panBy(-dx, dy); // "agarrar" o mapa: ele acompanha o mouse
@@ -662,11 +666,11 @@ export class Renderer {
     if (!c) return;
     if (face && (Math.abs(face.x - c.pos.x) > 0.01 || Math.abs(face.z - c.pos.z) > 0.01)) c.facing = Math.atan2(face.x - c.pos.x, face.z - c.pos.z);
     c.lunge = 1;
-    if (e.from && e.to) {
+    if (e.src && e.dst) {
       // a figura vai direto ao destino (sem andar); o estado do jogo pode chegar antes ou depois
-      const to = new THREE.Vector3(e.to.x + 0.5, 0, e.to.y + 0.5);
+      const to = new THREE.Vector3(e.dst.x + 0.5, 0, e.dst.y + 0.5);
       c.queue = [];
-      c.last = { ...c.last, x: e.to.x, y: e.to.y };
+      c.last = { ...c.last, x: e.dst.x, y: e.dst.y };
       c.tele = { hideAt: this.fxTime.value + CHANNEL, at: this.fxTime.value + CHANNEL + 0.3, to };
     }
   }

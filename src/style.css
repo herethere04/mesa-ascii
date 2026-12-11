@@ -1038,7 +1038,7 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 /* ---------------------------------------------------------------- HUD do personagem: moldura do dono (src/assets/hud) */
 /* posições em % da imagem (2169 × 725): abas, retrato, nome/vida e as duas mãos */
 .hud {
-  --hud-w: clamp(760px, 66vw, 1080px);
+  --hud-w: clamp(540px, min(46vw, 84vh), 800px);
   position: absolute; left: 50%; bottom: calc(var(--hud-w) * -0.045); transform: translateX(-50%); z-index: 4;
   width: var(--hud-w); aspect-ratio: 2169 / 725; container-type: inline-size; pointer-events: none;
   font-family: var(--serif); color: #e6d6b6;
