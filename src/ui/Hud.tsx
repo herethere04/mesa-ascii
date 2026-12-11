@@ -598,10 +598,15 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         </div>
       </div>
       {natural.length > 0
-        ? natural.slice(0, 2).map(({ key, info }, i) => (
-          <HudHand key={String(key)} side={i === 0 ? 'r' : 'l'} d={attackItem(c, key, info.name)} name={info.name}
-            sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`} />
-        ))
+        ? <>
+          {natural.slice(0, 2).map(({ key, info }, i) => (
+            <HudHand key={String(key)} side={i === 0 ? 'r' : 'l'} d={attackItem(c, key, info.name)} name={info.name}
+              natural={!attackItem(c, key, info.name)} tip={info.extra ? `${info.name}: ${info.extra}` : info.name}
+              sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`} />
+          ))}
+          {/* um ataque só: a mão esquerda mostra o que está nela (escudo, tocha) ou "vazia" */}
+          {natural.length === 1 && <HandSlot c={c} slot="offHand" />}
+        </>
         : <>
           <HandSlot c={c} slot="mainHand" />
           <HandSlot c={c} slot="offHand" />
@@ -612,12 +617,15 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
 }
 
 /** Uma das duas mãos na moldura: ícone no quadro e o nome com o dano ao lado. */
-function HudHand({ side, d, name, sub, empty }: { side: 'r' | 'l'; d?: ItemDef; name: ReactNode; sub?: ReactNode; empty?: boolean }) {
+function HudHand({ side, d, name, sub, empty, natural, tip }: {
+  side: 'r' | 'l'; d?: ItemDef; name: string; sub?: ReactNode; empty?: boolean; natural?: boolean; tip?: string;
+}) {
   return (
     <>
-      <div className={`hud-slot s-${side}`}>{d && <Ic d={d} />}</div>
-      <div className={`hud-hand h-${side} ${empty ? 'empty' : ''}`}>
-        <b>{name}</b>
+      {/* ataque natural sem item (toque, sopro, golpe): ícone de mão desarmada */}
+      <div className={`hud-slot s-${side}`} title={tip}>{d ? <Ic d={d} /> : natural ? <UiIcon id="unarmed" className="hud-nat" /> : null}</div>
+      <div className={`hud-hand h-${side} ${empty ? 'empty' : ''}`} title={tip ?? name}>
+        <b className={name.length > 15 ? 'long' : ''}>{name}</b>
         {sub && <span>{sub}</span>}
       </div>
     </>

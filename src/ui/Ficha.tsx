@@ -17,7 +17,7 @@ import { portrait } from '../render/portrait';
 import { lookKey } from '../render/builders';
 import { MonsterEditor } from './bestiario/MonsterEditor';
 import { StatBlock } from './bestiario/StatBlock';
-import { Ic, UiIcon } from './icones';
+import { Ic, SpellIcon, UiIcon } from './icones';
 
 // Ficha do personagem como uma folha A4 de pergaminho: cabeçalho com retrato, faixa de números,
 // atributos e perícias, ataques e equipamento, magia, e no fim os traços, o horror e (para o mestre) a edição.
@@ -25,13 +25,22 @@ import { Ic, UiIcon } from './icones';
 const ABILITY_NAME: Record<Ability, string> = { str: 'Força', dex: 'Destreza', con: 'Constituição', int: 'Inteligência', wis: 'Sabedoria', cha: 'Carisma' };
 const ABILITIES = Object.keys(ABILITY_LABEL) as Ability[];
 const NAME_TO_ITEM: Record<string, ItemDef> = Object.fromEntries(Object.values(ITEMS).map((d) => [d.name.toLowerCase(), d]));
+/** Nomes do bestiário que diferem do nome do item no catálogo. */
+const NAME_ALIAS: Record<string, string> = {
+  'espada grande': 'greatsword', 'clava pesada': 'greatclub', 'escudo com cravos': 'shield', 'pancada de escudo': 'shield',
+  'lâmina de brasas': 'ember_blade', 'pedra': 'sling',
+};
 
 /** Item que representa o ataque (para o ícone): a arma na mão, ou uma parecida pelo nome no bloco do monstro. */
 export function attackItem(c: Creature, key: AttackKey, name: string): ItemDef | undefined {
   if (key === 'main' || key === 'thrown') return item(c.equipment.mainHand);
   if (key === 'bite') return ITEMS.bite;
-  const n = name.toLowerCase();
-  return NAME_TO_ITEM[n] ?? (/garra/.test(n) ? ITEMS.claws : /mordida|presa/.test(n) ? ITEMS.bite : undefined);
+  // "Machado Grande (humano ou híbrido)", "Maça-estrela", "Lança arremessada (humano)" → nome do item
+  const n = name.toLowerCase().replace(/\(.*?\)/g, '').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = n.replace(/ arremessad[ao]$/, '');
+  const id = NAME_ALIAS[base];
+  return NAME_TO_ITEM[base] ?? (id ? ITEMS[id] : undefined)
+    ?? (/garra/.test(n) ? ITEMS.claws : /mordida|presa/.test(n) ? ITEMS.bite : undefined);
 }
 
 /** Marcador de proficiência desenhado: vazio, proficiente ou especialista. */
@@ -179,8 +188,8 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
                 {sc.pactSlots.map((n, i) => (n ? <span key={i}><small>{i + 1}º</small>{gems(n, sc.pactUsed?.[i] ?? 0)}</span> : null))}
               </div>
             )}
-            {sc.cantrips.length > 0 && <p><span className="fa-lbl">Truques</span> {sc.cantrips.map((id) => SPELL[id]?.name ?? id).join(', ')}</p>}
-            {sc.spells.length > 0 && <p><span className="fa-lbl">Magias</span> {sc.spells.map((id) => SPELL[id]?.name ?? id).join(', ')}</p>}
+            {sc.cantrips.length > 0 && <div className="fa-splist"><span className="fa-lbl">Truques</span>{sc.cantrips.map((id) => <span key={id} className="fa-sp" title={SPELL[id]?.desc}><SpellIcon id={id} level={0} />{SPELL[id]?.name ?? id}</span>)}</div>}
+            {sc.spells.length > 0 && <div className="fa-splist"><span className="fa-lbl">Magias</span>{sc.spells.map((id) => <span key={id} className="fa-sp" title={SPELL[id]?.desc}><SpellIcon id={id} level={SPELL[id]?.level ?? 1} />{SPELL[id]?.name ?? id}</span>)}</div>}
           </Sec>
         )}
 

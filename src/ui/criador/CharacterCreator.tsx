@@ -1,3 +1,4 @@
+import { SpellIcon } from '../icones';
 import { useMemo, useState } from 'react';
 import { ITEMS } from '../../game/items';
 import { SKILL_LABEL } from '../../game/templates';
@@ -957,6 +958,7 @@ function SpellGrid({ list, chosen, onToggle }: { list: SpellDef[]; chosen: strin
           <div key={sp.id} className={'sp' + (on ? ' on' : '')}>
             <button className="sp-pick" onClick={() => onToggle(sp.id)}>{on ? '◆' : '◇'}</button>
             <div className="sp-main" onClick={() => setOpen(open === sp.id ? null : sp.id)}>
+              <SpellIcon id={sp.id} level={sp.level} className="big" />
               <b>{sp.name}</b>
               <span className="dim small"> {sp.level ? `${sp.level}º` : 'truque'} · {SCHOOL_LABEL[sp.school] ?? sp.school}{sp.concentration ? ' · conc.' : ''}{sp.ritual ? ' · ritual' : ''}</span>
               {open === sp.id && (

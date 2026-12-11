@@ -73,6 +73,8 @@ npm run build      # checagem de tipos + build de produção em dist/
 - HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/`; a do mestre tem o X para soltar o
   personagem): abas Ações, Magias, Inventário e Itens; retrato redondo, nome, nível, barra de vida com coração e
   as duas mãos com ícone e dano/CA. As opções abrem numa caixa acima da moldura.
+- Ícones das 361 magias (`src/assets/magias/<id>.webp`) no menu, na ficha e no criador; o `?` abre a página da
+  magia com imagem grande, todos os dados, Conjurar e Voltar.
 - Ferramentas do mestre com imagens: terreno com amostra da textura real, objetos/baú/criatura com miniatura do
   próprio modelo 3D (`render/portrait.ts`); as opções da ferramenta abrem numa caixa ao lado.
 - Telas de carregamento: no site (enquanto o jogo baixa), no menu (cena do fundo surge quando pronta), ao abrir a
@@ -204,6 +206,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
 | 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
 | 2026-12-10 | Sintonização por tempo real acelerado ou descanso, o que vier primeiro | Dá a sensação de "carregar" sem travar a mesa; o mestre ainda encerra na hora com um descanso, como no livro. |
+| 2026-12-11 | Ícones de magia em webp 256 px no jogo; originais fora do jogo | 256 px fica nítido na página da magia e soma só ~6 MB; as PNGs de 1024 px (647 MB) não precisam ir no site. |
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 
@@ -528,6 +531,17 @@ transmite o novo `GameState` → todos re-renderizam.
   upcast, truques, pacto no descanso curto e tudo no longo): estavam certos.
 - `ICONES_MAGIAS.md`: prompt de ícone para cada uma das 361 magias; `ICONES_FALTANDO.md`: prompts dos 18 itens mágicos.
 
+### 2026-12-11: ícones das magias, página da magia e correções da HUD
+- Ícones das 361 magias (feitos pelo dono no branch `icones-originais`) convertidos para webp de 256 px
+  (`src/assets/magias/<id>.webp`, 6,3 MB no total) e ligados no menu Magias/Truques, na ficha (chips com ícone e
+  nome) e na escolha de magias do criador; sem imagem, aparece ✦.
+- O `?` de cada magia abre a página dela dentro da caixa: imagem grande, escola e nível, classes, conjuração,
+  alcance, área, componentes, duração, ataque ou resistência com CD, dano/cura, descrição, nível maior, espaços
+  restantes e avisos do domínio. Botões "← Voltar às magias" (ou Esc) e "Conjurar" (um por nível quando há escolha).
+- HUD com ataque natural (Lich, Vampiro): mostra o ícone de desarmado e o nome inteiro em duas linhas, e a mão
+  esquerda vazia quando só há um ataque; armas do bloco como "Espada Grande" acham o ícone da arma.
+- Tirada a área "Mãos" do menu Ações.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -561,7 +575,8 @@ transmite o novo `GameState` → todos re-renderizam.
       como Escudo Arcano disparando sozinhas no ataque.
 - [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa
       como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
-- [ ] Gerar os ícones de `ICONES_MAGIAS.md` (361) e dos itens mágicos novos e ligar as imagens das magias na barra.
+- [ ] Gerar os ícones dos 18 itens mágicos (`ICONES_FALTANDO.md`).
+- [ ] Diminuir o repositório: apagar ou reescrever o branch `icones-originais` (PNGs de 1024 px, ~650 MB) — pedir antes.
 - [ ] Recuperação Arcana do mago (espaços no descanso curto, 1×/dia).
 - [ ] Capa e itens mágicos aparecerem no modelo 3D; efeitos narrados (Capa Élfica, Queda Suave) com mecânica.
 - [ ] HUD: testar numa tela pequena (notebook) e num combate real (fim do turno, ação gasta, condições).

@@ -7,6 +7,19 @@ export const ICON_URL: Record<string, string> = Object.fromEntries(
     .map(([path, url]) => [path.replace(/^.*\/(.+)\.(webp|png|jpg)$/, '$1'), url]),
 );
 
+/** Ícones das magias e truques: src/assets/magias/<id>.webp (prompts em ICONES_MAGIAS.md). */
+export const SPELL_ICON_URL: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob('../assets/magias/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
+    .map(([path, url]) => [path.replace(/^.*\/(.+)\.webp$/, '$1'), url]),
+);
+
+/** Ícone da magia; sem imagem, o símbolo ✦ (truque) ou ✧ (magia). */
+export function SpellIcon({ id, level, className }: { id: string; level: number; className?: string }) {
+  const url = SPELL_ICON_URL[id];
+  if (url) return <img className={`sp-ic ${className ?? ''}`} src={url} alt="" draggable={false} loading="lazy" />;
+  return <span className={`sp-ic glyph ${className ?? ''}`}>{level ? '✧' : '✦'}</span>;
+}
+
 /** Ícone grande, preenchendo a célula do inventário. */
 export function ItemIcon({ d }: { d?: ItemDef }) {
   if (!d) return <span className="w3-glyph" />;

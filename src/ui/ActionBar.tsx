@@ -3,7 +3,7 @@ import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { dualWielder, weaponProficient } from '../game/armas';
-import { Coin, Ic } from './icones';
+import { Coin, Ic, SpellIcon } from './icones';
 import { ITEMS, item } from '../game/items';
 import { dist } from '../game/grid';
 import { fmtMod } from '../game/dice';
@@ -19,15 +19,16 @@ import { ui } from '../store';
 import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft, sorceryMax, type BasicPiece, type Piece } from '../game/tabuleiro';
 import type { Renderer } from '../render/Renderer';
 import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
+import { DND_CLASS } from '../game/dnd/dados';
 import { LIGHT_SOURCES, lightOptions } from '../game/vision';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
 // (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
 // aparece a lista de alvos ao alcance.
 
-type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items' | 'hands';
+type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items';
 // abas da moldura do HUD: cada uma agrupa menus (Ações tem abas internas: Atacar, Ação bônus, Outras ações, Mãos)
-const ACOES: Menu[] = ['attack', 'bonus', 'actions', 'hands'];
+const ACOES: Menu[] = ['attack', 'bonus', 'actions'];
 const MAGIAS: Menu[] = ['spells', 'cantrips'];
 
 type Step =
@@ -65,7 +66,7 @@ function candidates(g: GameState, c: Creature, isDm: boolean, allies: boolean): 
 }
 
 /** Opção de lista, com um botãozinho que abre a descrição dentro da própria caixa. */
-function Opt({ label, sub, onClick, off, title, desc }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; title?: string; desc?: ReactNode }) {
+function Opt({ label, sub, onClick, off, title, desc, onInfo }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; title?: string; desc?: ReactNode; onInfo?: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={`ab-row ${open ? 'open' : ''}`}>
@@ -73,7 +74,9 @@ function Opt({ label, sub, onClick, off, title, desc }: { label: ReactNode; sub?
         <span className="ab-l">{label}</span>
         {(sub || off) && <span className="ab-s">{off || sub}</span>}
       </button>
-      {desc && (
+      {onInfo ? (
+        <button className="ab-info" title="ver a magia em detalhe" onClick={(e) => { e.stopPropagation(); onInfo(); }}>?</button>
+      ) : desc && (
         <button className="ab-info" title={open ? 'esconder a descrição' : 'ver a descrição'} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{open ? '−' : '?'}</button>
       )}
       {open && desc && <div className="ab-desc">{desc}</div>}
@@ -139,6 +142,56 @@ function spellDesc(sp: SpellDef): ReactNode {
   );
 }
 
+const SAVE_NAME: Record<string, string> = { str: 'Força', dex: 'Destreza', con: 'Constituição', int: 'Inteligência', wis: 'Sabedoria', cha: 'Carisma' };
+
+/** Página de uma magia: imagem grande, dados completos, conjurar e voltar à lista. */
+function SpellDetail({ sp, c, back, notes, actions }: { sp: SpellDef; c: Creature; back: () => void; notes?: ReactNode; actions?: ReactNode }) {
+  const st = c.spellcasting ? castingStats(c, sp) : null;
+  const k = spellKind(sp);
+  const school = sp.school[0].toUpperCase() + sp.school.slice(1);
+  const kind = sp.level ? `${school} de ${sp.level}º nível` : `Truque de ${sp.school}`;
+  const dmg = spellDamage(sp, c, Math.max(1, sp.level));
+  const heal = spellHeal(sp, Math.max(1, sp.level));
+  const facts: [string, ReactNode][] = [
+    ['Conjuração', <>{sp.castingTime}{sp.ritual ? ' ou ritual (+10 min)' : ''}</>],
+    ['Alcance', sp.range],
+    ...(sp.area && !sp.range.includes(sp.area) ? [['Área', sp.area] as [string, ReactNode]] : []),
+    ['Componentes', sp.components],
+    ['Duração', <>{sp.duration}{sp.concentration ? ' · concentração' : ''}</>],
+    ...(k === 'attack' && st ? [['Ataque', `${sp.attack === 'melee' ? 'corpo a corpo' : 'à distância'} ${fmtMod(st.attack)}`] as [string, ReactNode]] : []),
+    ...(sp.save ? [['Resistência', `${SAVE_NAME[sp.save]}${st ? ` · CD ${st.dc}` : ''}`] as [string, ReactNode]] : []),
+    ...(dmg ? [['Dano', `${dmg} ${sp.damageType ?? ''}`.trim()] as [string, ReactNode]] : []),
+    ...(heal ? [['Cura', `${heal}${healAddsMod(sp) && st ? fmtMod(mod(abilityScore(c, st.ability as Ability))) : ''}`] as [string, ReactNode]] : []),
+  ];
+  const slots = sp.level ? slotChoices(c, sp.level) : [];
+  return (
+    <div className="sd">
+      <div className="sd-head">
+        <SpellIcon id={sp.id} level={sp.level} className="huge" />
+        <div className="sd-title">
+          <h3>{sp.name}</h3>
+          <div className="sd-kind">{kind}{sp.ritual ? ' (ritual)' : ''}</div>
+          <div className="sd-classes">{sp.classes.map((id) => DND_CLASS[id]?.name ?? id).join(' · ')}</div>
+        </div>
+      </div>
+      <dl className="sd-facts">
+        {facts.map(([t, v]) => <div key={t}><dt>{t}</dt><dd>{v}</dd></div>)}
+      </dl>
+      <p className="sd-desc">{sp.desc}</p>
+      {sp.higher && <p className="sd-desc"><b>{sp.level ? 'Em nível maior' : 'Em níveis altos'}:</b> {sp.higher}</p>}
+      {k === 'utility' && <p className="sd-desc dim">O efeito vai para o registro; o mestre aplica.</p>}
+      {slots.length > 0 && (
+        <div className="sd-slots">Espaços: {slots.map((s) => <span key={`${s.pact}${s.level}`} className={s.left > 0 ? '' : 'dim'}>{s.level}º{s.pact ? ' (pacto)' : ''} {s.left}</span>)}</div>
+      )}
+      {notes && <div className="sd-notes">{notes}</div>}
+      <div className="sd-bar">
+        <button className="sd-back" onClick={back}>← Voltar às magias</button>
+        <span className="sd-acts">{actions}</span>
+      </div>
+    </div>
+  );
+}
+
 export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; renderer: Renderer; extra?: ReactNode }) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [step, setStep] = useState<Step | null>(null);
@@ -147,18 +200,21 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   const [stepDesc, setStepDesc] = useState(false);
   useEffect(() => setStepDesc(false), [step]);
   const [special, setSpecial] = useState<BasicPiece | null>(null);
+  // magia aberta em detalhe (imagem grande + ficha completa)
+  const [view, setView] = useState<SpellDef | null>(null);
+  useEffect(() => setView(null), [menu]);
   const [mate, setMate] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const close = () => { setMenu(null); setStep(null); setPicked([]); setSpecial(null); setMate(false); };
+  const close = () => { setMenu(null); setStep(null); setPicked([]); setSpecial(null); setMate(false); setView(null); };
   useEffect(close, [c.id]);
   useEffect(() => {
     if (!menu) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (step) { setStep(null); setPicked([]); } else close(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (step) { setStep(null); setPicked([]); } else if (view) setView(null); else close(); } };
     const down = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(); };
     window.addEventListener('keydown', key);
     window.addEventListener('mousedown', down);
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('mousedown', down); };
-  }, [menu, step]);
+  }, [menu, step, view]);
 
   const cb = g.combat;
   const inFight = !!cb?.order.some((o) => o.creatureId === c.id);
@@ -341,6 +397,25 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
         {offhandReady(c) && <div className="dim small">Com uma arma em cada mão, o ataque da mão esquerda fica em “Ação bônus”.</div>}
       </div>
     );
+  } else if ((menu === 'cantrips' || menu === 'spells') && view) {
+    const sp = view;
+    const off = spellOff(sp);
+    const ups = slotChoices(c, sp.level).filter((s) => s.left > 0);
+    const higher = [...new Set(ups.map((s) => s.level))];
+    const free = freeLeft(sp);
+    body = (
+      <SpellDetail sp={sp} c={c} back={() => setView(null)}
+        notes={<>
+          {free > 0 && <div><b>Grátis:</b> {free} uso(s) sem gastar espaço, até o descanso longo.</div>}
+          {domain && DOMAIN_BLOCKED[sp.id] && <div className="warn">⚠ No domínio: {DOMAIN_BLOCKED[sp.id]}.</div>}
+          {domain && HARD_BLOCK.includes(sp.id) && <div className="warn">⚠ Não funciona no domínio.</div>}
+          {domain && REVIVAL_SPELLS.includes(sp.id) && <div className="warn">⚠ No domínio: quem estava morto havia 24 h ou mais volta com uma loucura.</div>}
+        </>}
+        actions={sp.level === 0 || free > 0 || higher.length <= 1
+          ? <button className="sd-cast" disabled={!!off} title={off} onClick={() => cast(sp, sp.level ? (free > 0 ? sp.level : higher[0] ?? sp.level) : 0)}>{off || `Conjurar${sp.level && !free && higher[0] && higher[0] > sp.level ? ` (${higher[0]}º)` : ''}`}</button>
+          : off ? <button className="sd-cast" disabled>{off}</button>
+          : <>{higher.map((l) => <button key={l} className="sd-cast" onClick={() => cast(sp, l)}>Conjurar {l}º</button>)}</>} />
+    );
   } else if (menu === 'cantrips' || menu === 'spells') {
     const list = menu === 'cantrips' ? cantrips : spells;
     const levels = [...new Set(list.map((s) => s.level))];
@@ -357,7 +432,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
               const higher = [...new Set(ups.map((s) => s.level))];
               return (
                 <div key={sp.id} className="ab-spell">
-                  <Opt label={`${menu === 'cantrips' ? '✦' : '✧'} ${sp.name}${freeLeft(sp) > 0 ? ' · grátis' : ''}`} sub={spellLine(sp, c)} off={off}
+                  <Opt label={<><SpellIcon id={sp.id} level={sp.level} />{sp.name}{freeLeft(sp) > 0 ? ' · grátis' : ''}</>} sub={spellLine(sp, c)} off={off} onInfo={() => setView(sp)}
                     desc={<>{spellDesc(sp)}{freeLeft(sp) > 0 && <><br /><b>Grátis</b>: {freeLeft(sp)} uso(s) sem gastar espaço, até o descanso longo.</>}{domain && DOMAIN_BLOCKED[sp.id] && <><br />⚠ No domínio: {DOMAIN_BLOCKED[sp.id]}.</>}{domain && REVIVAL_SPELLS.includes(sp.id) && <><br />⚠ No domínio: quem estava morto havia 24 h ou mais volta com uma loucura.</>}</>}
                     onClick={() => cast(sp, sp.level ? (freeLeft(sp) > 0 ? sp.level : higher[0] ?? sp.level) : 0)} />
                   {!off && (higher.length > 1 || (freeLeft(sp) <= 0 && (higher[0] ?? 0) > sp.level)) && (
@@ -396,7 +471,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
             onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
         {bonusSpells.map((sp) => (
-          <Opt key={sp.id} label={`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${sp.level}º)` : ''}`} sub={spellLine(sp, c)} off={spellOff(sp)} desc={spellDesc(sp)}
+          <Opt key={sp.id} label={<><SpellIcon id={sp.id} level={sp.level} />{sp.name}{sp.level ? ` (${sp.level}º)` : ''}</>} sub={spellLine(sp, c)} off={spellOff(sp)} desc={spellDesc(sp)}
             onClick={() => cast(sp, sp.level ? slotChoices(c, sp.level).find((s) => s.left > 0)?.level ?? sp.level : 0)} />
         ))}
         {!rogue && myPromo?.bonusDisengage && (
@@ -486,42 +561,6 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
         <div className="dim small">{c.gold} po <Coin /> · ficha completa no botão “ficha [I]”</div>
       </div>
     );
-  } else if (menu === 'hands') {
-    const main = item(c.equipment.mainHand), off = item(c.equipment.offHand);
-    const holdable = c.inventory.filter((it) => { const d = ITEMS[it.itemId]; return d?.slot === 'mainHand' || d?.slot === 'offHand'; });
-    const hw = waiting ? notTurn : '';
-    const Hand = ({ slot, d }: { slot: 'mainHand' | 'offHand'; d: ReturnType<typeof item> }) => {
-      const opts = holdable.filter((it) => {
-        const x = ITEMS[it.itemId];
-        if (slot === 'mainHand') return x.armor?.kind !== 'shield';
-        return !x.props?.includes('twoHanded');
-      });
-      return (
-        <div className="ab-hand">
-          <div className="ab-lvl">{slot === 'mainHand' ? 'Mão direita' : 'Mão esquerda'}: <span className="gold">{d ? <><Ic d={d} /> {d.name}</> : slot === 'offHand' && main?.props?.includes('twoHanded') ? '(arma de duas mãos)' : 'vazia'}</span>
-            {d && <button className="link" disabled={!!hw} onClick={() => { send({ t: 'unequip', id: c.id, slot }); close(); }}>guardar</button>}
-          </div>
-          {opts.map((it) => {
-            const x = ITEMS[it.itemId];
-            return <Opt key={it.uid} label={<><Ic d={x} /> {x.name}</>} off={hw} desc={itemDesc(x)}
-              sub={`${x.damage ? `${x.damage} ${x.damageType ?? ''}` : x.armor ? `+${x.armor.base} CA` : ''}${x.props?.includes('light') ? ' · leve' : ''}${x.props?.includes('twoHanded') ? ' · usa as duas mãos' : ''}${x.armor?.kind === 'shield' && inFight ? ' · gasta a ação' : ''}${slot === 'offHand' && off?.armor?.kind === 'shield' && x.armor?.kind !== 'shield' && inFight ? ' · tirar o escudo gasta a ação' : ''}`}
-              onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot }); close(); }} />;
-          })}
-          {!opts.length && <div className="dim small">nada na mochila para esta mão</div>}
-        </div>
-      );
-    };
-    body = (
-      <div className="ab-list">
-        <Hand slot="mainHand" d={main} />
-        <Hand slot="offHand" d={off} />
-        {(main || off) && off?.armor?.kind !== 'shield' && !main?.props?.includes('twoHanded') && (
-          <Opt label="⇄ Trocar de mão" off={hw} sub="passa a arma da direita para a esquerda e vice-versa" onClick={() => { send({ t: 'swapHands', id: c.id }); close(); }} />
-        )}
-        {offhandReady(c) && <div className="dim small">Duas armas leves: dá para atacar com a esquerda usando a ação bônus.</div>}
-        {inFight && <div className="dim small">Em combate: trocar armas é livre no seu turno; escudo gasta a ação; armadura não dá.</div>}
-      </div>
-    );
   }
 
   // abas internas dentro da janela de opções
@@ -542,7 +581,6 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
       {S('attack', 'Atacar', attackFree && !waiting ? 'ready' : '', 'ataques com arma')}
       {S('bonus', 'Ação bônus', bonusFree && !waiting && inFight ? 'ready' : '')}
       {S('actions', 'Outras ações', '', 'Disparada, Desengajar, Esquivar, Esconder, luz')}
-      {gearOk && S('hands', 'Mãos', '', 'o que vai em cada mão')}
     </div>
   ) : inMagias && cantrips.length > 0 && spells.length > 0 ? (
     <div className="ab-sub">
