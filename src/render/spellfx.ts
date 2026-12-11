@@ -251,10 +251,13 @@ export class SpellFx {
   }
 
   /** Dispara o efeito de uma magia. Devolve o ponto para onde o conjurador deve olhar. */
-  play(e: SpellEvent, env: FxEnv): { face: THREE.Vector3 | null } {
+  play(e: SpellEvent, env: FxEnv): { face: THREE.Vector3 | null; impact: number } {
     const sp = SPELL[e.spell];
     const cv = env.get(e.id);
-    if (!sp || !cv) return { face: null };
+    if (!sp || !cv) return { face: null, impact: 0 };
+    // quando o efeito atinge o alvo (s), para o acerto e o dano aparecerem nessa hora
+    let impact = T0 + 0.3;
+    const hitAt = (t: number) => { impact = Math.max(impact, t); };
     const kind = spellKind(sp) as string;
     const heal = kind === 'heal';
     const col = spellColor(sp, heal);
@@ -281,10 +284,12 @@ export class SpellFx {
       const b = miss ? to.clone().addScaledVector(to.clone().sub(hand).normalize(), 3).add(new THREE.Vector3(0, 0.3, 0)) : to;
       this.add({ mode: M.bolt, delay: T0 + delay, dur: travel + 0.8, a: hand, b, col, size: 3.6, p: [travel, curve, miss ? 0 : 1, 0] });
       if (!miss) this.flash(to, col, T0 + delay + travel, 0.6, 3.2);
+      hitAt(T0 + delay + travel);
     };
     const touch = (to: THREE.Vector3) => {
       this.add({ mode: M.touch, delay: T0, dur: 0.7, a: to, col });
       this.flash(to, col, T0, 0.35, 2.2);
+      hitAt(T0 + 0.15);
     };
     const aura = (p: THREE.Vector3, h: number, descend: boolean) => {
       this.add({ mode: M.aura, delay: T0, dur: 1.2, a: ground(p), col, p: [0, h, descend ? 1 : 0, 0] });
@@ -298,7 +303,7 @@ export class SpellFx {
       const silver = new THREE.Color('#cfd8ee');
       this.add({ mode: M.mist, delay: CHANNEL - 0.05, dur: 0.9, a: from, col: silver, size: 3.2, boost: 0.85, p: [0, cv.h * 0.9, 0, 0] });
       this.add({ mode: M.mist, delay: CHANNEL + 0.3, dur: 0.9, a: to, col: silver, size: 3.2, boost: 0.85, p: [0, cv.h * 0.9, 0, 0] });
-      return { face: null };
+      return { face: null, impact: CHANNEL + 0.5 };
     }
 
     const area = spellArea(sp);
@@ -312,6 +317,7 @@ export class SpellFx {
           p: [lob, half, area.fromSelf ? 1 : 0, area.shape === 'cube' ? 1 : 0],
         });
         this.flash(center.clone().setY(1), col, T0 + lob, 0.5, 4);
+        hitAt(T0 + lob + 0.15);
       } else {
         const L = area.size;
         const from = hand.clone().setY(cv.h * 0.55);
@@ -324,7 +330,7 @@ export class SpellFx {
           this.flash(from.clone().addScaledVector(dirXZ, L * 0.5), col, T0, 0.4, 3);
         }
       }
-      return { face: aim };
+      return { face: aim, impact: Math.max(impact, T0 + 0.3) };
     }
 
     const list = tg.length ? tg : [{ id: e.id, v: cv }];
@@ -353,7 +359,7 @@ export class SpellFx {
       const bad = sp.school === 'necromancia' || sp.school === 'encantamento';
       for (const t of others) bad ? aura(t.v.p, t.v.h, true) : runes(t.v.p, 0.75, false);
     }
-    return { face: aim };
+    return { face: aim, impact };
   }
 
   /** Avança os efeitos (chamado a cada quadro). */

@@ -93,35 +93,78 @@ export function DiceStage() {
   }
 
   const kept = roll.faces.filter((f) => !f.dropped);
-  const sum = kept.reduce((t, f) => t + f.value, 0);
   const [otext, otone] = roll.outcome ? OUTCOME[roll.outcome] ?? ['', ''] : ['', ''];
   const isDamage = /dano/i.test(roll.label);
+  const crit = roll.outcome === 'crit' || /CR[ÍI]TICO/.test(roll.label);
+  // "Ataque (Espada) contra Goblin" → ação e alvo separados
+  const m = roll.label.match(/^(.*?)\s+(?:contra|em)\s+(.+)$/);
+  const action = m ? m[1] : roll.label, target = m ? m[2] : '';
+  const hasVs = roll.vs !== undefined;
+  const margin = hasVs ? roll.value - roll.vs! : 0;
+  const success = roll.outcome === 'hit' || roll.outcome === 'crit' || roll.outcome === 'pass' || (hasVs && !roll.outcome && margin >= 0);
+  const dmgType = isDamage ? (roll.detail.match(/de dano\s+([a-zà-úç]+)/i)?.[1] ?? '') : '';
+  const mathLine = kept.length > 0 && (roll.mod || kept.length > 1)
+    ? <>{kept.map((f, i) => <span key={i} className="dm-die">{f.value}</span>)}{roll.mod ? <span className="dm-mod">{roll.mod >= 0 ? '+' : '−'} {Math.abs(roll.mod)}</span> : null}<span className="dm-eq">=</span></>
+    : null;
+  // barra: onde o total caiu em relação à CA/CD
+  const lo = hasVs ? Math.min(roll.vs!, roll.value) - 6 : 0, hi = hasVs ? Math.max(roll.vs!, roll.value) + 6 : 1;
+  const pct = (v: number) => `${((v - lo) / (hi - lo)) * 100}%`;
+  const big = roll.faces.length > 4 ? 46 : roll.faces.length > 2 ? 60 : 78;
   return (
-    <div className={`dicestage ${landed ? 'landed' : ''} ${otone}`} onClick={skipRoll} title="clique para pular">
-      <div className="dtitle"><b>{roll.who}</b> · {roll.label}</div>
-      <div className="drow">
-        {roll.faces.length
-          ? roll.faces.slice(0, 12).map((f, i) => (
-            <Die key={i} sides={f.sides} value={f.value} landed={landed} dropped={f.dropped} delay={i * 70}
-              size={roll.faces.length > 4 ? 44 : 64}
-              tone={f.sides === 20 && f.value === 20 ? 'crit' : f.sides === 20 && f.value === 1 ? 'bad' : ''} />
-          ))
-          : <Die sides={20} value={roll.value} landed={landed} />}
+    <div className={`dicestage ${landed ? 'landed' : ''} ${otone} ${isDamage ? 'dmg' : ''} ${crit ? 'iscrit' : ''}`} onClick={skipRoll} title="clique para pular">
+      <i className="ds-corner tl" /><i className="ds-corner tr" /><i className="ds-corner bl" /><i className="ds-corner br" />
+      <div className="dtitle">
+        <b>{roll.who}</b>
+        <span className="dact">{action}</span>
+        {target && <span className="dtarget">{isDamage ? 'em' : 'contra'} <b>{target}</b></span>}
+      </div>
+      <div className="dfield">
+        <div className="drow">
+          {roll.faces.length
+            ? roll.faces.slice(0, 12).map((f, i) => (
+              <Die key={i} sides={f.sides} value={f.value} landed={landed} dropped={f.dropped} delay={i * 90} size={big}
+                tone={f.sides === 20 && f.value === 20 ? 'crit' : f.sides === 20 && f.value === 1 ? 'bad' : ''} />
+            ))
+            : <Die sides={20} value={roll.value} landed={landed} size={big} />}
+        </div>
+        {hasVs && (
+          <div className={`dshield ${landed ? (success ? 'beat' : 'held') : ''}`}>
+            <svg viewBox="0 0 100 116"><path d="M50 4 L94 18 L90 62 Q84 96 50 112 Q16 96 10 62 L6 18 Z" /></svg>
+            <span className="dsl">{roll.vsLabel ?? 'CD'}</span>
+            <span className="dsv">{roll.vs}</span>
+          </div>
+        )}
       </div>
       <div className={`dresult ${landed ? 'show' : ''}`}>
-        {isDamage
-          ? <span className="dbig">{roll.value} <small>de dano</small></span>
-          : (
-            <span>
-              {roll.faces.length > 0 && (roll.mod || kept.length > 1) ? <span className="dim">{kept.map((f) => f.value).join(' + ')}{roll.mod ? ` ${roll.mod >= 0 ? '+' : '−'} ${Math.abs(roll.mod)}` : ''} = </span> : null}
-              <span className="dbig">{roll.value}</span>
-              {roll.vs !== undefined && <span className="dim"> vs {roll.vsLabel ?? 'CD'} {roll.vs}</span>}
-            </span>
-          )}
-        {otext && <div className={`doutcome ${otone}`}>{otext}</div>}
-        {!otext && !isDamage && kept.length > 0 && sum !== roll.value && !roll.mod && <div className="dim small">{roll.detail}</div>}
+        {isDamage ? (
+          <div className="dline r1">
+            {mathLine}
+            <span className="dbig">{roll.value}</span>
+            <span className={`dtype t-${dmgType.toLowerCase()}`}>{dmgType ? `de dano ${dmgType}` : 'de dano'}</span>
+          </div>
+        ) : (
+          <div className="dline r1">
+            {mathLine}
+            <span className="dbig">{roll.value}</span>
+            {hasVs && <span className="dvs">vs {roll.vsLabel ?? 'CD'} <b>{roll.vs}</b></span>}
+          </div>
+        )}
+        {hasVs && roll.outcome !== 'crit' && roll.outcome !== 'fumble' && (
+          <div className="dmeter r2">
+            <div className="dm-track">
+              <div className={`dm-fill ${success ? 'good' : 'bad'}`} style={{ width: landed ? pct(roll.value) : '0%' }} />
+              <div className="dm-mark" style={{ left: pct(roll.vs!) }}><span>{roll.vsLabel ?? 'CD'} {roll.vs}</span></div>
+            </div>
+            <div className={`dm-note ${success ? 'good' : 'bad'}`}>
+              {success ? (margin === 0 ? 'no limite exato!' : `passou por ${margin}`) : `faltaram ${-margin}`}
+            </div>
+          </div>
+        )}
+        {otext && <div className={`doutcome r3 ${otone}`}>{otext}</div>}
+        {isDamage && <div className="ddetail r2">{stripDice(roll.detail).replace(/^\d+ de dano [a-zà-úç]+\s*/i, '')}</div>}
+        {!otext && !isDamage && !hasVs && roll.detail && <div className="ddetail r2">{stripDice(roll.detail)}</div>}
       </div>
-      {isDamage && landed && <div className="ddetail dim">{stripDice(roll.detail)}</div>}
+      {crit && landed && <div className="dsparks">{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ ['--a' as string]: `${i * 25.7}deg`, ['--d' as string]: `${(i % 3) * 60}ms` }} />)}</div>}
     </div>
   );
 }

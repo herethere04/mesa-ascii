@@ -212,6 +212,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
 | 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
 | 2026-12-10 | Sintonização por tempo real acelerado ou descanso, o que vier primeiro | Dá a sensação de "carregar" sem travar a mesa; o mestre ainda encerra na hora com um descanso, como no livro. |
+| 2026-12-11 | Animação do golpe/magia toca depois dos dados, e a vida cai só depois do impacto | Antes tudo acontecia junto e não dava para ver o que aconteceu; agora a mesa lê o dado, vê o golpe e depois o dano. |
 | 2026-12-11 | Câmera do jogador troca de eixo no meio do arrasto, mas nunca gira e inclina juntos | Mantém o controle simples de um eixo só, sem obrigar a soltar o botão para mudar de movimento. |
 | 2026-12-11 | Magias utilitárias viram efeitos com condição visível (`EFFECTS`), o resto fica com o mestre | Dá retorno na mesa sem implementar 361 regras; invocações, adivinhações e muralhas continuam narradas. |
 | 2026-12-11 | Ícones de magia em webp 256 px no jogo; originais fora do jogo | 256 px fica nítido na página da magia e soma só ~6 MB; as PNGs de 1024 px (647 MB) não precisam ir no site. |
@@ -573,6 +574,18 @@ transmite o novo `GameState` → todos re-renderizam.
 - Câmera do jogador: continua um eixo por vez, mas o eixo segue o movimento recente do mouse (troca sem soltar
   o botão); inclinação vai de quase rente ao chão até quase vista de cima.
 
+### 2026-12-11: palco dos dados novo e ordem dados → golpe → dano
+- Palco dos dados redesenhado: moldura dourada, dados maiores, escudo com a CA/CD do alvo, conta em etapas
+  (dado + modificador = total vs CA), barra mostrando por quanto passou ou faltou, resultado em destaque;
+  escudo treme quando a CA é superada; crítico com faíscas; dano com o tipo na cor do elemento.
+- Tudo mais devagar (d20 ~3,8 s, dano ~2,9 s na tela; clique continua pulando).
+- Ordem nova na fila de apresentação (`present.ts`): golpes e magias esperam os dados da ação; depois o golpe ou a
+  magia toca, o acerto/erro e o dano aparecem quando o efeito atinge o alvo (`spellfx` informa o tempo), e só ~1 s
+  depois a vida cai.
+- Ao conjurar num alvo, o personagem vira para ele, ergue o braço enquanto canaliza e avança ao soltar.
+- `DADOS_ANIMACAO.md`: prompts para gerar vídeos de rolagem de cada dado (faces lisas, o jogo escreve o número);
+  originais vão na pasta `dados-originais/` (fora do git).
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -597,6 +610,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
 - [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).
+- [ ] Gerar os vídeos de `DADOS_ANIMACAO.md` e ligar no palco dos dados (converter para WebM com transparência).
+- [ ] Conferir num PC real o ritmo dos dados e do golpe (tempos em `present.ts`).
 - [ ] Conferir num PC real a câmera do jogador (troca de eixo no arrasto) e o Raio de Fogo.
 - [ ] Câmera baixa do jogador: a parede da frente pode esconder o personagem (deixar paredes próximas
       transparentes ou baixas, como em jogos isométricos?).

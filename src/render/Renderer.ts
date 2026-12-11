@@ -35,6 +35,9 @@ interface CreatureView {
   walkT: number;
   facing: number;
   lunge: number;
+  /** Gesto de conjurar (s restantes) e avanço marcado para daqui a `lungeIn` s. */
+  cast?: number;
+  lungeIn?: number;
   flash: number;
   shake: number;
   /** Quadrado onde a figura está agora (durante a animação de andar). */
@@ -660,12 +663,14 @@ export class Renderer {
   }
 
   /** Animação de conjuração: canalização no conjurador e o efeito da magia (ver spellfx.ts). */
-  spellFx(e: Extract<GameEvent, { k: 'spell' }>) {
-    const { face } = this.spellfx.play(e, { get: (id) => { const v = this.views.get(id); return v ? { p: v.pos, h: v.fig.height, facing: v.facing } : null; } });
+  spellFx(e: Extract<GameEvent, { k: 'spell' }>): number {
+    const { face, impact } = this.spellfx.play(e, { get: (id) => { const v = this.views.get(id); return v ? { p: v.pos, h: v.fig.height, facing: v.facing } : null; } });
     const c = this.views.get(e.id);
-    if (!c) return;
+    if (!c) return impact;
     if (face && (Math.abs(face.x - c.pos.x) > 0.01 || Math.abs(face.z - c.pos.z) > 0.01)) c.facing = Math.atan2(face.x - c.pos.x, face.z - c.pos.z);
-    c.lunge = 1;
+    // gesto: ergue o braço enquanto canaliza e avança ao soltar a magia
+    c.cast = CHANNEL + 0.3;
+    c.lungeIn = 0.3;
     if (e.src && e.dst) {
       // a figura vai direto ao destino (sem andar); o estado do jogo pode chegar antes ou depois
       const to = new THREE.Vector3(e.dst.x + 0.5, 0, e.dst.y + 0.5);
@@ -673,6 +678,7 @@ export class Renderer {
       c.last = { ...c.last, x: e.dst.x, y: e.dst.y };
       c.tele = { hideAt: this.fxTime.value + CHANNEL, at: this.fxTime.value + CHANNEL + 0.3, to };
     }
+    return impact;
   }
 
   floatText(id: string, text: string, cls: string) {
@@ -822,7 +828,9 @@ export class Renderer {
       if (fig.head) fig.head.rotation.y = walking ? 0 : Math.sin(t * 0.45 + v.pos.z * 3) * 0.25;
       if (fig.arms.length === 2) {
         fig.arms[0].rotation.x = walking ? swing * 0.7 : Math.sin(t * 1.3 + v.facing) * 0.04;
-        fig.arms[1].rotation.x = (walking ? -swing * 0.7 : 0) - v.lunge * 1.3;
+        const pose = Math.min(1, (v.cast ?? 0) * 5);
+        fig.arms[1].rotation.x = (walking ? -swing * 0.7 : 0) - Math.max(v.lunge * 1.3, pose * 1.45);
+        if (pose > 0) fig.arms[0].rotation.x -= pose * 0.5;
       }
       // rotação suave
       let cur = fig.root.rotation.y;
@@ -835,7 +843,9 @@ export class Renderer {
       const shake = v.shake > 0 ? Math.sin(t * 60) * 0.05 * v.shake : 0;
       fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, walking ? Math.abs(Math.sin(v.walkT)) * 0.04 : 0, v.pos.z + Math.cos(cur) * lungeOff);
       fig.body.scale.y = 1 + breathe;
-      v.lunge = Math.max(0, v.lunge - dt * 3.5);
+      if (v.lungeIn !== undefined && (v.lungeIn -= dt) <= 0) { v.lunge = 1; v.lungeIn = undefined; }
+      if (v.cast) v.cast = Math.max(0, v.cast - dt);
+      v.lunge = Math.max(0, v.lunge - dt * 2.6);
       v.shake = Math.max(0, v.shake - dt * 3);
       if (v.flash > 0) {
         v.flash = Math.max(0, v.flash - dt * 4);

@@ -28,3 +28,6 @@ saves/
 
 # ícones originais (grandes): ficam no branch icones-originais; na main só os .webp comprimidos
 src/assets/itens/*.png
+
+# vídeos originais dos dados (só os convertidos em src/assets/dados/ vão para o repositório)
+dados-originais/

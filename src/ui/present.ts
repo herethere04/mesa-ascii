@@ -9,11 +9,18 @@ import type { GameState } from '../game/types';
 
 /** Tempo do dado rolando e do resultado parado na tela (ms). */
 const T = {
-  d20: { roll: 1050, hold: 950 },
-  dmg: { roll: 750, hold: 950 },
-  init: { roll: 1300, hold: 1600 },
-  other: { roll: 900, hold: 1000 },
+  d20: { roll: 1500, hold: 2300 },
+  dmg: { roll: 1200, hold: 1700 },
+  init: { roll: 1500, hold: 2000 },
+  other: { roll: 1300, hold: 1800 },
 };
+/** Depois do golpe/efeito: tempo para ver o número de dano antes de a vida cair. */
+const AFTER_IMPACT_MS = 1100;
+/** Golpe de arma: do começo do avanço até acertar o alvo. */
+const LUNGE_MS = 330;
+
+/** A tela informa aqui, ao tocar a animação de uma magia, quanto falta para ela atingir o alvo (s). */
+export const fxClock = { impact: 0 };
 /** Se algo travar, a tela volta ao estado atual depois disso. */
 const SAFETY_MS = 20000;
 
@@ -51,7 +58,9 @@ export function present(e: GameEvent) {
     if (g) stage.set({ frozen: g });
     armSafety();
   }
-  if (!running && !queue.length && !stage.get().frozen) { shownEvents.emit(e); return; }
+  // golpes e magias esperam a fila: se vierem dados atrás, a animação toca depois deles
+  const waits = e.k === 'attack' || (e.k === 'spell' && !e.src);
+  if (!waits && !running && !queue.length && !stage.get().frozen) { shownEvents.emit(e); return; }
   queue.push(e);
   void pump();
 }
@@ -64,6 +73,7 @@ export function skipRoll() {
 /** Ao sair da mesa: limpa tudo. */
 export function resetStage() {
   queue.length = 0;
+  pending = [];
   skip?.();
   clearTimeout(safety);
   stage.set({ frozen: null, roll: null, banner: null });
@@ -104,14 +114,49 @@ const sleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
 type DiceEv = Extract<GameEvent, { k: 'dice' }>;
 const isInit = (e: GameEvent | undefined): e is DiceEv => e?.k === 'dice' && e.group === 'init';
 
+/** Golpes e magias guardados até os dados da ação pararem. */
+let pending: GameEvent[] = [];
+/** Toca os golpes/magias guardados e espera até atingirem o alvo. */
+async function playPending() {
+  if (!pending.length) return false;
+  const list = pending;
+  pending = [];
+  let ms = 0;
+  for (const e of list) {
+    fxClock.impact = 0;
+    shownEvents.emit(e);
+    ms = Math.max(ms, e.k === 'spell' ? (fxClock.impact ? fxClock.impact * 1000 : 900) : LUNGE_MS);
+  }
+  await sleep(ms);
+  return true;
+}
+/** Há dados desta ação na fila (antes do próximo golpe/magia)? */
+const diceAhead = (id: string) => {
+  for (const q of queue) {
+    if (q.k === 'dice' && q.group !== 'init') return true;
+    if (q.k === 'spell' || (q.k === 'attack' && q.id !== id)) return false;
+  }
+  return false;
+};
+
 async function pump() {
   if (running) return;
   running = true;
   // os eventos de uma mesma ação chegam um atrás do outro (no jogador, uma mensagem cada): espera juntar
-  await sleep(40);
+  await sleep(60);
+  let impact = false;
   while (queue.length) {
     const e: GameEvent = queue.shift()!;
-    if (e.k === 'dice' && e.group === 'init') {
+    if (e.k === 'attack' || e.k === 'spell') {
+      // a magia já mostrou o golpe: o 'attack' de uma magia de ataque vem junto dela
+      if (pending.some((p) => p.k === 'spell' && p.id === e.id) && e.k === 'attack') { pending.push(e); continue; }
+      if (pending.length) { await playPending(); stage.set({ roll: null }); impact = true; }
+      if (!queue.length) await sleep(80); // no jogador os dados podem chegar logo depois
+      if (diceAhead(e.id)) { pending.push(e); continue; }
+      pending.push(e);
+      await playPending();
+      impact = true;
+    } else if (e.k === 'dice' && e.group === 'init') {
       const group = [e];
       for (let tries = 0; tries < 3; tries++) {
         while (isInit(queue[0])) group.push(queue.shift() as DiceEv);
@@ -122,9 +167,13 @@ async function pump() {
     } else if (e.k === 'dice') {
       await showRoll(e);
     } else {
+      // dados parados: agora o golpe/magia, e só então o acerto, o erro e o resto
+      if (await playPending()) { stage.set({ roll: null }); impact = true; }
       shownEvents.emit(e);
-      // a animação da magia toca antes do dado rolar
-      if (e.k === 'spell') await sleep(900);
+    }
+    if (!queue.length) {
+      if (await playPending()) { stage.set({ roll: null }); impact = true; }
+      if (impact) { impact = false; await sleep(AFTER_IMPACT_MS); }
     }
   }
   running = false;
