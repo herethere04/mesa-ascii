@@ -582,6 +582,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Ordem nova na fila de apresentação (`present.ts`): golpes e magias esperam os dados da ação; depois o golpe ou a
   magia toca, o acerto/erro e o dano aparecem quando o efeito atinge o alvo (`spellfx` informa o tempo), e só ~1 s
   depois a vida cai.
+- Ajuste: o painel dos dados sai da tela e há uma pausa de 0,7 s antes do golpe/magia começar (antes o painel
+  sumia junto com a animação e mal dava para ver); a vida cai 1,4 s depois do impacto.
 - Ao conjurar num alvo, o personagem vira para ele, ergue o braço enquanto canaliza e avança ao soltar.
 - `DADOS_ANIMACAO.md`: prompts para gerar vídeos de rolagem de cada dado (faces lisas, o jogo escreve o número);
   originais vão na pasta `dados-originais/` (fora do git).

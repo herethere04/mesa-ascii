@@ -15,7 +15,9 @@ const T = {
   other: { roll: 1300, hold: 1800 },
 };
 /** Depois do golpe/efeito: tempo para ver o número de dano antes de a vida cair. */
-const AFTER_IMPACT_MS = 1100;
+const AFTER_IMPACT_MS = 1400;
+/** Depois que o painel dos dados some: pausa para a mesa olhar o mapa antes do golpe/magia. */
+const BEFORE_ANIM_MS = 700;
 /** Golpe de arma: do começo do avanço até acertar o alvo. */
 const LUNGE_MS = 330;
 
@@ -121,6 +123,11 @@ async function playPending() {
   if (!pending.length) return false;
   const list = pending;
   pending = [];
+  // tira o painel dos dados da frente e espera um pouco: a animação começa com a tela limpa
+  if (stage.get().roll) {
+    stage.set({ roll: null });
+    await sleep(BEFORE_ANIM_MS);
+  }
   let ms = 0;
   for (const e of list) {
     fxClock.impact = 0;
@@ -150,7 +157,7 @@ async function pump() {
     if (e.k === 'attack' || e.k === 'spell') {
       // a magia já mostrou o golpe: o 'attack' de uma magia de ataque vem junto dela
       if (pending.some((p) => p.k === 'spell' && p.id === e.id) && e.k === 'attack') { pending.push(e); continue; }
-      if (pending.length) { await playPending(); stage.set({ roll: null }); impact = true; }
+      if (pending.length) { await playPending(); impact = true; }
       if (!queue.length) await sleep(80); // no jogador os dados podem chegar logo depois
       if (diceAhead(e.id)) { pending.push(e); continue; }
       pending.push(e);
@@ -168,11 +175,11 @@ async function pump() {
       await showRoll(e);
     } else {
       // dados parados: agora o golpe/magia, e só então o acerto, o erro e o resto
-      if (await playPending()) { stage.set({ roll: null }); impact = true; }
+      if (await playPending()) impact = true;
       shownEvents.emit(e);
     }
     if (!queue.length) {
-      if (await playPending()) { stage.set({ roll: null }); impact = true; }
+      if (await playPending()) impact = true;
       if (impact) { impact = false; await sleep(AFTER_IMPACT_MS); }
     }
   }
