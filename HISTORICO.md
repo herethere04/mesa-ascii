@@ -212,6 +212,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
 | 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
 | 2026-12-10 | Sintonização por tempo real acelerado ou descanso, o que vier primeiro | Dá a sensação de "carregar" sem travar a mesa; o mestre ainda encerra na hora com um descanso, como no livro. |
+| 2026-12-11 | No palco do dano, o total rolado e o dano final de cada alvo aparecem separados | O jogador confere a soma dos dados e entende por que o alvo perdeu menos (metade, resistência, imunidade). |
 | 2026-12-11 | Animação do golpe/magia toca depois dos dados, e a vida cai só depois do impacto | Antes tudo acontecia junto e não dava para ver o que aconteceu; agora a mesa lê o dado, vê o golpe e depois o dano. |
 | 2026-12-11 | Câmera do jogador troca de eixo no meio do arrasto, mas nunca gira e inclina juntos | Mantém o controle simples de um eixo só, sem obrigar a soltar o botão para mudar de movimento. |
 | 2026-12-11 | Magias utilitárias viram efeitos com condição visível (`EFFECTS`), o resto fica com o mestre | Dá retorno na mesa sem implementar 361 regras; invocações, adivinhações e muralhas continuam narradas. |
@@ -587,6 +588,15 @@ transmite o novo `GameState` → todos re-renderizam.
 - Ao conjurar num alvo, o personagem vira para ele, ergue o braço enquanto canaliza e avança ao soltar.
 - `DADOS_ANIMACAO.md`: prompts para gerar vídeos de rolagem de cada dado (faces lisas, o jogo escreve o número);
   originais vão na pasta `dados-originais/` (fora do git).
+
+### 2026-12-11: painel de dano mostra o que cada alvo levou
+- O painel mostrava só o total rolado: num teste de resistência que passou (metade), com resistência ou
+  imunidade, o número não batia com a vida perdida. Agora o evento de dado traz `applied` (quanto cada alvo levou
+  e por quê) e o palco mostra "rolado" e, embaixo, uma linha por alvo ("passou no teste: metade → 2 de dano fogo").
+- O bônus que não é dado entra na conta do painel (`mod`): dano de arma ("5 + 4 = 9") e de magias; Mísseis
+  Mágicos mostra "(3 + 1) × 3 = 12".
+- Script conferiu as 361 magias e 84 ataques com arma: dados + bônus sempre fecham com o total; nas armas, o dano
+  final também bate com a vida perdida (nas magias, a única diferença foi dano maior que a vida do alvo).
 
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).

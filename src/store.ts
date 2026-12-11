@@ -118,6 +118,8 @@ export interface StageRoll {
   vs?: number;
   vsLabel?: string;
   outcome?: string;
+  applied?: { who: string; amount: number; why?: string }[];
+  times?: number;
   /** Iniciativa: várias criaturas rolando juntas. */
   rows?: { id?: string; who: string; value: number; roll: number; mod: number }[];
   /** Momento em que os dados param (ms, performance.now). */

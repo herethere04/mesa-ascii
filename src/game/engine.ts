@@ -38,6 +38,10 @@ export type GameEvent =
       /** Alvo a bater (CA ou CD) e o rótulo dele. */
       vs?: number; vsLabel?: string;
       outcome?: 'hit' | 'miss' | 'crit' | 'fumble' | 'pass' | 'fail' | 'heal';
+      /** Dano: o que cada alvo levou de fato, quando difere do rolado (metade no teste, resistência...). */
+      applied?: { who: string; amount: number; why?: string }[];
+      /** Dano repetido (Mísseis Mágicos: cada dardo soma o mesmo valor). */
+      times?: number;
       /** Rolagens de iniciativa do mesmo combate aparecem juntas. */
       group?: 'init';
       /** Criatura que rolou. */
@@ -149,6 +153,11 @@ function endConcentration(s: GameState, caster: Creature, why: string) {
 }
 
 /** Resistência, imunidade e vulnerabilidade do bloco de estatísticas (só tipos simples, ex.: "fogo"). */
+/** Soma dos dados de um dano (para o palco mostrar o bônus que não é dado). */
+const faceSum = (f: { value: number; dropped?: boolean }[]) => f.reduce((t, x) => t + (x.dropped ? 0 : x.value), 0);
+/** Tira os parênteses da nota de dano: " (resistente: metade)" → "resistente: metade". */
+const why = (note: string) => note.replace(/^\s*\(|\)\s*$/g, '').replace(/\)\s*\(/g, '; ').trim();
+
 function adjustDamage(t: Creature, amount: number, type: string): [number, string] {
   const has = (list?: string[]) => !!list?.some((x) => x.trim().toLowerCase() === type.toLowerCase());
   if (t.stat && has(t.stat.immune)) return [0, ' (imune)'];
@@ -793,9 +802,12 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (ownTurn) s.combat!.firstHitDone = true;
       }
       dmgTotal = Math.max(1, dmgTotal);
+      let rolled = dmgTotal;
+      const notes: string[] = [];
       const adjust = (amount: number, type: string) => adjustDamage(t, amount, type);
       let defNote: string;
       [dmgTotal, defNote] = adjust(dmgTotal, info.damageType);
+      if (defNote) notes.push(`${why(defNote)} (${info.damageType})`);
       let dmgLine = `${dmgTotal} de dano ${info.damageType}${defNote} [${dmgText}]`;
       // dano extra do bloco ("+2d6 de fogo") é rolado junto; outros efeitos ficam para o mestre
       let extraText = info.extra;
@@ -817,6 +829,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           saveNote = ` (${save.text}${save.ok && half ? ', metade' : save.ok && onlyFail ? ', nada' : ''})`;
         }
         const [amt, note] = adjust(raw, ex[2].toLowerCase());
+        rolled += Math.max(0, rr.total);
+        if (raw !== Math.max(0, rr.total)) notes.push(`passou no teste: ${raw === 0 ? 'nada' : 'metade'} (${ex[2].toLowerCase()})`);
+        if (note) notes.push(`${why(note)} (${ex[2].toLowerCase()})`);
         dmgTotal += amt;
         dmgLine += ` + ${amt} de ${ex[2].toLowerCase()}${note} [${rr.text}]${saveNote}`;
         extraText = trimEffect(ex[3]);
@@ -824,7 +839,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         extraText += ` (${save.text})`;
       }
       log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
-      events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: dmgTotal, detail: dmgLine, tone: 'bad', faces });
+      events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces),
+        applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });
       damage(s, t, dmgTotal, events, crit);
       // Mordida Vampírica: fortalecimento (PV ou bônus na próxima jogada), usos = proficiência
       if (intent.weapon === 'bite' && intent.empower && !isUndead(t) && !isConstruct(t) && (a.used?.bite ?? 0) < a.prof) {
@@ -1293,7 +1309,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (dm) { rr.total += dm; rr.text += ` ${fmtMod(dm)}`; }
         const [amt, note] = adjustDamage(t, Math.max(0, rr.total), sp.damageType ?? '');
         log(s, 'combat', `${head}: ${crit ? 'CRÍTICO' : 'acerta'} (${r.value}${fmtMod(stats.attack)} = ${total} vs CA ${ac}) — ${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}].${advTxt}`);
-        events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: amt, detail: `${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}]`, tone: 'bad', faces: rr.dice });
+        events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: Math.max(0, rr.total), detail: `${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}]`, tone: 'bad', faces: rr.dice, mod: Math.max(0, rr.total) - faceSum(rr.dice),
+          applied: amt !== Math.max(0, rr.total) ? [{ who: t.name, amount: amt, why: why(note) }] : undefined });
         if (sp.id === 'guiding_bolt') addEffect(t, { spell: sp.id, name: 'Raio Guiador', by: c.id, adv: true, cond: 'marcado (Raio Guiador)', ttlEnds: 2 });
         damage(s, t, amt, events, crit);
         return { ok: true, events };
@@ -1307,6 +1324,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const dmg = expr ? roll(expr) : null;
         const lines: string[] = [];
         const hits: [Creature, number][] = [];
+        const applied: { who: string; amount: number; why?: string }[] = [];
         for (const t of victims) {
           const b = saveBonus(t, ab) - stressPen(s, t), r = d20(), bl = blessRoll(t), tot = r.value + b + bl.v, ok = tot >= stats.dc;
           if (r.value === 1) giftNat1(s, t, events);
@@ -1320,6 +1338,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
             const [amt, note] = adjustDamage(t, raw, sp.damageType ?? '');
             line += ` — ${amt} de dano${note}`;
             if (amt > 0) hits.push([t, amt]);
+            applied.push({ who: t.name, amount: amt, why: [ok ? (half ? 'passou no teste: metade' : 'passou no teste: nada') : 'falhou no teste', why(note)].filter(Boolean).join('; ') });
           } else if (!ok) {
             const cond = saveCondition(sp);
             addEffect(t, { spell: sp.id, name: sp.name, by: c.id, cond, conc, ttlEnds: conc ? undefined : /rodada/i.test(sp.duration) ? 2 : undefined, d4: sp.id === 'bane' ? -1 : undefined });
@@ -1329,7 +1348,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         }
         log(s, 'combat', `${head} (CD ${stats.dc} de ${AB[ab]}${dmg ? `, dano ${dmg.text} ${sp.damageType ?? ''}` : ''}): ${lines.join('; ')}.${!dmg && !conc ? '' : ''}`);
         if (dmg && hits.length) {
-          events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `Dano de ${sp.name}${hits.length === 1 ? ` em ${hits[0][0].name}` : ''}`, value: dmg.total, detail: `${dmg.total} de dano ${sp.damageType ?? ''} [${dmg.text}]${half ? ' (metade em quem passou)' : ''}`, tone: 'bad', faces: dmg.dice });
+          events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `Dano de ${sp.name}${hits.length === 1 ? ` em ${hits[0][0].name}` : ''}`, value: dmg.total, detail: `${dmg.total} de dano ${sp.damageType ?? ''} [${dmg.text}]${half ? ' (metade em quem passou)' : ''}`, tone: 'bad', faces: dmg.dice, mod: dmg.total - faceSum(dmg.dice),
+            applied: applied.length > 1 || applied.some((a) => a.amount !== dmg.total) ? applied : undefined });
           for (const [t, amt] of hits) damage(s, t, amt, events, false);
         }
         return { ok: true, events };
@@ -1365,7 +1385,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           const n = darts ? Math.floor(darts / victims.length) + (i < darts % victims.length ? 1 : 0) : 1;
           const [amt, note] = adjustDamage(t, r.total * n, sp.damageType ?? '');
           parts.push(`${t.name} ${amt}${darts ? ` (${n} dardo${n > 1 ? 's' : ''})` : ''}${note}`);
-          events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `Dano de ${sp.name} em ${t.name}`, value: amt, detail: `${n > 1 ? `${n} × ` : ''}${r.text}`, tone: 'bad', faces: r.dice });
+          events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `Dano de ${sp.name} em ${t.name}`, value: r.total * n, detail: `${amt} de dano ${sp.damageType ?? ''} [${n > 1 ? `${n} × ` : ''}${r.text}]`, tone: 'bad', faces: r.dice, mod: r.total - faceSum(r.dice), times: n > 1 ? n : undefined,
+            applied: amt !== r.total * n ? [{ who: t.name, amount: amt, why: why(note) }] : undefined });
           damage(s, t, amt, events, false);
         });
         log(s, 'combat', `${head}: ${parts.join(', ')} de dano ${sp.damageType ?? ''} [${r.text}].`);

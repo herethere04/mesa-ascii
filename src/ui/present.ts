@@ -93,7 +93,7 @@ async function showRoll(e: Extract<GameEvent, { k: 'dice' }>) {
   const t = e.faces?.some((f) => f.sides === 20) ? T.d20 : /dano/i.test(e.label) ? T.dmg : T.other;
   const roll: StageRoll = {
     key: ++key, who: e.who, label: e.label, value: e.value, detail: e.detail, tone: e.tone,
-    faces: e.faces ?? [], mod: e.mod, vs: e.vs, vsLabel: e.vsLabel, outcome: e.outcome, landAt: performance.now() + t.roll,
+    faces: e.faces ?? [], mod: e.mod, vs: e.vs, vsLabel: e.vsLabel, outcome: e.outcome, applied: e.applied, times: e.times, landAt: performance.now() + t.roll,
   };
   stage.set({ roll });
   armSafety();

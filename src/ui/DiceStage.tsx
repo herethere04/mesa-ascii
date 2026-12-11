@@ -103,9 +103,19 @@ export function DiceStage() {
   const margin = hasVs ? roll.value - roll.vs! : 0;
   const success = roll.outcome === 'hit' || roll.outcome === 'crit' || roll.outcome === 'pass' || (hasVs && !roll.outcome && margin >= 0);
   const dmgType = isDamage ? (roll.detail.match(/de dano\s+([a-zà-úç]+)/i)?.[1] ?? '') : '';
-  const mathLine = kept.length > 0 && (roll.mod || kept.length > 1)
-    ? <>{kept.map((f, i) => <span key={i} className="dm-die">{f.value}</span>)}{roll.mod ? <span className="dm-mod">{roll.mod >= 0 ? '+' : '−'} {Math.abs(roll.mod)}</span> : null}<span className="dm-eq">=</span></>
+  const times = roll.times && roll.times > 1 ? roll.times : 0;
+  const mathLine = kept.length > 0 && (roll.mod || kept.length > 1 || times)
+    ? <>
+      {times ? <span className="dm-eq">(</span> : null}
+      {kept.map((f, i) => <span key={i} className="dm-die">{f.value}</span>)}
+      {roll.mod ? <span className="dm-mod">{roll.mod >= 0 ? '+' : '−'} {Math.abs(roll.mod)}</span> : null}
+      {times ? <span className="dm-eq">) × {times}</span> : null}
+      <span className="dm-eq">=</span>
+    </>
     : null;
+  // dano: o que cada alvo levou de fato, quando não é o total rolado
+  const adj = isDamage && roll.applied?.length && (roll.applied.length > 1 || roll.applied[0].amount !== roll.value) ? roll.applied : null;
+  const typeTxt = dmgType ? `de dano ${dmgType}` : 'de dano';
   // barra: onde o total caiu em relação à CA/CD
   const lo = hasVs ? Math.min(roll.vs!, roll.value) - 6 : 0, hi = hasVs ? Math.max(roll.vs!, roll.value) + 6 : 1;
   const pct = (v: number) => `${((v - lo) / (hi - lo)) * 100}%`;
@@ -137,11 +147,26 @@ export function DiceStage() {
       </div>
       <div className={`dresult ${landed ? 'show' : ''}`}>
         {isDamage ? (
-          <div className="dline r1">
-            {mathLine}
-            <span className="dbig">{roll.value}</span>
-            <span className={`dtype t-${dmgType.toLowerCase()}`}>{dmgType ? `de dano ${dmgType}` : 'de dano'}</span>
-          </div>
+          <>
+            <div className="dline r1">
+              {mathLine}
+              <span className={adj ? 'dmid' : 'dbig'}>{roll.value}</span>
+              <span className={`dtype t-${dmgType.toLowerCase()}`}>{adj ? 'rolado' : typeTxt}</span>
+            </div>
+            {adj && (
+              <div className="dapplied r2">
+                {adj.map((a, i) => (
+                  <div key={i} className="dap-row">
+                    {adj.length > 1 && <span className="dap-who">{a.who}</span>}
+                    {a.why && <span className="dap-why">{a.why}</span>}
+                    <span className="dap-arrow">→</span>
+                    <span className={adj.length > 1 ? 'dap-amt' : 'dbig'}>{a.amount}</span>
+                    <span className={`dtype t-${dmgType.toLowerCase()}`}>{typeTxt}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         ) : (
           <div className="dline r1">
             {mathLine}
@@ -161,7 +186,7 @@ export function DiceStage() {
           </div>
         )}
         {otext && <div className={`doutcome r3 ${otone}`}>{otext}</div>}
-        {isDamage && <div className="ddetail r2">{stripDice(roll.detail).replace(/^\d+ de dano [a-zà-úç]+\s*/i, '')}</div>}
+        {isDamage && !adj && <div className="ddetail r2">{stripDice(roll.detail).replace(/^\d+ de dano [a-zà-úç]+\s*/i, '').replace(/\(metade em quem passou\)/, '')}</div>}
         {!otext && !isDamage && !hasVs && roll.detail && <div className="ddetail r2">{stripDice(roll.detail)}</div>}
       </div>
       {crit && landed && <div className="dsparks">{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ ['--a' as string]: `${i * 25.7}deg`, ['--d' as string]: `${(i % 3) * 60}ms` }} />)}</div>}

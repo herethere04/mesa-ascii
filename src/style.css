@@ -610,6 +610,13 @@ textarea { width: 100%; resize: vertical; }
 .dicestage .dm-eq { color: var(--dim); }
 .dicestage .dbig { font-size: 34px; font-weight: bold; color: #f3e6cc; font-family: var(--serif); text-shadow: 0 0 14px rgba(201, 163, 90, 0.5); }
 .dicestage.dmg .dbig { color: #ff9a7c; text-shadow: 0 0 16px rgba(220, 70, 40, 0.7); font-size: 40px; }
+.dicestage .dmid { font-size: 22px; font-weight: bold; color: #e6dac2; font-family: var(--serif); }
+.dicestage .dapplied { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.dicestage .dap-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.dicestage .dap-who { color: #e88a7c; font-family: var(--serif); font-size: 15px; }
+.dicestage .dap-why { color: var(--dim); font-size: 12.5px; font-style: italic; }
+.dicestage .dap-arrow { color: var(--gold); }
+.dicestage .dap-amt { font-size: 24px; font-weight: bold; color: #ff9a7c; font-family: var(--serif); text-shadow: 0 0 12px rgba(220, 70, 40, 0.6); }
 .dicestage .dvs { color: var(--dim); font-size: 15px; }
 .dicestage .dvs b { color: #e8ecf4; font-family: var(--serif); font-size: 18px; }
 .dicestage .dtype { color: #e6dac2; font-size: 14px; }
