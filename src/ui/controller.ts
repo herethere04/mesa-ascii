@@ -4,8 +4,9 @@ import { app, events, shownGame, ui } from '../store';
 import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
 import { currentCombatant, moveLeft } from '../game/engine';
-import { dist, pathTo, reachable, type Reach } from '../game/grid';
-import { canSee, lightGrid, partyVision, SEEN_GRAY } from '../game/vision';
+import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt, type Reach } from '../game/grid';
+import { canSee, lightGrid, partyVision, SEEN_GRAY, visionGrid } from '../game/vision';
+import { TELEPORT } from '../game/magia';
 import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
 
@@ -148,10 +149,26 @@ function getReach(g: GameState, id: string, feet: number): Reach {
 }
 
 /** Casas do salto escolhido (Salto do Rei ou da peça), se houver. */
-export function leapTargets(g: GameState): { id: string; kind: 'king' | 'piece'; cells: { x: number; y: number }[] } | null {
+export function leapTargets(g: GameState): { id: string; kind: 'king' | 'piece' | 'spell'; spell?: string; level?: number; cells: { x: number; y: number }[] } | null {
   const l = ui.get().leap;
   const c = l ? g.creatures[l.id] : null;
   if (!l || !c) return null;
+  if (l.kind === 'spell') {
+    // teletransporte: espaços livres até o alcance da magia (Passo Nebuloso: que você veja)
+    const sc = g.scenes[c.sceneId];
+    const range = TELEPORT[l.spell ?? ''] ?? 6;
+    const block = blockGrid(g, c.sceneId, c.id);
+    const seen = l.spell === 'misty_step' ? visionGrid(g, c) : null;
+    const cells: { x: number; y: number }[] = [];
+    for (let y = Math.max(0, c.y - range); y <= Math.min(sc.h - 1, c.y + range); y++)
+      for (let x = Math.max(0, c.x - range); x <= Math.min(sc.w - 1, c.x + range); x++) {
+        if ((x === c.x && y === c.y) || dist(c.x, c.y, x, y) > range) continue;
+        if (!isWalkableTile(tileAt(sc, x, y)) || block[y * sc.w + x]) continue;
+        if (seen && !seen[y * sc.w + x]) continue;
+        cells.push({ x, y });
+      }
+    return { ...l, cells };
+  }
   const k = l.kind === 'king' ? 'near' : pieceLeap(c);
   return k ? { ...l, cells: leapCells(g, c, k) } : null;
 }
@@ -251,8 +268,11 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
 
   const lp = leapTargets(g);
   if (lp) {
-    if (lp.cells.some((q) => q.x === x && q.y === y)) { send({ t: 'leap', id: lp.id, x, y, kind: lp.kind }); ui.set({ leap: null }); }
-    else events.emit({ k: 'toast', to: 'all', text: 'Escolha uma das casas destacadas (Esc cancela o salto).', tone: 'info' });
+    if (lp.cells.some((q) => q.x === x && q.y === y)) {
+      if (lp.kind === 'spell') send({ t: 'cast', id: lp.id, spell: lp.spell!, level: lp.level || undefined, cell: { x, y } });
+      else send({ t: 'leap', id: lp.id, x, y, kind: lp.kind });
+      ui.set({ leap: null });
+    } else events.emit({ k: 'toast', to: 'all', text: `Escolha uma das casas destacadas (Esc cancela ${lp.kind === 'spell' ? 'a magia' : 'o salto'}).`, tone: 'info' });
     updateView(r);
     return;
   }

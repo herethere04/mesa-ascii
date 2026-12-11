@@ -25,8 +25,12 @@ export const isTouch = (sp: SpellDef) => /^toque/i.test(sp.range);
 
 /** Alcance em quadrados (toque = 1; pessoal = 0). */
 export function spellRange(sp: SpellDef): number {
+  if (TELEPORT[sp.id]) return TELEPORT[sp.id];
   if (isTouch(sp)) return 1;
+  // "Pessoal" que ataca: a chama lançada (Produzir Chama) ou a lâmina/toque na mão
+  if (isSelf(sp) && sp.attack) return sp.rangeSq || (sp.attack === 'melee' ? 1 : 6);
   if (isSelf(sp)) return 0;
+  if (/vis[aã]o|ilimitad|quil[oô]metro|especial/i.test(sp.range)) return 999;
   if (sp.rangeSq) return sp.rangeSq;
   const m = sp.range.match(/([\d,]+)\s*m/);
   return m ? Math.max(1, Math.round(parseFloat(m[1].replace(',', '.')) / 1.5)) : 1;
@@ -131,7 +135,7 @@ export function maxTargets(sp: SpellDef, slot: number): number {
 }
 
 /** Como a magia age quando conjurada. */
-export type SpellKind = 'attack' | 'save' | 'heal' | 'auto' | 'buff' | 'light' | 'utility';
+export type SpellKind = 'attack' | 'save' | 'heal' | 'auto' | 'buff' | 'light' | 'effect' | 'teleport' | 'utility';
 
 /** Magias de efeito que o motor aplica de verdade (o resto vai para o registro e o mestre decide). */
 export const BUFFS: Record<string, { ac?: number; d4?: 1 | -1; hp?: number; cond?: string; ttlStart?: boolean; self?: boolean }> = {
@@ -146,6 +150,130 @@ export const BUFFS: Record<string, { ac?: number; d4?: 1 | -1; hp?: number; cond
   death_ward: { cond: 'Proteção contra a Morte' },
 };
 
+/** Magias de dano que acertam sem rolar ataque nem resistência. */
+const AUTO_DAMAGE = ['magic_missile', 'cloud_of_daggers'];
+
+/** Teletransporte para uma casa escolhida no mapa: alcance em quadrados. */
+export const TELEPORT: Record<string, number> = { misty_step: 6, dimension_door: 100 };
+
+/**
+ * Magias de efeito que o motor aplica como um efeito na criatura (condição visível na ficha e na tela,
+ * com a mecânica que já existe: CA, deslocamento, desvantagem contra, resistência, PV temporários...).
+ * `on`: em quem (si mesmo, aliado, inimigo, qualquer um). `cond`: nome mostrado (padrão: nome da magia).
+ */
+export interface SpellEffect {
+  on: 'self' | 'ally' | 'foe' | 'any';
+  /** Condição de verdade (invisível, voando...); sem ela, aparece o nome da magia com a `note`. */
+  cond?: string;
+  note?: string;
+  ac?: number;
+  /** Deslocamento extra em pés; 'double' = mais o deslocamento normal (Velocidade). */
+  speed?: number | 'double';
+  dodge?: boolean;
+  adv?: boolean;
+  resist?: string[];
+  /** PV temporários: dados (somam +N por nível acima, ver `tempPer`). */
+  temp?: string;
+  tempPer?: number;
+  /** Tira condições do alvo. */
+  remove?: string[];
+  special?: 'barkskin' | 'dispel' | 'revive' | 'stabilize' | 'kill' | 'pool' | 'uncurse';
+}
+const BPS = ['contundente', 'perfurante', 'cortante'];
+export const EFFECTS: Record<string, SpellEffect> = {
+  // em si mesmo
+  blade_ward: { on: 'self', note: 'resiste a armas', resist: BPS },
+  shillelagh: { on: 'self', note: 'd8, atributo de conjuração' },
+  divine_favor: { on: 'self', note: '+1d4 radiante' },
+  crusaders_mantle: { on: 'self', note: '+1d4 radiante' },
+  fire_shield: { on: 'self' },
+  armor_of_agathys: { on: 'self', temp: '5', tempPer: 5 },
+  false_life: { on: 'self', temp: '1d4+4', tempPer: 5 },
+  alter_self: { on: 'self' },
+  blur: { on: 'self', note: 'ataques contra com desvantagem', dodge: true },
+  mirror_image: { on: 'self', note: '3 cópias' },
+  expeditious_retreat: { on: 'self', speed: 'double' },
+  see_invisibility: { on: 'self' },
+  true_seeing: { on: 'ally' },
+  wrathful_smite: { on: 'self', note: 'próximo acerto' },
+  searing_smite: { on: 'self', note: 'próximo acerto' },
+  thunderous_smite: { on: 'self', note: 'próximo acerto' },
+  branding_smite: { on: 'self', note: 'próximo acerto' },
+  blinding_smite: { on: 'self', note: 'próximo acerto' },
+  staggering_smite: { on: 'self', note: 'próximo acerto' },
+  banishing_smite: { on: 'self', note: 'próximo acerto' },
+  lightning_arrow: { on: 'self', note: 'próximo ataque' },
+  swift_quiver: { on: 'self' },
+  gaseous_form: { on: 'ally', resist: BPS },
+  stoneskin: { on: 'ally', resist: BPS },
+  // em aliados (toque ou alcance)
+  invisibility: { on: 'ally', cond: 'invisível' },
+  greater_invisibility: { on: 'ally', cond: 'invisível' },
+  haste: { on: 'ally', cond: 'acelerado (Velocidade)', ac: 2, speed: 'double' },
+  longstrider: { on: 'ally', speed: 10 },
+  barkskin: { on: 'ally', note: 'CA mínima 16', special: 'barkskin' },
+  heroism: { on: 'ally', note: 'imune a medo', remove: ['amedrontado'] },
+  enhance_ability: { on: 'ally' },
+  magic_weapon: { on: 'ally', note: '+1' },
+  elemental_weapon: { on: 'ally', note: '+1, +1d4' },
+  warding_bond: { on: 'ally', ac: 1 },
+  darkvision: { on: 'ally' },
+  fly: { on: 'ally', cond: 'voando' },
+  spider_climb: { on: 'ally' },
+  jump: { on: 'ally', note: 'salto triplo' },
+  feather_fall: { on: 'ally' },
+  water_walk: { on: 'ally' },
+  water_breathing: { on: 'ally' },
+  pass_without_trace: { on: 'self', note: '+10 Furtividade' },
+  freedom_of_movement: { on: 'ally', remove: ['impedido', 'paralisado'] },
+  protection_from_poison: { on: 'ally', resist: ['veneno'], remove: ['envenenado'] },
+  protection_from_energy: { on: 'ally', note: 'o mestre escolhe o tipo' },
+  beacon_of_hope: { on: 'ally' },
+  guidance: { on: 'ally', note: '+1d4 num teste' },
+  resistance: { on: 'ally', note: '+1d4 numa resistência' },
+  mind_blank: { on: 'ally' },
+  foresight: { on: 'ally' },
+  nondetection: { on: 'ally' },
+  // em inimigos
+  hex: { on: 'foe', note: '+1d6 necrótico' },
+  hunters_mark: { on: 'foe', note: '+1d6' },
+  true_strike: { on: 'foe', note: 'próximo ataque com vantagem', adv: true },
+  maze: { on: 'foe', note: 'preso' },
+  power_word_kill: { on: 'foe', special: 'kill' },
+  dispel_magic: { on: 'any', special: 'dispel' },
+  // cura de condições e volta à vida
+  lesser_restoration: { on: 'ally', remove: ['cego', 'surdo', 'paralisado', 'envenenado'] },
+  greater_restoration: { on: 'ally', remove: ['enfeitiçado', 'petrificado', 'amaldiçoado'], special: 'uncurse' },
+  remove_curse: { on: 'ally', special: 'uncurse' },
+  spare_the_dying: { on: 'ally', special: 'stabilize' },
+  revivify: { on: 'ally', special: 'revive' },
+  raise_dead: { on: 'ally', special: 'revive' },
+  resurrection: { on: 'ally', special: 'revive' },
+  true_resurrection: { on: 'ally', special: 'revive' },
+  // reserva de PV (Sono, Leque Cromático)
+  sleep: { on: 'foe', cond: 'inconsciente', special: 'pool' },
+  color_spray: { on: 'foe', cond: 'cego', special: 'pool' },
+};
+
+/** Quantos finais de turno do conjurador o efeito dura (sem concentração): rodadas e minutos. */
+export function spellTtl(sp: SpellDef): number | undefined {
+  const d = sp.duration.toLowerCase();
+  const n = parseInt(d.match(/(\d+)/)?.[1] ?? '1', 10);
+  if (/rodada/.test(d)) return n;
+  if (/minuto/.test(d)) return n * 10;
+  return undefined;
+}
+
+/** A magia mira aliados (cura, benefício)? A lista de alvos começa por eles. */
+export function spellFriendly(sp: SpellDef): boolean {
+  const k = spellKind(sp);
+  if (k === 'heal' || k === 'buff') return true;
+  return k === 'effect' && (EFFECTS[sp.id].on === 'ally' || EFFECTS[sp.id].on === 'self');
+}
+
+/** Magias que trazem de volta quem morreu: a lista de alvos inclui os mortos. */
+export const targetsDead = (sp: SpellDef) => EFFECTS[sp.id]?.special === 'revive' || EFFECTS[sp.id]?.special === 'stabilize';
+
 /** Magias de resistência que impõem uma condição a quem falha. */
 const SAVE_COND: Record<string, string> = {
   hold_person: 'paralisado', hold_monster: 'paralisado', command: 'comandado', sleep: 'inconsciente',
@@ -157,19 +285,28 @@ export const saveCondition = (sp: SpellDef) => SAVE_COND[sp.id] ?? sp.name;
 
 export function spellKind(sp: SpellDef): SpellKind {
   if (sp.id === 'light') return 'light';
+  if (TELEPORT[sp.id]) return 'teleport';
   if (BUFFS[sp.id]) return 'buff';
+  if (EFFECTS[sp.id]) return 'effect';
   // "Seu próximo acerto..." (golpes de paladino e afins): o mestre aplica
   if (/^(seu |o )?próximo/i.test(sp.desc)) return 'utility';
   if (sp.attack && sp.damage) return 'attack';
   if (sp.save) return 'save';
   if (sp.heal && sp.heal !== '1') return 'heal';
-  if (sp.damage && !sp.attack) return 'auto';
+  if (sp.damage && !sp.attack && AUTO_DAMAGE.includes(sp.id)) return 'auto';
   return 'utility';
 }
 
 /** Se a magia mira em alguém (e em quem: inimigo, aliado, qualquer um). */
-export function targetMode(sp: SpellDef): 'none' | 'self' | 'creature' | 'area' {
+export function targetMode(sp: SpellDef): 'none' | 'self' | 'creature' | 'area' | 'cell' {
   const k = spellKind(sp);
+  if (k === 'teleport') return 'cell';
+  if (k === 'attack') return 'creature';
+  if (k === 'effect') {
+    const e = EFFECTS[sp.id];
+    if (e.special === 'pool') return spellArea(sp)!.fromSelf && spellArea(sp)!.shape === 'sphere' ? 'self' : 'area';
+    return e.on === 'self' ? 'self' : 'creature';
+  }
   if (spellArea(sp)) return spellArea(sp)!.fromSelf && spellArea(sp)!.shape === 'sphere' ? 'self' : 'area';
   if (k === 'light') return 'self';
   if (isSelf(sp)) return 'self';

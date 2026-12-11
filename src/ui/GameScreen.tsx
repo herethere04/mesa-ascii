@@ -81,6 +81,7 @@ export function GameScreen() {
       else if (e.k === 'hit') r.hit(e.id, e.amount, e.crit);
       else if (e.k === 'miss') r.floatText(e.id, 'errou', 'miss');
       else if (e.k === 'attack') r.lunge(e.id, e.target);
+      else if (e.k === 'spell') r.spellFx(e);
       else if (e.k === 'openLoot') ui.set({ lootId: e.container });
       else if (e.k === 'combatPrompt' && app.get().role === 'dm') ui.set({ panel: 'combatStart', combatPreselect: e.ids });
       else if (e.k === 'turn') onTurn(r, e.id, e.name, e.round);

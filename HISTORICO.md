@@ -75,6 +75,12 @@ npm run build      # checagem de tipos + build de produção em dist/
   as duas mãos com ícone e dano/CA. As opções abrem numa caixa acima da moldura.
 - Ícones das 361 magias (`src/assets/magias/<id>.webp`) no menu, na ficha e no criador; o `?` abre a página da
   magia com imagem grande, todos os dados, Conjurar e Voltar.
+- Animação de conjuração para todas as magias (`render/spellfx.ts`, partículas na GPU): canalização na mão e o efeito
+  pela forma (projétil, área, cone, linha, toque, cura, benefício, maldição, teleporte, runas) e pela cor do tipo de
+  dano ou da escola. Passo Nebuloso e Porta Dimensional teleportam para a casa escolhida no mapa. 67 magias de
+  efeito aplicam a mecânica (`EFFECTS` em `game/magia.ts`): Velocidade, Pele de Árvore, Invisibilidade, Nublar,
+  resistências, PV temporários, Bruxaria/Marca do Caçador, Sono/Leque Cromático (soma de PV), Dissipar Magia,
+  Restaurações, Revivificar/Ressurreição, Palavra de Poder Matar, destruições prontas para o próximo acerto.
 - Ferramentas do mestre com imagens: terreno com amostra da textura real, objetos/baú/criatura com miniatura do
   próprio modelo 3D (`render/portrait.ts`); as opções da ferramenta abrem numa caixa ao lado.
 - Telas de carregamento: no site (enquanto o jogo baixa), no menu (cena do fundo surge quando pronta), ao abrir a
@@ -206,6 +212,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | Inventário mantém os símbolos (✦ ⚔ ⛨ ⚗ ❖, ✚, ⚖); as imagens no lugar do ASCII ficam nas Ferramentas do mestre | Pedido do dono: gostava dos símbolos do inventário. |
 | 2026-12-10 | Miniaturas das Ferramentas feitas dos modelos 3D e das texturas do jogo, não de ícones desenhados | Ficam sempre iguais ao que aparece no mapa e não precisam de arquivo novo. |
 | 2026-12-10 | Sintonização por tempo real acelerado ou descanso, o que vier primeiro | Dá a sensação de "carregar" sem travar a mesa; o mestre ainda encerra na hora com um descanso, como no livro. |
+| 2026-12-11 | Magias utilitárias viram efeitos com condição visível (`EFFECTS`), o resto fica com o mestre | Dá retorno na mesa sem implementar 361 regras; invocações, adivinhações e muralhas continuam narradas. |
 | 2026-12-11 | Ícones de magia em webp 256 px no jogo; originais fora do jogo | 256 px fica nítido na página da magia e soma só ~6 MB; as PNGs de 1024 px (647 MB) não precisam ir no site. |
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
@@ -542,6 +549,19 @@ transmite o novo `GameState` → todos re-renderizam.
   esquerda vazia quando só há um ataque; armas do bloco como "Espada Grande" acham o ícone da arma.
 - Tirada a área "Mãos" do menu Ações.
 
+### 2026-12-11: animação das magias, teleporte e teste das 361 magias
+- Evento `spell` do motor (antes dos dados) e `Renderer.spellFx`: efeito por forma e cor; a fila de apresentação
+  espera a animação antes de rolar o dado. Brilho das partículas cai a zero antes da borda e o bloom largo ganhou
+  uma segunda passada (os halos apareciam quadrados).
+- Teletransporte: Passo Nebuloso (9 m, casas que o personagem vê) e Porta Dimensional (150 m) escolhem a casa no
+  mapa como o Salto do Rei; o motor valida espaço livre e alcance.
+- Tabela `EFFECTS` com 67 magias que antes só iam para o registro; alvos mortos para Revivificar/Ressurreição;
+  efeitos com resistência a tipos de dano; dano acorda do Sono.
+- Script que conjura cada uma das 361 magias no motor: todas funcionam e tocam a animação. Corrigidos: Produzir
+  Chama, Lâmina Flamejante e Toque Vampírico atacavam o próprio conjurador; Bruxaria, Marca do Caçador, Bordão
+  Místico e Arma Elemental davam dano na hora; alcance "Visão/Ilimitado" nunca alcançava (Tsunami, Tempestade).
+- As animações foram escritas por um agente com modelo menor a partir de uma especificação; regras e revisão aqui.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -571,6 +591,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?
 - [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
+- [ ] Testar as animações das magias numa placa de vídeo de verdade (os testes usam renderização por software).
+- [ ] Dano extra automático de Bruxaria, Marca do Caçador, Favor Divino e das destruições no acerto; escolher o
+      tipo em Proteção contra Energia; áreas que ficam no mapa (Escuridão, Névoa, Teia, muralhas).
 - [ ] Magias de efeito contínuo (Raio Lunar, Guardiões Espirituais) agindo a cada turno; reações
       como Escudo Arcano disparando sozinhas no ataque.
 - [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa

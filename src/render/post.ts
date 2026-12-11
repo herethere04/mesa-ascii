@@ -322,6 +322,8 @@ export class PostFX {
     this.draw(this.bright, this.bloomA);
     this.blurInto(this.bloomA, this.bloomB, this.bloomA, 1.0);
     this.blurInto(this.bloomA, this.bloomC, this.bloomD, 1.6);
+    // segunda passada no borrão largo: arredonda o halo (com uma só, pontos muito fortes viram quadrados)
+    this.blurInto(this.bloomD, this.bloomC, this.bloomD, 1.2);
     this.u.uTime.value = time;
     this.fxaa.uniforms.uTime.value = time;
     this.draw(this.comp, this.ldr);

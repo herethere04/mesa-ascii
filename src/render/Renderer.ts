@@ -6,6 +6,8 @@ import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
 import { buildGrass } from './grass';
 import { loadModels } from './models';
 import { buildDust, buildEmbers, FX_TIME } from './particles';
+import { CHANNEL, SpellFx } from './spellfx';
+import type { GameEvent } from '../game/engine';
 import { MAT } from './glyphs';
 import { buildContainer, buildCreature, buildProp, lookKey, type Figure } from './builders';
 import { LIGHT_SOURCES } from '../game/vision';
@@ -39,6 +41,8 @@ interface CreatureView {
   tile: { x: number; y: number };
   /** Mostrada para quem joga (fora da visão: só as malhas somem; as luzes ficam). */
   shown: boolean;
+  /** Teleporte em andamento: some depois da canalização e reaparece em `to` no instante `at` (relógio dos efeitos). */
+  tele?: { hideAt: number; at: number; to: THREE.Vector3 };
 }
 
 export interface PointerInfo {
@@ -76,6 +80,7 @@ export class Renderer {
   private rainOn = false;
   private embers: THREE.Points | null = null;
   private fxTime = FX_TIME;
+  private spellfx = new SpellFx(FX_TIME);
   private dustCenter = { value: new THREE.Vector3() };
   private dustColor = { value: new THREE.Color(0.5, 0.52, 0.58) };
   private dustAmount = { value: 0.5 };
@@ -180,6 +185,7 @@ export class Renderer {
     this.moon.shadow.bias = -0.0006;
     this.moon.shadow.normalBias = 0.03;
     this.rim.position.set(14, 10, -12);
+    this.scene.add(this.spellfx.group);
     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
     // modelos prontos chegam depois: refaz os objetos de cena com eles
     let modelsDone: () => void = () => {};
@@ -649,6 +655,22 @@ export class Renderer {
     a.lunge = 1;
   }
 
+  /** Animação de conjuração: canalização no conjurador e o efeito da magia (ver spellfx.ts). */
+  spellFx(e: Extract<GameEvent, { k: 'spell' }>) {
+    const { face } = this.spellfx.play(e, { get: (id) => { const v = this.views.get(id); return v ? { p: v.pos, h: v.fig.height, facing: v.facing } : null; } });
+    const c = this.views.get(e.id);
+    if (!c) return;
+    if (face && (Math.abs(face.x - c.pos.x) > 0.01 || Math.abs(face.z - c.pos.z) > 0.01)) c.facing = Math.atan2(face.x - c.pos.x, face.z - c.pos.z);
+    c.lunge = 1;
+    if (e.from && e.to) {
+      // a figura vai direto ao destino (sem andar); o estado do jogo pode chegar antes ou depois
+      const to = new THREE.Vector3(e.to.x + 0.5, 0, e.to.y + 0.5);
+      c.queue = [];
+      c.last = { ...c.last, x: e.to.x, y: e.to.y };
+      c.tele = { hideAt: this.fxTime.value + CHANNEL, at: this.fxTime.value + CHANNEL + 0.3, to };
+    }
+  }
+
   floatText(id: string, text: string, cls: string) {
     const v = this.views.get(id);
     if (v) this.floater(v, text, cls);
@@ -761,12 +783,20 @@ export class Renderer {
     }
     for (const fl of this.flickerLights) fl.l.intensity = fl.base * (0.82 + 0.12 * Math.sin(t * 11 + fl.seed) + 0.08 * Math.sin(t * 27 + fl.seed * 2.1));
 
+    this.spellfx.update();
     // criaturas
     const r = this.canvas.getBoundingClientRect();
     let tilesMoved = false;
     for (const v of this.views.values()) {
       const fig = v.fig;
       let walking = false;
+      // teleporte: encolhe entre as duas nuvens e reaparece no destino
+      if (v.tele) {
+        if (t >= v.tele.at) v.pos.copy(v.tele.to);
+        const hidden = t >= v.tele.hideAt && t < v.tele.at + 0.12;
+        fig.root.scale.setScalar(hidden ? 0.001 : 1);
+        if (t >= v.tele.at + 0.12) v.tele = undefined;
+      }
       if (v.queue.length) {
         const tgt = v.queue[0];
         const dir = tgt.clone().sub(v.pos);

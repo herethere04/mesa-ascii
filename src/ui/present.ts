@@ -123,6 +123,8 @@ async function pump() {
       await showRoll(e);
     } else {
       shownEvents.emit(e);
+      // a animação da magia toca antes do dado rolar
+      if (e.k === 'spell') await sleep(900);
     }
   }
   running = false;

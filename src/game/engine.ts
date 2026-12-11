@@ -4,7 +4,7 @@ import { ITEMS, inst, item, newUid } from './items';
 import { dualWielder, weaponProficient } from './armas';
 import { d20, fmtMod, maxOf, rnd, roll } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
-import { dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
+import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
 import { monsterToCreature, splitDamage } from './dnd/monstros';
 import { canSee, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
 import { SPELL } from './dnd/dados';
@@ -13,7 +13,7 @@ import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, tarokkaReading, touchDice } 
 import { boardLevel, checkmateReady, checkmateVictims, checkmateWait, leapCells, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft } from './tabuleiro';
 import {
   areaVictims, attacksPerAction, BUFFS, castingStats, castTime, classLevel, healAddsMod, maxTargets, saveCondition,
-  slotChoices, spellArea, spellDamage, spellHeal, spellKind, spellRange, targetMode,
+  slotChoices, spellArea, spellDamage, spellHeal, spellKind, spellRange, spellTtl, targetMode, EFFECTS, targetsDead,
 } from './magia';
 
 // O motor de regras. Roda SOMENTE no computador do mestre (o anfitrião).
@@ -47,6 +47,8 @@ export type GameEvent =
   | { k: 'hit'; id: string; amount: number; crit: boolean }
   | { k: 'miss'; id: string }
   | { k: 'attack'; id: string; target: string }
+  /** Magia conjurada: a tela toca a animação (origem = conjurador; alvos; ponto mirado; teleporte de `from` para `to`). */
+  | { k: 'spell'; id: string; spell: string; level: number; targets: string[]; at?: { x: number; y: number }; from?: { x: number; y: number }; to?: { x: number; y: number }; hit?: boolean }
   | { k: 'openLoot'; to: string; container: string }
   | { k: 'combatPrompt'; to: 'dm'; ids: string[] };
 
@@ -153,6 +155,8 @@ function adjustDamage(t: Creature, amount: number, type: string): [number, strin
   if (t.stat && has(t.stat.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
   if (t.stat && has(t.stat.vulnerable)) return [amount * 2, ' (vulnerável: dobro)'];
   if (has(t.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
+  const fx = t.effects?.find((e) => has(e.resist));
+  if (fx) return [Math.floor(amount / 2), ` (resistente por ${fx.name}: metade)`];
   const worn = activeWorn(t).find((d) => has(d.resist));
   if (worn) return [Math.floor(amount / 2), ` (resistente pelo ${worn.name}: metade)`];
   return [amount, ''];
@@ -405,6 +409,8 @@ function damage(s: GameState, target: Creature, amount: number, events: GameEven
   }
   target.hp = Math.max(0, target.hp - amount);
   events.push({ k: 'hit', id: target.id, amount, crit });
+  // Sono: o dano acorda
+  for (const e of [...(target.effects ?? [])]) if (e.spell === 'sleep' && amount > 0) { dropEffect(target, e); log(s, 'combat', `${target.name} acorda com o golpe.`); }
   if (target.concentration && amount > 0) {
     if (target.hp <= 0) endConcentration(s, target, 'caiu');
     else {
@@ -1198,7 +1204,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const max = maxTargets(sp, L || 1);
         if (picked.length > max) return fail(`${sp.name} afeta no máximo ${max} criatura${max > 1 ? 's' : ''}.`);
         for (const t of picked) {
-          if (t.dead) return fail(`${t.name} está morto.`);
+          if (t.dead && !targetsDead(sp)) return fail(`${t.name} está morto.`);
           const d = dist(c.x, c.y, t.x, t.y);
           if (d > range && t.id !== c.id) return fail(`${t.name} está fora do alcance de ${sp.name} (${sp.range}).`);
         }
@@ -1211,6 +1217,12 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (!victims.length) return fail('Ninguém na área.');
       } else if (mode === 'self') {
         victims = area ? areaVictims(s, c, area, c.x, c.y) : [c];
+      } else if (mode === 'cell') {
+        const p = intent.cell;
+        if (!p) return fail('Escolha a casa de destino no mapa.');
+        if (dist(c.x, c.y, p.x, p.y) > range) return fail(`Longe demais para ${sp.name} (até ${sp.id === 'misty_step' ? '9 m' : sp.range}).`);
+        const scn = s.scenes[c.sceneId];
+        if (!scn || !isWalkableTile(tileAt(scn, p.x, p.y)) || blockGrid(s, c.sceneId, c.id)[p.y * scn.w + p.x] !== 0) return fail('Precisa ser um espaço livre.');
       }
       // gasta a ação/ação bônus e o espaço
       if (cb) {
@@ -1221,6 +1233,14 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (slot.pact) sc.pactUsed![slot.level - 1] = (sc.pactUsed![slot.level - 1] ?? 0) + 1;
         else sc.used[slot.level - 1] = (sc.used[slot.level - 1] ?? 0) + 1;
       }
+      // animação: vai antes dos dados da magia
+      const center = mode === 'area' ? picked[0] : mode === 'creature' ? victims[0] : null;
+      const fxEv: Extract<GameEvent, { k: 'spell' }> = {
+        k: 'spell', id: c.id, spell: sp.id, level: L, targets: victims.map((v) => v.id),
+        at: mode === 'cell' ? intent.cell : center ? { x: center.x, y: center.y } : undefined,
+      };
+      if (mode === 'cell') { fxEv.from = { x: c.x, y: c.y }; fxEv.to = { ...intent.cell! }; }
+      events.push(fxEv);
       if (useFree) (c.used ??= {})[`free:${sp.id}`] = (c.used[`free:${sp.id}`] ?? 0) + 1;
       if (useFree) log(s, 'combat', `${c.name} usa o uso grátis de ${sp.name} (volta no descanso longo).`);
       if (s.rules.domainMagic !== false && DOMAIN_BLOCKED[sp.id]) log(s, 'combat', `⚠ ${sp.name} no domínio: ${DOMAIN_BLOCKED[sp.id]}.`);
@@ -1260,6 +1280,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           k: 'dice', to: 'all', who: c.name, id: c.id, label: `${sp.name} contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(stats.attack)} vs CA ${ac}${advTxt}`,
           tone: hit ? 'good' : 'bad', faces: d20Faces(r), mod: stats.attack + bl.v, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
         });
+        fxEv.hit = hit;
         if (!hit) {
           log(s, 'combat', `${head}: ataque ${r.value}${fmtMod(stats.attack)} = ${total} vs CA ${ac} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
           events.push({ k: 'miss', id: t.id });
@@ -1359,6 +1380,100 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         }
         log(s, 'combat', `${head}${mode === 'self' ? '' : ''}: ${[B.ac ? `+${B.ac} CA` : '', B.d4 ? '+1d4 em ataques e resistências' : '', B.hp ? `+${B.hp * (1 + extra)} PV máximos` : ''].filter(Boolean).join(', ')}${conc ? ' (concentração)' : ''}.`);
         events.push({ k: 'toast', to: 'all', text: `${c.name} conjura ${sp.name}`, tone: 'good' });
+        return { ok: true, events };
+      }
+
+      if (kind === 'teleport') {
+        const p = intent.cell!;
+        c.facing = Math.atan2(p.x - c.x, p.y - c.y);
+        c.x = p.x; c.y = p.y;
+        log(s, 'combat', `${head}: some numa névoa prateada e reaparece ${Math.round(dist(fxEv.from!.x, fxEv.from!.y, p.x, p.y) * 1.5 * 10) / 10} m adiante.`);
+        return { ok: true, events };
+      }
+
+      if (kind === 'effect') {
+        const E = EFFECTS[sp.id];
+        const extra = Math.max(0, L - sp.level);
+        const ttl = conc ? undefined : spellTtl(sp);
+        const label = E.cond ?? (E.note ? `${sp.name} (${E.note})` : sp.name);
+        const parts: string[] = [];
+        if (E.special === 'pool') {
+          // Sono / Leque Cromático: soma de PV, das criaturas mais fracas para as mais fortes
+          const base = sp.id === 'sleep' ? `${5 + 2 * extra}d8` : `${6 + 2 * extra}d10`;
+          const r = roll(base);
+          let pool = r.total;
+          const list = victims.filter((v) => !v.dead && v.hp > 0 && !(sp.id === 'sleep' && /morto-vivo|constructo/i.test(v.stat?.type ?? ''))).sort((a, b) => a.hp - b.hp);
+          for (const t of list) {
+            if (t.hp > pool) break;
+            pool -= t.hp;
+            addEffect(t, { spell: sp.id, name: sp.name, by: c.id, cond: label, ttlEnds: sp.id === 'sleep' ? 10 : 1 });
+            parts.push(t.name);
+          }
+          events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${sp.name}: PV afetados`, value: r.total, detail: r.text, faces: r.dice, tone: parts.length ? 'good' : 'bad' });
+          log(s, 'combat', `${head} (${r.text} = ${r.total} PV): ${parts.length ? `${parts.join(', ')} ${sp.id === 'sleep' ? (parts.length > 1 ? 'adormecem' : 'adormece') : parts.length > 1 ? 'ficam cegos' : 'fica cego'}` : 'ninguém fraco o bastante'}.`);
+          return { ok: true, events };
+        }
+        // aura a partir de você: benefícios só nos aliados (e em você); maldições só nos inimigos
+        if (area && E.on !== 'foe') victims = [c, ...victims.filter((v) => v.id !== c.id && v.hostile === c.hostile)];
+        else if (area && E.on === 'foe') victims = victims.filter((v) => v.hostile !== c.hostile);
+        for (const t of victims) {
+          if (E.special === 'revive') {
+            if (!t.dead && t.hp > 0) { parts.push(`${t.name} não está morto`); continue; }
+            t.dead = false;
+            t.hp = sp.id === 'resurrection' || sp.id === 'true_resurrection' ? t.maxHp : 1;
+            t.conditions = t.conditions.filter((x) => x !== 'morto' && x !== 'inconsciente');
+            parts.push(`${t.name} volta à vida com ${t.hp} PV`);
+            continue;
+          }
+          if (E.special === 'stabilize') {
+            if (t.hp > 0 || t.dead) { parts.push(`${t.name} não está morrendo`); continue; }
+            if (!t.conditions.includes('estável')) t.conditions.push('estável');
+            parts.push(`${t.name} fica estável`);
+            continue;
+          }
+          if (E.special === 'kill') {
+            if (t.hp <= 100) {
+              events.push({ k: 'hit', id: t.id, amount: t.hp, crit: true });
+              t.hp = 0; t.dead = true; t.conditions = ['morto'];
+              if (t.concentration) endConcentration(s, t, 'morreu');
+              leaveCombat(s, t.id, events);
+              parts.push(`${t.name} morre na hora`);
+            }
+            else parts.push(`${t.name} tem mais de 100 PV e resiste`);
+            continue;
+          }
+          if (E.special === 'dispel') {
+            const gone = (t.effects ?? []).filter((e) => !!SPELL[e.spell]);
+            for (const e of gone) dropEffect(t, e);
+            if (t.concentration) endConcentration(s, t, 'Dissipar Magia');
+            parts.push(gone.length ? `${t.name} perde ${gone.map((e) => e.name).join(', ')}` : `nada a dissipar em ${t.name}`);
+            continue;
+          }
+          if (E.special === 'uncurse') {
+            for (const e of (t.effects ?? []).filter((e) => ['bestow_curse', 'hex', 'contagion'].includes(e.spell))) dropEffect(t, e);
+          }
+          if (E.remove) {
+            const had = t.conditions.filter((x) => E.remove!.includes(x));
+            for (const e of (t.effects ?? []).filter((e) => e.cond && E.remove!.includes(e.cond))) dropEffect(t, e);
+            t.conditions = t.conditions.filter((x) => !E.remove!.includes(x));
+            if (had.length) parts.push(`${t.name} livre de ${had.join(', ')}`);
+          }
+          if (!E.special || E.special === 'barkskin') {
+            let ac = E.ac;
+            if (E.special === 'barkskin') ac = Math.max(0, 16 - armorClass(t));
+            const speed = E.speed === 'double' ? speedOf(t, s.rules) : E.speed;
+            addEffect(t, { spell: sp.id, name: sp.name, by: c.id, conc, cond: label, ac, speed, dodge: E.dodge, resist: E.resist, adv: E.adv, ttlEnds: ttl });
+            parts.push(`${t.name}: ${label}${ac ? ` (+${ac} CA)` : ''}${speed ? ` (+${Math.round(speed * 0.3)} m)` : ''}`);
+          }
+          if (E.temp) {
+            const r = roll(E.temp);
+            const v = r.total + (E.tempPer ?? 0) * extra;
+            if (v > (t.tempHp ?? 0)) t.tempHp = v;
+            parts.push(`${t.name} ganha ${v} PV temporários`);
+          }
+        }
+        log(s, 'combat', `${head}${parts.length ? `: ${parts.join('; ')}` : ''}${conc ? ' (concentração)' : ''}.`);
+        events.push({ k: 'toast', to: 'all', text: `${c.name} conjura ${sp.name}`, tone: E.on === 'foe' ? 'bad' : 'good' });
         return { ok: true, events };
       }
 

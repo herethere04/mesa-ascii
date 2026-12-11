@@ -10,12 +10,12 @@ import { fmtMod } from '../game/dice';
 import { mod } from '../game/templates';
 import {
   attacksPerAction, CAST_LABEL, castingStats, castTime, classLevel, healAddsMod, knownSpells, maxTargets, slotChoices, spellArea, spellDamage,
-  spellHeal, spellKind, spellRange, targetMode,
+  spellFriendly, spellHeal, spellKind, spellRange, targetMode, targetsDead,
 } from '../game/magia';
 import type { SpellDef } from '../game/dnd/tipos';
 import type { Ability, AttackKey, Creature, GameState } from '../game/types';
 import { visibleToMe } from './controller';
-import { ui } from '../store';
+import { events, ui } from '../store';
 import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft, sorceryMax, type BasicPiece, type Piece } from '../game/tabuleiro';
 import type { Renderer } from '../render/Renderer';
 import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
@@ -56,9 +56,9 @@ export function spellLine(sp: SpellDef, c: Creature, level = sp.level): string {
 }
 
 /** Criaturas que dá para escolher como alvo (vistas, vivas, na mesma cena), mais perto primeiro. */
-function candidates(g: GameState, c: Creature, isDm: boolean, allies: boolean): Creature[] {
+function candidates(g: GameState, c: Creature, isDm: boolean, allies: boolean, dead = false): Creature[] {
   return Object.values(g.creatures)
-    .filter((t) => t.sceneId === c.sceneId && !t.dead && (isDm || t.id === c.id || visibleToMe(g, t)))
+    .filter((t) => t.sceneId === c.sceneId && (dead ? t.dead || t.hp <= 0 : !t.dead) && (isDm || t.id === c.id || visibleToMe(g, t)))
     .sort((a, b) => {
       const fa = (a.hostile === c.hostile) === allies ? 0 : 1, fb = (b.hostile === c.hostile) === allies ? 0 : 1;
       return fa - fb || dist(c.x, c.y, a.x, a.y) - dist(c.x, c.y, b.x, b.y);
@@ -241,6 +241,8 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   const cast = (sp: SpellDef, level: number) => {
     const mode = targetMode(sp);
     if (mode === 'self' || mode === 'none') { send({ t: 'cast', id: c.id, spell: sp.id, level: level || undefined }); close(); return; }
+    // teletransporte: o próximo clique no mapa escolhe a casa (Esc cancela)
+    if (mode === 'cell') { close(); ui.set({ leap: { id: c.id, kind: 'spell', spell: sp.id, level } }); events.emit({ k: 'toast', to: 'all', text: `${sp.name}: clique na casa de destino (Esc cancela).`, tone: 'info' }); return; }
     setStep({ kind: 'cast', sp, level });
     setPicked([]);
   };
@@ -316,14 +318,14 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     const isCast = step.kind === 'cast';
     const sp = isCast ? step.sp : null;
     const k = sp ? spellKind(sp) : 'attack';
-    const friendly = k === 'heal' || k === 'buff';
+    const friendly = sp ? spellFriendly(sp) : false;
     // Sombra Viva: Golpe Sombrio estende o alcance corpo a corpo em 3 m (usos = proficiência)
     const shadow = step.kind === 'attack' && step.range === step.longRange && c.darkGift === 'living_shadow' && (c.used?.shadow ?? 0) < c.prof ? 2 : 0;
     const range = sp ? spellRange(sp) : step.kind === 'attack' ? step.longRange + shadow : 1;
     const max = sp ? (targetMode(sp) === 'area' ? 1 : maxTargets(sp, Math.max(1, step.kind === 'cast' ? step.level : 1))) : 1;
     const area = sp ? spellArea(sp) : null;
     const allowSelf = !!sp && (friendly || max > 1);
-    const list = candidates(g, c, isDm, friendly).filter((t) => t.id !== c.id || allowSelf);
+    const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => t.id !== c.id || allowSelf);
     const go = (ids: string[]) => {
       if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon, empower: step.empower });
       else send({ t: 'cast', id: c.id, spell: step.sp.id, targets: ids, level: step.level || undefined });

@@ -220,6 +220,8 @@ export interface Effect {
   ttlOwnEnds?: number;
   /** Deslocamento extra em pés (Cavalo, Rainha). */
   speed?: number;
+  /** Resistência a esses tipos de dano enquanto durar (Pele de Pedra, Proteção contra Lâminas). */
+  resist?: string[];
   /** Deslocamento zero enquanto durar (Imobilização). */
   stuck?: boolean;
   /** Pode usar Desengajar com a ação bônus. */
@@ -414,7 +416,7 @@ export type Intent =
   | { t: 'attuneCancel'; id: string }
   | { t: 'attuneDone'; id: string }
   | { t: 'swapHands'; id: string }
-  | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number }
+  | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number; cell?: { x: number; y: number } }
   | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread'; bonus?: boolean }
   | { t: 'promote'; id: string; target: string; piece: 'rook' | 'knight' | 'bishop' | 'queen'; special?: 'rook' | 'knight' | 'bishop'; checkmate?: boolean }
   | { t: 'unpromote'; id: string; target: string }

@@ -52,7 +52,7 @@ export interface UiState {
   /** Mestre: ver a mesa pela visão desta criatura (névoa e luz como o jogador). */
   dmVisionId: string | null;
   /** Salto escolhido (Salto do Rei ou da peça): o próximo clique no mapa escolhe a casa. */
-  leap: { id: string; kind: 'king' | 'piece' } | null;
+  leap: { id: string; kind: 'king' | 'piece' | 'spell'; spell?: string; level?: number } | null;
 }
 
 function loadKey(): string {
