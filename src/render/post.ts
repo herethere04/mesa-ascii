@@ -80,7 +80,10 @@ export class PostFX {
       uniform mat4 uInvVP, uShadow;
       uniform vec3 uCamPos;
       uniform vec2 uRes;
-      uniform float uFocal, uShafts;
+      uniform float uFocal, uShafts, uTime;
+      uniform vec4 uFires[4];
+      uniform vec3 uLightDir;
+      uniform sampler2D tWeather;
       vec3 at(vec2 uv) {
         float z = texture(tDepth, uv).r;
         vec4 p = uInvVP * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
@@ -115,26 +118,42 @@ export class PostFX {
             float density = max(0., 1. - (p.y + t * end.y) * 0.19);
             scatter += texture(tShadow, coord) * density;
           }
-          scatter *= len * 0.0142857;
+          // A névoa retroiluminada fica mais intensa ao olhar contra o sol.
+          float facing = max(0.,dot(-eye/dist,uLightDir));
+          float cloud = texture(tWeather,(p.xz+0.5*end.xz)*0.065+uTime*vec2(.004,-.006)).r;
+          scatter *= len * 0.0142857 * (0.54+1.12*cloud) * (0.86+1.42*facing*facing);
         }
-        outColor = vec4(max(0.39, 1. - occ * 0.205), scatter, 0., dist);
+        // Integra um halo suave no trecho de ar entre a câmera e a superfície.
+        // Oclusores interrompem o halo antes de chegar ao centro do fogo.
+        float amber=0.;
+        vec3 ray=eye/dist;
+        for(int i=0;i<4;i++) {
+          vec4 fire=uFires[i];
+          if(fire.w<=0.) continue;
+          vec3 v=fire.xyz-p;
+          float along=dot(v,ray);
+          vec3 sep=v-ray*clamp(along,0.,dist);
+          float r2=dot(sep,sep);
+          amber+=fire.w*smoothstep(-.33,.48,along)*max(0.,1.-r2*.27)/(1.+4.1*r2);
+        }
+        outColor = vec4(max(0.39, 1. - occ * 0.205), scatter, amber, dist);
       }`, {
         tDepth: { value: src.depthTexture }, tShadow: { value: null },
+        uFires: { value:Array.from({ length:4 },()=>new THREE.Vector4(0,0,0,0)) },
         uShadow: { value: new THREE.Matrix4() }, uFocal: { value: 1 },
       });
     this.comp = pass(/* glsl */ `
       uniform sampler2D tColor, tInfo, tDepth, tVis, tBloomA, tBloomB;
       uniform vec2 uRes, uMapSize;
-      uniform sampler2D tField;
+      uniform sampler2D tField, tWeather;
       uniform vec3 uSun;
       uniform float uShafts;
       uniform float uTime, uRain, uGrid, uExposure, uVisMode, uBloom, uFlash, uDusk, uMist, uMistH;
       uniform vec3 uCamPos, uMistColor;
       uniform mat4 uInvVP;
       ${HASH}
-      float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-        return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
-      float fbm3(vec2 p){ return vnoise(p) * 0.55 + vnoise(p * 2.07 + 5.3) * 0.3 + vnoise(p * 4.11 + 9.1) * 0.15; }
+      // O ruído fractal periódico já vem calculado com FastNoise Lite.
+      float vapor(vec2 p){ return texture(tWeather,p*0.154).r; }
 
       // névoa rasteira: quanto do raio da câmera até o ponto passa abaixo da altura da névoa,
       // com fiapos que se arrastam devagar; acende perto das luzes (usa o brilho borrado)
@@ -144,9 +163,9 @@ export class PostFX {
         float dist = length(P - uCamPos);
         float below = uCamPos.y <= uMistH ? 1.0 : clamp((uMistH - P.y) / max(uCamPos.y - P.y, 1e-3), 0.0, 1.0);
         vec2 q = P.xz * 0.28;
-        float n = fbm3(q + vec2(uTime * 0.045, uTime * 0.02));
-        float n2 = fbm3(q * 1.9 - vec2(uTime * 0.03, -uTime * 0.05) + n);
-        float wisps = smoothstep(0.45, 0.95, n * 0.6 + n2 * 0.5);
+        float n = vapor(q + vec2(uTime * 0.045, uTime * 0.02));
+        float n2 = vapor(q * 1.9 - vec2(uTime * 0.03, -uTime * 0.05) + n);
+        float wisps = smoothstep(0.44, 0.90, n * 0.6 + n2 * 0.5);
         float dens = uMist * (0.06 + 1.3 * wisps * wisps);
         float a = 1.0 - exp(-dist * below * dens);
         vec3 mc = uMistColor + glow * 0.5;
@@ -227,7 +246,7 @@ export class PostFX {
           vec2 uv = vUv * vec2(textureSize(tField, 0)) - 0.5;
           vec2 f = fract(uv);
           float dist = length(wp.xyz - uCamPos);
-          vec2 field = vec2(0.025, 0.0);
+          vec3 field = vec3(0.025, 0.0, 0.0);
           float weights = 0.025;
           for (int i=0; i<4; ++i) {
             vec2 offset = vec2(i%2, i/2);
@@ -235,11 +254,12 @@ export class PostFX {
             vec2 w = mix(1.0-f, f, offset);
             float slope = (tap.a - dist) / (0.045 + 0.006 * dist);
             float weight = w.x * w.y / (1. + slope*slope);
-            field += weight * tap.rg;
+            field += weight * tap.rgb;
             weights += weight;
           }
           field /= weights;
           hdr *= mix(field.r, 1., smoothstep(0.5,1.2,max(hdr.r,max(hdr.g,hdr.b))));
+          hdr += vec3(1.,0.38,0.095) * field.b * (0.16+0.16*uMist);
           hdr += uSun * uShafts * field.g * (0.38 + 0.62 * smoothstep(3., 18., dist));
         }
         hdr += glow * uBloom;
@@ -314,6 +334,8 @@ export class PostFX {
       tColor: { value: src.textures[0] },
       tInfo: { value: src.textures[1] },
       tField: { value: this.lightField.texture },
+      tWeather: { value: null },
+      uLightDir: { value: new THREE.Vector3() },
       uSun: { value: new THREE.Color() },
       uShafts: { value: 0 },
       tDepth: { value: src.depthTexture },
@@ -337,7 +359,7 @@ export class PostFX {
       uInvVP: { value: new THREE.Matrix4() },
     });
     this.u = this.comp.uniforms;
-    for (const k of ['uInvVP', 'uCamPos', 'uRes', 'uShafts']) this.atmosphere.uniforms[k] = this.u[k];
+    for (const k of ['uInvVP', 'uCamPos', 'uRes', 'uShafts', 'uLightDir', 'tWeather', 'uTime']) this.atmosphere.uniforms[k] = this.u[k];
 
     // FXAA (versão compacta do algoritmo de Timothy Lottes) + vinheta + granulação
     this.fxaa = pass(/* glsl */ `
@@ -405,7 +427,26 @@ export class PostFX {
     this.draw(this.blur, dst);
   }
 
+  private firePos = new THREE.Vector3();
+  private priority = new Float32Array(4);
+  setFires(sources: { l: THREE.PointLight; base: number }[], center: THREE.Vector3) {
+    const slots = this.atmosphere.uniforms.uFires.value as THREE.Vector4[];
+    this.priority.fill(0);
+    for (const slot of slots) slot.w=0;
+    for (const {l,base} of sources) {
+      if (!l.userData.prop || base<=0) continue;
+      const p=this.firePos.setFromMatrixPosition(l.matrixWorld);
+      const score=base/(1+p.distanceToSquared(center));
+      let low=0;
+      for (let j=1;j<4;j++) if(this.priority[j]<this.priority[low]) low=j;
+      if (score<=this.priority[low]) continue;
+      slots[low].set(p.x,p.y,p.z,l.intensity*0.18);
+      this.priority[low]=score;
+    }
+  }
+
   render(time: number, shadow: THREE.DirectionalLightShadow, focal: number) {
+    this.u.uTime.value = time;
     const atm = this.atmosphere.uniforms;
     atm.tShadow.value = shadow.map?.depthTexture;
     atm.uShadow.value = shadow.matrix;
@@ -418,7 +459,6 @@ export class PostFX {
     this.blurInto(this.bloomA, this.bloomC, this.bloomD, 1.6);
     // segunda passada no borrão largo: arredonda o halo (com uma só, pontos muito fortes viram quadrados)
     this.blurInto(this.bloomD, this.bloomC, this.bloomD, 1.2);
-    this.u.uTime.value = time;
     this.fxaa.uniforms.uTime.value = time;
     this.draw(this.comp, this.ldr);
     this.draw(this.fxaa, null);

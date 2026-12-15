@@ -6,6 +6,8 @@ import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
 import { buildGrass } from './grass';
 import { loadModels } from './models';
 import { buildDust, buildEmbers, FX_TIME } from './particles';
+import fieldUrl from './fx/field.png';
+import { animateFigure, type Motion } from './motion';
 import { CHANNEL, SpellFx } from './spellfx';
 import type { GameEvent } from '../game/engine';
 import { MAT } from './glyphs';
@@ -32,7 +34,7 @@ interface CreatureView {
   label: HTMLDivElement;
   hpBar: HTMLDivElement;
   carry: THREE.PointLight | null;
-  walkT: number;
+  motion: Motion;
   facing: number;
   lunge: number;
   /** Gesto de conjurar (s restantes) e avanço marcado para daqui a `lungeIn` s. */
@@ -135,7 +137,7 @@ export class Renderer {
   private groundU: GroundUniforms;
   private tex: TexSet;
   private walls: THREE.InstancedMesh | null = null;
-  private grass: THREE.InstancedMesh | null = null;
+  private grass: ReturnType<typeof buildGrass> = null;
   private flames: THREE.Object3D[] = [];
   private flickerLights: { l: THREE.PointLight; base: number; seed: number }[] = [];
   private views = new Map<string, CreatureView>();
@@ -146,10 +148,20 @@ export class Renderer {
   private sceneData: SceneData | null = null;
   private labelLayer: HTMLDivElement;
   private floatLayer: HTMLDivElement;
-  private clock = new THREE.Clock();
+  private lastFrame = 0;
+  private elapsedScene = 0;
   private raycaster = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private disposed = false;
+  private observer = new ResizeObserver(() => this.resize());
+  private inputEvents = new AbortController();
+  private scale = 1;
+  private elapsed = 0;
+  private samples = 0;
+  private fastWindows = 0;
+  private screenPos = new THREE.Vector3();
+  private flashColor = new THREE.Color('#ff2020');
+  private black = new THREE.Color(0);
   // câmera
   target = new THREE.Vector3(10, 0, 10);
   private tTarget = new THREE.Vector3(10, 0, 10);
@@ -202,7 +214,12 @@ export class Renderer {
     this.tex = worldTextures(this.gl);
     this.post.u.tVis.value = this.visTex;
 
+    // Um mapa periódico compartilhado por água, névoa e luz filtrada por nuvens.
+    const field = new THREE.TextureLoader().load(fieldUrl);
+    field.wrapS = field.wrapT = THREE.RepeatWrapping;
+    this.post.u.tWeather.value = field;
     this.groundU = {
+      tWeather: {value:field},
       tTiles: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
       tOverlay: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
       uMapSize: { value: new THREE.Vector2(1, 1) },
@@ -224,7 +241,7 @@ export class Renderer {
     // modelos prontos chegam depois: refaz os objetos de cena com eles
     let modelsDone: () => void = () => {};
     const models = new Promise<void>((ok) => { modelsDone = ok; });
-    loadModels(() => { if (this.sceneData) this.buildProps(this.sceneData); modelsDone(); });
+    loadModels(() => { if (!this.disposed && this.sceneData) this.buildProps(this.sceneData); modelsDone(); });
     // tudo carregado (texturas e modelos), com limite de tempo para não prender a tela numa rede lenta
     this.assetsReady = Promise.race([
       Promise.all([texturesLoaded(), models]).then(() => undefined),
@@ -232,10 +249,11 @@ export class Renderer {
     ]);
     this.scene.add(this.hemi, this.moon, this.moon.target, this.rim, this.rim.target, this.world, this.propGroup, this.boxGroup, this.creatureGroup);
 
+    this.fxTime.value = 0;
     this.bindInput();
     this.resize();
-    new ResizeObserver(() => this.resize()).observe(container);
-    this.gl.setAnimationLoop(() => this.frame());
+    this.observer.observe(container);
+    this.gl.setAnimationLoop((now) => this.frame(now));
   }
 
   // ------------------------------------------------------------------ entrada
@@ -302,12 +320,13 @@ export class Renderer {
         ? THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), FOLLOW_MIN, FOLLOW_MAX)
         : THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), 5, 60);
     }, { passive: false });
+    const {signal} = this.inputEvents;
     window.addEventListener('keydown', (e) => {
       if (this.inputLocked || (e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
       this.keys.add(e.key.toLowerCase());
-    });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => this.keys.clear());
+    }, {signal});
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()), {signal});
+    window.addEventListener('blur', () => this.keys.clear(), {signal});
   }
 
   /** Move o alvo da câmera: dx para a direita da tela, dy para "cima" da tela (para frente). */
@@ -401,14 +420,37 @@ export class Renderer {
     }
   }
 
+  // Mede janelas longas. Só reduz a resolução interna do cenário 3D, nunca
+  // a resolução do canvas final nem o HUD. A recuperação exige folga sustentada.
+  private adapt(dt: number) {
+    if (dt<=0 || dt>0.24 || document.hidden) return;
+    this.elapsed += dt;
+    this.samples++;
+    if (this.elapsed < 2.4) return;
+    const fps = this.samples / this.elapsed;
+    this.elapsed = this.samples = 0;
+    this.fastWindows = fps>56 ? this.fastWindows+1 : 0;
+    const before = this.scale;
+    if (fps<42) this.scale = Math.max(0.7, this.scale-0.1);
+    else if (this.fastWindows>=4) {
+      this.scale = Math.min(1,this.scale+0.1);
+      this.fastWindows=0;
+    }
+    this.scale = Math.round(this.scale*10)/10;
+    if (this.scale!==before) this.resize();
+  }
+
   private resize() {
     const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
-    const dpr = this.gl.getPixelRatio();
-    this.gl.setSize(w, h);
+    if (this.disposed) return;
+    const dpr = Math.min(this.gl.getPixelRatio(),Math.sqrt(3600000/(w*h))) * this.scale;
+    if (this.canvas.width !== Math.floor(w * this.gl.getPixelRatio()) || this.canvas.height !== Math.floor(h * this.gl.getPixelRatio()) || !this.canvas.style.width) this.gl.setSize(w,h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.rt.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
-    this.post.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
+    const rw=Math.max(1,Math.round(w*dpr)), rh=Math.max(1,Math.round(h*dpr));
+    this.rt.setSize(rw,rh);
+    this.post.setSize(rw,rh);
+    this.spellfx.pixelScale = rh / 860;
   }
 
   // ------------------------------------------------------------------ sincronização com o estado
@@ -419,6 +461,7 @@ export class Renderer {
     const sceneChanged = this.sceneKey !== sc.id;
     this.sceneData = sc;
     if (sceneChanged) {
+      this.spellfx.clear();
       this.sceneKey = sc.id;
       this.tilesKey = '';
       this.propsKey = '';
@@ -439,7 +482,7 @@ export class Renderer {
     }
     this.syncContainers(g, sc);
     this.syncCreatures(g, sc);
-    this.rainOn = sc.weather === 'rain';
+    this.rainOn = sc.weather === 'rain' && sc.ambient !== 'dungeon';
     this.post.u.uMist.value = this.mistBase + (this.rainOn ? 0.25 : 0);
     this.post.u.uRain.value = this.rainOn ? 1 : 0;
     this.groundU.uWet.value = this.rainOn && sc.ambient !== 'dungeon' ? 1 : 0;
@@ -499,14 +542,28 @@ export class Renderer {
       .setLength(span + 12).add(this.moon.target.position);
     this.rim.target.position.copy(this.moon.target.position);
     this.rim.position.set(x + 16, 9, z - 14);
+    // A luz secundária separa as silhuetas da floresta sem clarear a névoa de guerra.
+    this.rim.intensity *= indoor ? 1.16 : dusk ? 1.24 : 1.12;
     this.post.u.uBloom.value = indoor ? 0.56 : day ? 0.32 : 0.48;
     this.post.u.uShafts.value = indoor ? 0 : rain ? 0.036 : dusk ? 0.13 : day ? 0.085 : 0.053;
     this.post.u.uSun.value.copy(this.moon.color);
+    this.post.u.uLightDir.value.subVectors(this.moon.position,this.moon.target.position).normalize();
   }
 
   private buildWorld(sc: SceneData) {
     this.world.clear();
-    if (this.ground) this.ground.geometry.dispose();
+    if (this.ground) {
+      this.ground.geometry.dispose();
+      (this.ground.material as THREE.Material).dispose();
+    }
+    if (this.walls) {
+      this.walls.geometry.dispose();
+      (this.walls.material as THREE.Material).dispose();
+      this.walls.dispose();
+      this.walls = null;
+    }
+    this.groundU.tTiles.value.dispose();
+    this.groundU.tOverlay.value.dispose();
     const tiles = new Uint8Array(sc.w * sc.h * 4);
     for (let i = 0; i < sc.w * sc.h; i++) tiles[i * 4] = TILE_INDEX[sc.tiles[i]] ?? 0;
     const tt = new THREE.DataTexture(tiles, sc.w, sc.h, THREE.RGBAFormat);
@@ -535,9 +592,9 @@ export class Renderer {
       this.world.add(wall);
     }
     // grama 3D
-    if (this.grass) { this.grass.geometry.dispose(); (this.grass.material as THREE.Material).dispose(); this.grass.dispose(); }
+    this.grass?.dispose();
     this.grass = buildGrass(sc, this.groundU);
-    if (this.grass) this.world.add(this.grass);
+    if (this.grass) this.world.add(this.grass.group);
     if (this.views.size === 0) this.focus(sc.spawn.x, sc.spawn.y, true);
   }
 
@@ -583,6 +640,9 @@ export class Renderer {
 
   private removeView(v: CreatureView) {
     this.creatureGroup.remove(v.fig.root);
+    this.flickerLights = this.flickerLights.filter(f=>!v.fig.lights.includes(f.l));
+    v.fig.root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    for (const mat of v.fig.materials) if (!(mat instanceof THREE.ShaderMaterial)) mat.dispose();
     v.label.remove();
   }
 
@@ -661,7 +721,7 @@ export class Renderer {
     this.labelLayer.appendChild(label);
     return {
       id: c.id, key, fig, pos: new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5), queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
-      label, hpBar: hp, carry, walkT: 0, facing: c.facing, lunge: 0, flash: 0, shake: 0,
+      label, hpBar: hp, carry, motion: { phase:0,weight:0,travel:0.8,lean:fig.body.rotation.x,seed:Math.random() }, facing: c.facing, lunge: 0, flash: 0, shake: 0,
       tile: { x: c.x, y: c.y }, shown: true,
     };
   }
@@ -694,6 +754,7 @@ export class Renderer {
   hit(id: string, amount: number, crit: boolean) {
     const v = this.views.get(id);
     if (!v) return;
+    if (v.shown && amount>0) this.spellfx.strike(v.pos,v.fig.height,crit);
     v.flash = 1;
     v.shake = 1;
     this.floater(v, crit ? `-${amount} CRÍTICO!` : `-${amount}`, crit ? 'crit' : 'dmg');
@@ -708,6 +769,8 @@ export class Renderer {
     const a = this.views.get(id), t = this.views.get(targetId);
     if (!a || !t) return;
     a.facing = Math.atan2(t.pos.x - a.pos.x, t.pos.z - a.pos.z);
+    if (a.shown && a.fig.arms.length && a.pos.distanceToSquared(t.pos)<3.1)
+      this.spellfx.slash(a.pos,a.facing,a.fig.height);
     a.lunge = 1;
   }
 
@@ -792,10 +855,14 @@ export class Renderer {
     finally { this.warming--; }
   }
 
-  private frame() {
-    if (this.disposed || this.warming) return;
-    const dt = Math.min(0.05, this.clock.getDelta());
-    const t = this.clock.elapsedTime;
+  private frame(now: number) {
+    const delta = this.lastFrame ? Math.max(0, (now - this.lastFrame) / 1000) : 0;
+    this.lastFrame = now;
+    if (this.disposed || this.warming || document.hidden) return;
+    this.adapt(delta);
+    const dt = Math.min(0.08,delta);
+    this.elapsedScene += dt;
+    const t = this.elapsedScene;
     this.groundU.uTime.value = t;
     this.fxTime.value = t;
     // relâmpagos de vez em quando na chuva (ao ar livre)
@@ -848,50 +915,37 @@ export class Renderer {
     let tilesMoved = false;
     for (const v of this.views.values()) {
       const fig = v.fig;
-      let walking = false;
-      // teleporte: encolhe entre as duas nuvens e reaparece no destino
+      let distance = 0;
+      // Teleporte sem alterar a escala original nem remover luzes da cena.
+      let teleporting = false;
       if (v.tele) {
         if (t >= v.tele.at) v.pos.copy(v.tele.to);
-        const hidden = t >= v.tele.hideAt && t < v.tele.at + 0.12;
-        fig.root.scale.setScalar(hidden ? 0.001 : 1);
+        teleporting = t >= v.tele.hideAt && t < v.tele.at + 0.12;
         if (t >= v.tele.at + 0.12) v.tele = undefined;
       }
-      if (v.queue.length) {
-        const tgt = v.queue[0];
-        const dir = tgt.clone().sub(v.pos);
-        const d = dir.length();
-        const step = dt * 4.2;
-        if (d <= step) { v.pos.copy(tgt); v.queue.shift(); }
-        else { v.pos.addScaledVector(dir.normalize(), step); v.facing = Math.atan2(dir.x, dir.z); }
-        walking = true;
+      // O restante do passo passa para o próximo segmento, inclusive nas diagonais.
+      let step=dt*4.2;
+      while (v.queue.length && step>0) {
+        const goal=v.queue[0], dx=goal.x-v.pos.x, dz=goal.z-v.pos.z;
+        const d=Math.hypot(dx,dz), moved=Math.min(d,step);
+        if (d>1e-5) v.facing=Math.atan2(dx,dz);
+        if (d<=step) {v.pos.copy(goal);v.queue.shift();}
+        else v.pos.lerp(goal,moved/d);
+        distance+=moved;
+        step-=moved;
       }
-      v.walkT += walking ? dt * 11 : 0;
-      const swing = walking ? Math.sin(v.walkT) * 0.6 : 0;
-      fig.legs.forEach((l, i) => {
-        if (fig.legs.length === 2) l.rotation.x = i ? swing : -swing;
-        else l.rotation.x = Math.sin(v.walkT + i * 1.7) * (walking ? 0.35 : 0.03 * Math.sin(t * 2 + i));
-      });
-      // joelho dobra quando a perna volta; capa voa para trás ao andar
-      fig.knees.forEach((k, i) => { k.rotation.x = walking ? Math.max(0, Math.sin(v.walkT + (i ? 0 : Math.PI) - 0.6)) * 0.9 : 0.04; });
-      if (fig.cape) fig.cape.rotation.x = 0.05 + (walking ? 0.32 + Math.sin(v.walkT * 2) * 0.05 : 0) + Math.sin(t * 1.4 + v.pos.x) * 0.035;
-      if (fig.head) fig.head.rotation.y = walking ? 0 : Math.sin(t * 0.45 + v.pos.z * 3) * 0.25;
-      if (fig.arms.length === 2) {
-        fig.arms[0].rotation.x = walking ? swing * 0.7 : Math.sin(t * 1.3 + v.facing) * 0.04;
-        const pose = Math.min(1, (v.cast ?? 0) * 5);
-        fig.arms[1].rotation.x = (walking ? -swing * 0.7 : 0) - Math.max(v.lunge * 1.3, pose * 1.45);
-        if (pose > 0) fig.arms[0].rotation.x -= pose * 0.5;
-      }
+      const lift=animateFigure(fig,v.motion,dt,t,distance,v.lunge,v.cast??0,v.shake);
       // rotação suave
       let cur = fig.root.rotation.y;
       let diff = v.facing - cur;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      cur += diff * Math.min(1, dt * 10);
+      cur += diff * (1 - Math.exp(-dt * 14));
       fig.root.rotation.y = cur;
-      const breathe = Math.sin(t * 2 + v.pos.x) * 0.008;
+
       const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;
       const shake = v.shake > 0 ? Math.sin(t * 60) * 0.05 * v.shake : 0;
-      fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, walking ? Math.abs(Math.sin(v.walkT)) * 0.04 : 0, v.pos.z + Math.cos(cur) * lungeOff);
-      fig.body.scale.y = 1 + breathe;
+      fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, lift * fig.root.scale.x, v.pos.z + Math.cos(cur) * lungeOff);
+
       if (v.lungeIn !== undefined && (v.lungeIn -= dt) <= 0) { v.lunge = 1; v.lungeIn = undefined; }
       if (v.cast) v.cast = Math.max(0, v.cast - dt);
       v.lunge = Math.max(0, v.lunge - dt * 2.6);
@@ -900,18 +954,28 @@ export class Renderer {
         v.flash = Math.max(0, v.flash - dt * 4);
         for (const m of fig.materials) {
           const mm = m as THREE.MeshStandardMaterial;
-          if (mm.emissive) mm.emissive.copy(mm.userData.baseEmissive ?? new THREE.Color(0)).lerp(new THREE.Color('#ff2020'), v.flash);
+          if (mm.emissive) mm.emissive.copy(mm.userData.baseEmissive ?? this.black).lerp(this.flashColor, v.flash);
         }
       }
       for (const f of fig.fires) f.rotation.z = Math.sin(t * 8) * 0.05;
       // fora da visão de quem joga: some (figura e nome)
-      const seen = !this.seenIds || this.seenIds.has(v.id);
+      const seen = !teleporting && (!this.seenIds || this.seenIds.has(v.id));
       if (seen !== v.shown) this.showFigure(v, seen);
       // entrou num quadrado novo: a visão é recalculada a partir daqui
       const tx = Math.floor(v.pos.x), ty = Math.floor(v.pos.z);
       if (tx !== v.tile.x || ty !== v.tile.y) { v.tile = { x: tx, y: ty }; tilesMoved = true; }
+      // O efeito acompanha a posição exibida, sem revelar criaturas ocultas.
+      if (distance>0 && seen && !fig.dead && !v.tele && this.sceneData) {
+        const water=this.sceneData.tiles[ty*this.sceneData.w+tx]==='w';
+        v.motion.travel+=distance;
+        if (water && v.motion.travel>=0.8) {
+          this.spellfx.splash(v.pos,THREE.MathUtils.clamp(fig.height*0.73,0.57,1.4));
+          v.motion.travel=0;
+        } else if (!water) v.motion.travel=0.8;
+      }
       // rótulo
-      const p = this.project(v.pos.clone().setY(fig.height + 0.18));
+      const pos = this.screenPos.copy(v.pos).setY(fig.height+0.18).project(this.camera);
+      const p = {x:(pos.x*0.5+0.5)*r.width,y:(0.5-pos.y*0.5)*r.height,behind:pos.z>1};
       const visible = seen && !p.behind && p.x > -50 && p.x < r.width + 50 && p.y > -30 && p.y < r.height + 30;
       v.label.style.display = visible ? 'block' : 'none';
       if (visible) v.label.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
@@ -923,12 +987,21 @@ export class Renderer {
 
     this.gl.setRenderTarget(this.rt);
     this.gl.render(this.scene, this.camera);
+    this.post.setFires(this.flickerLights,this.target);
     this.post.render(t, this.moon.shadow, this.camera.projectionMatrix.elements[5]);
   }
 
   dispose() {
     this.disposed = true;
     this.gl.setAnimationLoop(null);
+    this.observer.disconnect();
+    this.inputEvents.abort();
+    this.grass?.dispose();
+    this.spellfx.dispose();
+    this.groundU.tTiles.value.dispose();
+    this.groundU.tOverlay.value.dispose();
+    this.visTex.dispose();
+    this.groundU.tWeather.value.dispose();
     this.scene.environment?.dispose();
     this.moon.shadow.dispose();
     this.post.dispose();

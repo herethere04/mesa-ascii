@@ -147,6 +147,7 @@ export interface GroundUniforms {
   uDungeon: { value: number };
   /** 1 = chão molhado (chuva). */
   uWet: { value: number };
+  tWeather: { value: THREE.Texture };
 }
 
 /** Uniformes das texturas reais, ligados ao conjunto compartilhado. */
@@ -161,7 +162,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
-        uniform sampler2D tTiles; uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uTime; uniform float uDungeon; uniform float uWet;
+        uniform sampler2D tWeather; uniform sampler2D tTiles; uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uTime; uniform float uDungeon; uniform float uWet;
         varying vec3 vWPos;
         ${NOISE}
         ${TEX_GLSL}
@@ -229,7 +230,19 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
             float w = sin(p.x * 3.0 + uTime * 1.3 + n * 6.0) * 0.5 + 0.5;
             c = mix(vec3(0.012, 0.035, 0.06), vec3(0.05, 0.12, 0.18), w * n2);
             gH = (sin(p.x * 7.0 + p.y * 3.0 + uTime * 1.6 + n * 5.0) + sin(p.y * 9.0 - p.x * 2.0 - uTime * 1.2)) * 0.004;
-            gRough = 0.08;
+            // Cáusticas móveis: duas escalas do campo Voronoi em contrafluxo.
+            vec2 flow = vec2(0.014, -0.043)*uTime;
+            vec2 cells = texture(tWeather, p*0.178+flow).rg;
+            vec2 back = texture(tWeather, p*0.224-flow*0.62+cells.r*0.08).rg;
+            float caustic = 1.-smoothstep(0.01,0.16,cells.g*0.58+back.g*0.42);
+            float bank = 0.;
+            for (int k=0;k<4;k++) {
+              vec2 d = k<2 ? vec2(k==0 ? 1. : -1.,0.) : vec2(0.,k==2 ? 1. : -1.);
+              if (tileAt(p+jit+d)!=4.) bank=max(bank,smoothstep(0.24,0.51,dot(fract(p+jit)-0.5,d)));
+            }
+            c += vec3(0.016,0.096,0.105)*(caustic+0.55*cells.r);
+            c += vec3(0.19,0.31,0.29)*bank*smoothstep(0.40,0.77,back.r+0.1*w);
+            gRough = 0.095 + 0.14*bank;
             wetK = 0.0;
             gMat = ${MAT.water.toFixed(1)};
           } else {              // ponte de madeira: tábuas com veios e frestas
@@ -307,7 +320,9 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
                              cos(dot(p,vec2(-3.,8.)) - uTime*1.45));
             wave += 0.42 * sin(p.yx * 19. + wave + uTime*2.3);
             bool river = gMat == ${MAT.water}.;
-            wave *= river ? 0.085 : 0.028;
+            vec2 drift=vec2(0.02,-0.057)*uTime;
+            wave += (texture(tWeather,p*0.21+drift).rg-0.5)*1.16;
+            wave *= river ? 0.093 : 0.028;
             vec3 ripple = normalize(mat3(viewMatrix)*vec3(wave.x,1.,wave.y));
             normal = normalize(mix(normal,ripple,river ? 1. : 0.96 * gPool));
           }

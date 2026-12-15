@@ -80,7 +80,7 @@ function grassMaterial(u: GroundUniforms) {
 }
 
 /** Monta a grama da cena (ou null se não houver quadrados de grama). */
-export function buildGrass(sc: SceneData, u: GroundUniforms, density = GRASS_DENSITY): THREE.InstancedMesh | null {
+export function buildGrass(sc: SceneData, u: GroundUniforms, density = GRASS_DENSITY) {
   if (density <= 0) return null;
   const isG = (x: number, y: number) => x >= 0 && y >= 0 && x < sc.w && y < sc.h && sc.tiles[y * sc.w + x] === 'g';
   /** O piso que o shader desenha neste ponto (com a mesma ondulação da divisa). */
@@ -117,30 +117,50 @@ export function buildGrass(sc: SceneData, u: GroundUniforms, density = GRASS_DEN
     }
   }
   if (!blades.length) return null;
-  const mesh = new THREE.InstancedMesh(bladeGeometry(), grassMaterial(u), blades.length);
+  // Lotes espaciais permitem ao Three ignorar trechos da mata fora da câmera.
+  const geometry=bladeGeometry(), material=grassMaterial(u);
+  const group=new THREE.Group();
+  const chunks=new Map<number,Blade[]>();
+  for (const b of blades) {
+    const key=Math.floor(b.z/6)*Math.ceil(sc.w/6)+Math.floor(b.x/6);
+    const chunk=chunks.get(key) ?? [];
+    chunk.push(b);
+    chunks.set(key,chunk);
+  }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const col = new THREE.Color();
-  blades.forEach((b, i) => {
-    p.set(b.x, 0, b.z);
-    e.set((rnd() - 0.5) * 0.7, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.7);
-    q.setFromEuler(e);
-    // tamanho varia em manchas (capim mais alto em umas, ralo em outras)
-    const patch = fbm(b.x * 0.6 + 3.3, b.z * 0.6 + 8.1);
-    const h = (0.07 + rnd() * rnd() * 0.22) * (0.6 + patch * 0.9);
-    s.set(0.014 + rnd() * 0.018, h, 1);
-    m.compose(p, q, s);
-    mesh.setMatrixAt(i, m);
-    // verde-musgo escuro, oliva e algumas folhas secas
-    const r = rnd();
-    if (r < 0.12) col.setRGB(0.24, 0.19, 0.08);
-    else if (r < 0.42) col.setRGB(0.14, 0.18, 0.06);
-    else col.setRGB(0.08 + rnd() * 0.04, 0.15 + rnd() * 0.06, 0.05);
-    mesh.setColorAt(i, col);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.receiveShadow = true;
-  mesh.castShadow = false;
-  mesh.frustumCulled = false;
-  return mesh;
+  const batches: THREE.InstancedMesh[]=[];
+  for (const chunk of chunks.values()) {
+    const mesh = new THREE.InstancedMesh(geometry,material,chunk.length);
+    chunk.forEach((b, i) => {
+      p.set(b.x, 0, b.z);
+      e.set((rnd() - 0.5) * 0.7, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.7);
+      q.setFromEuler(e);
+      // tamanho varia em manchas (capim mais alto em umas, ralo em outras)
+      const patch = fbm(b.x * 0.6 + 3.3, b.z * 0.6 + 8.1);
+      const h = (0.07 + rnd() * rnd() * 0.22) * (0.6 + patch * 0.9);
+      s.set(0.014 + rnd() * 0.018, h, 1);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(i, m);
+      // verde-musgo escuro, oliva e algumas folhas secas
+      const r = rnd();
+      if (r < 0.12) col.setRGB(0.24, 0.19, 0.08);
+      else if (r < 0.42) col.setRGB(0.14, 0.18, 0.06);
+      else col.setRGB(0.08 + rnd() * 0.04, 0.15 + rnd() * 0.06, 0.05);
+      mesh.setColorAt(i, col);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere!.radius += 0.16;
+    batches.push(mesh);
+    group.add(mesh);
+  }
+  return { group, dispose() {
+    for (const mesh of batches) mesh.dispose();
+    geometry.dispose();
+    material.dispose();
+  }};
 }

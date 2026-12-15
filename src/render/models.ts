@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import rocks from './fx/rocks.json';
 import { MAT } from './glyphs';
 import { adopt } from './materials';
 
@@ -11,7 +12,7 @@ import { adopt } from './materials';
 const FILES = import.meta.glob('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const url = (n: string) => FILES[`../assets/models/${n}.glb`];
 
-export interface Piece { geo: THREE.BufferGeometry; mat: THREE.Material; size: THREE.Vector3 }
+export interface Piece { geo: THREE.BufferGeometry; far?: THREE.BufferGeometry; mat: THREE.Material; size: THREE.Vector3 }
 type Kind = 'rock';
 const SOURCES: Record<Kind, { files: string[]; mat: number }> = {
   rock: { files: ['rock_moss_set_01', 'rock_moss_set_02'], mat: MAT.stone },
@@ -51,7 +52,19 @@ export function loadModels(cb: () => void) {
       geo.computeBoundingBox();
       const mat = m.material as THREE.MeshStandardMaterial;
       if (!mat.userData.adopted) { adopt(mat, SOURCES[k].mat); mat.userData.adopted = true; }
-      out.push({ geo, mat, size: geo.boundingBox!.getSize(new THREE.Vector3()) });
+      // Só os índices do nível distante mudam. A posição, as normais e UVs
+      // continuam compartilhadas com o GLB original, inclusive na GPU.
+      const lod = rocks[m.name as keyof typeof rocks];
+      let far: THREE.BufferGeometry | undefined;
+      if (lod && lod.vertices === geo.attributes.position.count && geo.index) {
+        const indices = new Uint16Array(lod.indices);
+        const data = Uint8Array.from(atob(lod.data), c => c.charCodeAt(0));
+        MeshoptDecoder.decodeIndexBuffer(new Uint8Array(indices.buffer), indices.length, 2, data);
+        far = new THREE.BufferGeometry();
+        for (const attr of Object.keys(geo.attributes)) far.setAttribute(attr,geo.attributes[attr]);
+        far.setIndex(new THREE.BufferAttribute(indices,1));
+      }
+      out.push({ geo, far, mat, size: geo.boundingBox!.getSize(new THREE.Vector3()) });
     });
   }));
   Promise.allSettled(jobs).then((r) => {
@@ -76,11 +89,19 @@ function toFloat(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** Mesh de uma peça, escalada para caber em `width` (maior lado no chão) e no máximo `maxH` de altura. */
-export function pieceMesh(p: Piece, width: number, maxH = Infinity): THREE.Mesh {
+export function pieceMesh(p: Piece, width: number, maxH = Infinity): THREE.Mesh | THREE.LOD {
   const k = Math.min(width / Math.max(p.size.x, p.size.z, 1e-3), maxH / Math.max(p.size.y, 1e-3));
   const m = new THREE.Mesh(p.geo, p.mat);
   m.scale.setScalar(k);
   m.castShadow = true;
   m.receiveShadow = true;
-  return m;
+  if (!p.far) return m;
+  const low = new THREE.Mesh(p.far,p.mat);
+  low.castShadow = low.receiveShadow = true;
+  m.scale.setScalar(1);
+  const lod = new THREE.LOD();
+  lod.addLevel(m,0);
+  lod.addLevel(low,16*width,0.12);
+  lod.scale.setScalar(k);
+  return lod;
 }

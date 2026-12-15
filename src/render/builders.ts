@@ -297,6 +297,8 @@ function shieldMesh(def: ItemDef): THREE.Group {
 export interface Figure {
   root: THREE.Group;
   body: THREE.Group;
+  dead: boolean;
+  elbows: THREE.Object3D[];
   legs: THREE.Object3D[];
   arms: THREE.Object3D[];
   /** Grupos dos joelhos (dobram ao andar). */
@@ -322,7 +324,54 @@ function emptyFigure(): Figure {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  return { root, body, legs: [], arms: [], knees: [], cape: null, head: null, materials: [], lights: [], fires: [], height: 1.2 };
+  return { root, body, dead: false, elbows: [], legs: [], arms: [], knees: [], cape: null, head: null, materials: [], lights: [], fires: [], height: 1.2 };
+}
+
+// Junta peças rígidas do mesmo material apenas dentro da mesma articulação.
+// Preserva os pivôs, o equipamento móvel, transparências e a hierarquia das luzes.
+function batchFigure(fig: Figure) {
+  const pivots = new Set<THREE.Object3D>([fig.body, ...fig.legs, ...fig.knees,
+    ...fig.arms, ...fig.elbows, ...fig.fires]);
+  if (fig.head) pivots.add(fig.head);
+  if (fig.cape) pivots.add(fig.cape);
+  batchRigid(pivots);
+}
+
+function batchRigid(pivots: Set<THREE.Object3D>) {
+  for (const pivot of pivots) {
+    const batches = new Map<THREE.Material, THREE.Mesh[]>();
+    function visit(node: THREE.Object3D) {
+      for (const o of node.children) {
+        if (pivots.has(o)) continue;
+        if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.material.transparent &&
+            o.castShadow && o.receiveShadow && !o.children.length && o.geometry.attributes.normal) {
+          const group = batches.get(o.material) ?? [];
+          group.push(o);
+          batches.set(o.material, group);
+        } else visit(o);
+      }
+    }
+    visit(pivot);
+    for (const [mat, parts] of batches) {
+      if (parts.length < 2) continue;
+      const geos = parts.map(part => {
+        const matrix = new THREE.Matrix4();
+        for (let o: THREE.Object3D = part; o !== pivot; o = o.parent!) {
+          o.updateMatrix();
+          matrix.premultiply(o.matrix);
+        }
+        const g = part.geometry.clone();
+        if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_,i) => i));
+        // Os materiais procedurais usam a posição local, sem coordenadas UV.
+        for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+        return g.applyMatrix4(matrix);
+      });
+      const joined = mergeGeometries(geos);
+      if (!joined) continue;
+      for (const o of parts) o.removeFromParent();
+      pivot.add(mesh(joined,mat));
+    }
+  }
 }
 
 export function buildCreature(c: Creature): Figure {
@@ -331,6 +380,7 @@ export function buildCreature(c: Creature): Figure {
   else if (c.look.body === 'wolf') buildWolf(c, F);
   else buildHumanoid(c, F);
 
+  F.dead = !!c.dead;
   F.root.scale.setScalar(c.look.scale);
   if (c.dead) {
     F.body.rotation.x = -Math.PI / 2;
@@ -350,6 +400,7 @@ export function buildCreature(c: Creature): Figure {
       }
     }
   });
+  batchFigure(F);
   F.height *= c.look.scale;
   return F;
 }
@@ -553,6 +604,7 @@ function buildHumanoid(c: Creature, F: Figure) {
     F.body.add(arm);
     F.arms.push(arm);
     elbows.push(elbow);
+    F.elbows.push(elbow);
     hands.push(hand);
   }
 
@@ -934,12 +986,13 @@ export function buildProp(p: Prop, ambient: string): Built {
     }
     case 'tree': {
       if (seed % 4 === 0) return buildProp({ ...p, kind: 'deadtree' }, ambient);
-      const trunk = mesh(jitterGeom(cyl(0.08, 0.16, 1.4, 8), 0.04, seed), M.bark(), 0, 0.7, 0);
+      const bark = M.bark();
+      const trunk = mesh(jitterGeom(cyl(0.08, 0.16, 1.4, 8), 0.04, seed), bark, 0, 0.7, 0);
       trunk.rotation.z = (rnd() - 0.5) * 0.15;
       g.add(trunk);
-      for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + rnd(); const root = segment(new THREE.Vector3(0, 0.25, 0), new THREE.Vector3(Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35), 0.07, 0.03, M.bark()); g.add(root); }
+      for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + rnd(); const root = segment(new THREE.Vector3(0, 0.25, 0), new THREE.Vector3(Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35), 0.07, 0.03, bark); g.add(root); }
       const tips: THREE.Vector3[] = [];
-      branches(g, new THREE.Vector3(0, 1.3, 0), new THREE.Vector3(0, 1, 0), 0.5, 0.07, 2, M.bark(), rnd, tips);
+      branches(g, new THREE.Vector3(0, 1.3, 0), new THREE.Vector3(0, 1, 0), 0.5, 0.07, 2, bark, rnd, tips);
       const leaf = M.leaf(day ? '#4a7438' : '#355c34');
       for (const t of tips) {
         const cl = mesh(jitterGeom(new THREE.IcosahedronGeometry(0.34 + rnd() * 0.14, 1), 0.16, seed + Math.floor(t.x * 100)), leaf, t.x, t.y, t.z);
@@ -1134,6 +1187,7 @@ export function buildProp(p: Prop, ambient: string): Built {
       break;
     }
   }
+  if (p.kind === 'tree' || p.kind === 'cypress' || p.kind === 'deadtree') batchRigid(new Set([g]));
   g.position.set(p.x + 0.5, 0, p.y + 0.5);
   g.rotation.y = p.kind === 'stairs' || p.kind === 'ruin' ? Math.round(p.rot / (Math.PI / 2)) * (Math.PI / 2) : p.rot;
   return { obj: g, lights, flames };

@@ -221,6 +221,9 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 
+- **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
+- **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
+
 ## Diário
 ### 2026-12-03: fase 1 + polimento visual
 - Criada a base: menu, saves, cenas, grade, iniciativa, inventário, baús, NPCs, roubo, regras da casa.
@@ -606,6 +609,15 @@ transmite o novo `GameState` → todos re-renderizam.
 - O ponto de restauração anterior às mudanças é `dd654eb`. Para voltar apenas ao visual anterior, recupere desse commit os arquivos `Renderer.ts`, `post.ts`, `materials.ts`, `grass.ts` e `builders.ts` em `src/render/`.
 - Verificados o build local com TypeScript e Vite, a geometria de 53 combinações e a compilação de 16 pares de shaders.
 
+### 2026-12-15 — Movimento, água, iluminação e desempenho
+- Ponto de retorno em `checkpoint/pre-animacoes-37fb4bc`, na versão `37fb4bc`.
+- Curvas de movimento da Quaternius amostradas no ozz-animation e adaptadas ao esqueleto procedural. Passos guiados pela distância, cotovelos articulados, transições de repouso e corrida, gestos de ataque, conjuração e reação ao dano.
+- Respingos ao caminhar no rio, ondas, impactos, arcos de golpes próximos e anéis de cura e magia com recursos do Effekseer. Os efeitos usam a profundidade da cena e o brilho HDR. A troca de mapa limpa os efeitos temporários.
+- Névoa iluminada pelas chamas, feixes direcionais, luz nas margens e cáusticas em movimento. O mapa periódico de ruído e Voronoi substitui cálculos de ruído por pixel na névoa.
+- Peças rígidas agrupadas por articulação e material, árvores agrupadas, capim dividido em setores visíveis. Os 13 modelos de rocha passam de 30.174 para 10.172 triângulos no nível distante e compartilham os vértices originais.
+- Build de produção e renderização WebGL 2 por software em 640 × 360. No teste da clareira com as rochas procedurais, a primeira imagem passou de 1.462 para 733 chamadas de desenho. As 13 criaturas da campanha mantiveram 64.086 triângulos. Contagem de chamadas não mede FPS.
+- Verificadas a iluminação noturna, chuva ao entardecer, água, impacto, cura e masmorra. Testado o ciclo dos efeitos das 361 magias, a visibilidade, o ajuste automático de resolução e a decodificação dos índices nos dois GLBs. Regras, rede e formato dos saves permanecem iguais.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -637,7 +649,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Câmera baixa do jogador: a parede da frente pode esconder o personagem (deixar paredes próximas
       transparentes ou baixas, como em jogos isométricos?).
 - [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?
-- [ ] Opção de qualidade gráfica (desligar bloom/sombras) para PCs fracos.
+- [ ] Avaliar controles manuais de sombras e brilho para PCs que continuarem lentos com a resolução automática.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
 - [ ] Testar as animações das magias numa placa de vídeo de verdade (os testes usam renderização por software).
 - [ ] Dano extra automático de Bruxaria, Marca do Caçador, Favor Divino e das destruições no acerto; escolher o
