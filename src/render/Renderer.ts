@@ -69,6 +69,36 @@ export interface LocalView {
   showHp: boolean;
 }
 
+// Panorama HDR pequeno, filtrado pelo Three (PMREM). O céu frio, o horizonte
+// escuro e dois reflexos quentes dão leitura ao metal mesmo longe das tochas.
+function reflectionSky() {
+  const w = 256, h = w / 2;
+  const data = new Uint16Array(w * h * 4);
+  for (let j = 0; j < h; j++) {
+    const lat = Math.PI * ((j + 0.5) / h - 0.5);
+    const y = Math.sin(lat);
+    for (let i = 0; i < w; i++) {
+      const az = 2 * Math.PI * ((i + 0.5) / w - 0.5);
+      const x = Math.cos(az) * Math.cos(lat), z = Math.sin(az) * Math.cos(lat);
+      const ridge = 0.08 + 0.055 * Math.sin(9 * az) + 0.04 * Math.cos(17 * az);
+      const sky = THREE.MathUtils.smoothstep(y, ridge, ridge + 0.14);
+      const cold = sky * (0.45 + 0.55 * y + 10 * Math.pow(Math.max(0, -0.73*x + 0.57*y + 0.375*z), 36));
+      const gold = 0.07 * Math.max(0, -y) + Math.exp(-38 * (y - 0.12) ** 2)
+        * (4 * Math.pow(Math.max(0, x), 16) + 1.8 * Math.pow(Math.max(0, -z), 24));
+      const k = 4 * (j * w + i);
+      data[k] = THREE.DataUtils.toHalfFloat(0.52 * cold + gold);
+      data[k+1] = THREE.DataUtils.toHalfFloat(0.71 * cold + 0.51 * gold);
+      data[k+2] = THREE.DataUtils.toHalfFloat(cold + 0.22 * gold);
+      data[k+3] = 15360; // 1 em meia precisão
+    }
+  }
+  const sky = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+  sky.mapping = THREE.EquirectangularReflectionMapping;
+  sky.minFilter = sky.magFilter = THREE.LinearFilter;
+  sky.needsUpdate = true;
+  return sky;
+}
+
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
   private gl: THREE.WebGLRenderer;
@@ -153,7 +183,8 @@ export class Renderer {
     this.gl = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.gl.shadowMap.enabled = true;
-    this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.gl.shadowMap.type = THREE.PCFShadowMap;
+    this.scene.environment = reflectionSky();
     this.canvas = this.gl.domElement;
     container.appendChild(this.canvas);
 
@@ -185,8 +216,8 @@ export class Renderer {
     this.moon.position.set(-12, 30, 8);
     this.moon.castShadow = true;
     this.moon.shadow.mapSize.set(2048, 2048);
-    this.moon.shadow.bias = -0.0006;
-    this.moon.shadow.normalBias = 0.03;
+    this.moon.shadow.bias = -0.00016;
+    this.moon.shadow.normalBias = 0.018;
     this.rim.position.set(14, 10, -12);
     this.scene.add(this.spellfx.group);
     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
@@ -440,10 +471,37 @@ export class Renderer {
       f.color.set(fogColor);
       this.groundU.uDungeon.value = dungeon;
     };
-    if (a === 'day') set('#a4b0bf', '#2a2a20', 1.15, '#efe6d2', 2.2, 1.05, 0.011, 0, '#252a31', '#9fb2d0', 0.35);
-    else if (a === 'dusk') set('#6e3a40', '#140a08', 0.65, '#ff7a4a', 2.0, 1.1, 0.016, 0, '#1c0d0e', '#6a78c8', 0.4);
-    else if (a === 'dungeon') set('#1a1e2e', '#05060a', 0.22, '#000000', 0, 1.45, 0.032, 1, '#000000', '#3a4870', 0.06);
-    else set('#2f3d5e', '#0a0c08', 0.75, '#b3c2e6', 1.4, 1.25, 0.02, 0, '#070a10', '#6c5a8a', 0.3);
+    const rain = sc.weather === 'rain' && a !== 'dungeon';
+    if (a === 'day') set('#bacce7', '#735343', 0.88, '#ffe2b4', 3.35, 1.02, 0.013, 0, '#535865', '#afcfff', 0.45);
+    else if (a === 'dusk') set('#aaa6da', '#603639', 0.6, '#ff9860', 3.65, 1.09, 0.017, 0, '#52262f', '#929ffa', 0.58);
+    else if (a === 'dungeon') set('#637394', '#381f14', 0.28, '#000000', 0, 1.34, 0.03, 1, '#0a0d16', '#8cacf3', 0.19);
+    else set('#6987b9', '#363146', 0.58, '#b0d2ff', 1.82, 1.18, 0.021, 0, '#15243e', '#8878bf', 0.38);
+
+    const dusk = a === 'dusk', day = a === 'day', indoor = a === 'dungeon';
+    this.scene.environmentIntensity = indoor ? 0.062 : day ? 0.29 : dusk ? 0.19 : 0.115;
+    this.moon.shadow.radius = rain ? 3.1 : day ? 1.7 : 2.2;
+    if (rain) {
+      this.moon.intensity *= 0.52;
+      this.moon.color.lerp(this.hemi.color, 0.36);
+      this.hemi.intensity *= 1.15;
+    }
+    // A direção muda com a hora mesmo quando o terreno continua igual.
+    const x = sc.w / 2, z = sc.h / 2;
+    const span = Math.hypot(sc.w, sc.h) / 2 + 4;
+    const cam = this.moon.shadow.camera;
+    cam.left = cam.bottom = -span;
+    cam.right = cam.top = span;
+    cam.near = 0.5;
+    cam.far = span * 2 + 24;
+    cam.updateProjectionMatrix();
+    this.moon.target.position.set(x, 0, z);
+    this.moon.position.set(-0.83, dusk ? 0.44 : day ? 1.28 : 0.87, 0.62)
+      .setLength(span + 12).add(this.moon.target.position);
+    this.rim.target.position.copy(this.moon.target.position);
+    this.rim.position.set(x + 16, 9, z - 14);
+    this.post.u.uBloom.value = indoor ? 0.56 : day ? 0.32 : 0.48;
+    this.post.u.uShafts.value = indoor ? 0 : rain ? 0.036 : dusk ? 0.13 : day ? 0.085 : 0.053;
+    this.post.u.uSun.value.copy(this.moon.color);
   }
 
   private buildWorld(sc: SceneData) {
@@ -480,15 +538,6 @@ export class Renderer {
     if (this.grass) { this.grass.geometry.dispose(); (this.grass.material as THREE.Material).dispose(); this.grass.dispose(); }
     this.grass = buildGrass(sc, this.groundU);
     if (this.grass) this.world.add(this.grass);
-    // sombra do luar cobre o mapa
-    const s = Math.max(sc.w, sc.h) * 0.75;
-    const cam = this.moon.shadow.camera;
-    cam.left = -s; cam.right = s; cam.top = s; cam.bottom = -s; cam.near = 1; cam.far = 120;
-    cam.updateProjectionMatrix();
-    this.moon.target.position.set(sc.w / 2, 0, sc.h / 2);
-    this.moon.position.set(sc.w / 2 - 14, 32, sc.h / 2 + 10);
-    this.rim.target.position.set(sc.w / 2, 0, sc.h / 2);
-    this.rim.position.set(sc.w / 2 + 16, 9, sc.h / 2 - 14);
     if (this.views.size === 0) this.focus(sc.spawn.x, sc.spawn.y, true);
   }
 
@@ -874,12 +923,14 @@ export class Renderer {
 
     this.gl.setRenderTarget(this.rt);
     this.gl.render(this.scene, this.camera);
-    this.post.render(t);
+    this.post.render(t, this.moon.shadow, this.camera.projectionMatrix.elements[5]);
   }
 
   dispose() {
     this.disposed = true;
     this.gl.setAnimationLoop(null);
+    this.scene.environment?.dispose();
+    this.moon.shadow.dispose();
     this.post.dispose();
     this.rt.dispose();
     this.gl.dispose();

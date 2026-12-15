@@ -219,6 +219,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-11 | Ícones de magia em webp 256 px no jogo; originais fora do jogo | 256 px fica nítido na página da magia e soma só ~6 MB; as PNGs de 1024 px (647 MB) não precisam ir no site. |
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
+| 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 
 ## Diário
 ### 2026-12-03: fase 1 + polimento visual
@@ -598,6 +599,13 @@ transmite o novo `GameState` → todos re-renderizam.
 - Script conferiu as 361 magias e 84 ataques com arma: dados + bônus sempre fecham com o total; nas armas, o dano
   final também bate com a vida perdida (nas magias, a única diferença foi dano maior que a vida do alvo).
 
+### 2026-12-14 — Iluminação e miniaturas 3D
+- A direção da luz, o contraste e a intensidade dos reflexos variam com o horário, a chuva e a masmorra. O céu HDR procedural dá reflexos aos metais e à água.
+- Sombras de contato, feixes de luz na névoa, poças na chuva, ondulações no rio e variação na iluminação do capim.
+- Novos detalhes nos rostos, cabelos, capas, armaduras, escudos, lâminas e cajados. As texturas acompanham o movimento das peças. Corrigida a seleção da cor das capas.
+- O ponto de restauração anterior às mudanças é `dd654eb`. Para voltar apenas ao visual anterior, recupere desse commit os arquivos `Renderer.ts`, `post.ts`, `materials.ts`, `grass.ts` e `builders.ts` em `src/render/`.
+- Verificados o build local com TypeScript e Vite, a geometria de 53 combinações e a compilação de 16 pares de shaders.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -607,6 +615,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
+- [ ] Medir a taxa de quadros da nova iluminação na clareira e na masmorra com e sem chuva.
 - [ ] Testar o modo Online com amigos e tratar reconexão/queda do host.
 - [ ] Ravenloft só em texto: Contos do Além (tabela do Colégio dos Espíritos), Sessão Espiritual, Casca
       Necrótica e Projeção Espiritual, d6 do Reborn, Ser Simbiótico, Observadores; contar o limite de 4 Dons

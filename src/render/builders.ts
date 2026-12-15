@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Container, Creature, ItemDef, LookMaterial, Prop } from '../game/types';
 import { ITEMS } from '../game/items';
 import { MAT } from './glyphs';
@@ -131,7 +132,7 @@ function foldGeom(g: THREE.BufferGeometry, freq: number, amp: number, y0: number
 
 /** Capa: uma faixa curva atrás do corpo, aberta na frente, com barra rasgada. */
 function cloakGeometry(len: number, rTop: number, rBot: number, spread: number, seed: number) {
-  const cols = 14, rows = 10;
+  const cols = 36, rows = 16;
   const g = new THREE.PlaneGeometry(1, 1, cols, rows);
   const pos = g.attributes.position as THREE.BufferAttribute;
   const ph = rng(seed)() * 6;
@@ -139,10 +140,10 @@ function cloakGeometry(len: number, rTop: number, rBot: number, spread: number, 
     const u = pos.getX(i) + 0.5;
     const v = pos.getY(i) + 0.5; // 0 = barra, 1 = ombros
     const a = (u - 0.5) * spread;
-    const fold = Math.sin(u * 23 + ph) * 0.02 * (1 - v);
+    const fold = (0.016 * Math.sin(u * 29 + ph + v * 1.1) + 0.006 * Math.cos(u * 51 - v)) * (1.1 - v);
     const r = rTop + (rBot - rTop) * (1 - v) + fold;
     const rag = v < 0.11 ? (Math.sin(u * 41 + ph) * 0.5 + 0.5) * 0.07 : 0;
-    pos.setXYZ(i, Math.sin(a) * r, -len * (1 - v) + rag, -Math.cos(a) * r);
+    pos.setXYZ(i, Math.sin(a) * r, -len * (1 - v) + rag, -Math.cos(a) * r - 0.094 * (1 - v) ** 2);
   }
   g.computeVertexNormals();
   return g;
@@ -153,7 +154,7 @@ function partMat(def: ItemDef | undefined, fallback: THREE.Material) {
 }
 
 const COMMON = {
-  brass: () => lit({ color: '#7d6740', mat: MAT.gold, metalness: 0.85, roughness: 0.42 }),
+  brass: () => lit({ color: '#c89b54', mat: MAT.gold, metalness: 0.88, roughness: 0.33 }),
   iron: () => lit({ color: '#3d3f45', mat: MAT.plate, metalness: 0.85, roughness: 0.5 }),
   grip: () => lit({ color: '#24170e', mat: MAT.leather, pattern: 'noise' }),
   darkLeather: () => lit({ color: '#251810', mat: MAT.leather, pattern: 'noise', roughness: 0.75 }),
@@ -162,6 +163,30 @@ const COMMON = {
 };
 
 // ---------------------------------------------------------------- armas
+
+// Junta detalhes rígidos do mesmo material sem acrescentar uma chamada por rebite.
+function studs(points: number[][], r: number, mat: THREE.Material) {
+  return mesh(mergeGeometries(points.map(([x,y,z]) => sph(r, 7, 5).translate(x,y,z))), mat);
+}
+
+// Cada face tem uma normal própria. A faixa de luz acompanha o giro da miniatura.
+function facetedBlade(w: number, len: number) {
+  const verts: number[] = [];
+  const profile = [[-1,0],[-0.71,-0.21],[0,-0.42],[0.71,-0.21],[1,0],[0.71,0.21],[0,0.42],[-0.71,0.21]];
+  const point = (i: number, y: number, k: number) => {
+    const [x,z] = profile[i % profile.length];
+    return [x * w * k, y * len, z * w * k];
+  };
+  for (let i=0; i<profile.length; i++) {
+    const a = point(i,0,1), b = point(i+1,0,1);
+    const c = point(i,0.78,0.76), d = point(i+1,0.78,0.76);
+    verts.push(...a,...c,...b, ...b,...c,...d, ...d,...c,0,len,0);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+  geo.computeVertexNormals();
+  return geo;
+}
 
 function weaponMesh(def: ItemDef): THREE.Group | null {
   const shape = def.look?.shape ?? 'sword';
@@ -174,12 +199,19 @@ function weaponMesh(def: ItemDef): THREE.Group | null {
     const w = shape === 'greatsword' ? 0.046 : shape === 'dagger' ? 0.028 : 0.034;
     const gripL = shape === 'greatsword' ? 0.22 : shape === 'dagger' ? 0.08 : 0.12;
     const base = gripL / 2 + 0.03;
-    g.add(mesh(extrude([[-w, 0], [w, 0], [w * 0.82, L * 0.8], [0, L], [-w * 0.82, L * 0.8]], 0.008, 0.005), blade, 0, base, 0));
-    if (!fire && shape !== 'dagger') g.add(mesh(box(w * 0.32, L * 0.62, 0.02), COMMON.iron(), 0, base + L * 0.36, 0)); // sulco
-    const gm = fire ? blade : COMMON.brass();
+    g.add(mesh(facetedBlade(w, L), blade, 0, base, 0));
+    const gm = COMMON.brass();
+    if (shape !== 'dagger') {
+      const inlay = fire ? glow('#ffe79e') : COMMON.iron();
+      const diamond = [[0, 0], [w*0.19,L*0.085], [0,L*0.56], [-w*0.19,L*0.085]];
+      g.add(mesh(extrude(diamond, w*0.82, 0.0005), inlay, 0, base + L*0.03, 0));
+    }
     const gw = shape === 'dagger' ? 0.1 : shape === 'greatsword' ? 0.28 : 0.2;
-    g.add(mesh(box(gw, 0.026, 0.036), gm, 0, base - 0.005, 0));
-    for (const s of [-1, 1]) { const q = mesh(new THREE.ConeGeometry(0.018, 0.05, 6), gm, s * gw / 2, base + 0.012, 0); q.rotation.z = -s * 0.5; g.add(q); }
+    const guard = [[-0.56,0.18],[-0.43,0.02],[-0.16,-0.05],[0,-0.15],[0.16,-0.05],[0.43,0.02],[0.56,0.18],[0.36,0.11],[0.13,0.09],[0,0.2],[-0.13,0.09],[-0.36,0.11]];
+    g.add(mesh(extrude(guard.map(([x,y]) => [x*gw,y*gw]),0.03,0.003),gm,0,base-0.009,0));
+    const gem = mesh(new THREE.OctahedronGeometry(0.023), fire ? blade : lookMaterial('gold','#b03126'),0,base,0);
+    gem.scale.set(0.82,1.35,1.18);
+    g.add(gem);
     g.add(mesh(cyl(0.016, 0.018, gripL, 8), COMMON.grip(), 0, 0, 0));
     for (let i = 0; i < 3; i++) g.add(mesh(new THREE.TorusGeometry(0.019, 0.004, 4, 10), gm, 0, -gripL / 2 + gripL * (0.25 + i * 0.25), 0).rotateX(Math.PI / 2));
     g.add(mesh(sph(0.028, 8, 6), gm, 0, -gripL / 2 - 0.022, 0));
@@ -220,7 +252,11 @@ function weaponMesh(def: ItemDef): THREE.Group | null {
       const claw = segment(new THREE.Vector3(0, 1.1, 0), new THREE.Vector3(Math.cos(a) * 0.06, 1.25, Math.sin(a) * 0.06), 0.014, 0.006, wood);
       g.add(claw);
     }
-    const orb = mesh(sph(0.05, 10, 8), glow('#8fb0ff', MAT.fire), 0, 1.2, 0);
+    const brass = COMMON.brass();
+    g.add(mesh(new THREE.TorusGeometry(0.086,0.007,6,24),brass,0,1.21,0));
+    g.add(mesh(lathe([[0.023,1.02],[0.032,1.04],[0.026,1.10],[0.048,1.14]],12),brass));
+    const orb = mesh(new THREE.OctahedronGeometry(0.048), glow('#88d7ff', MAT.fire), 0, 1.21, 0);
+    orb.scale.y = 1.57;
     orb.castShadow = false;
     g.add(orb);
     g.userData.orb = orb;
@@ -240,11 +276,19 @@ function shieldMesh(def: ItemDef): THREE.Group {
   const heater = [[-0.17, 0.21], [0.17, 0.21], [0.17, 0.03], [0.12, -0.13], [0, -0.25], [-0.12, -0.13], [-0.17, 0.03]];
   g.add(mesh(extrude(heater, 0.024, 0.008), face));
   g.add(mesh(extrude(heater.map(([x, y]) => [x * 1.07, y * 1.07 + 0.003]), 0.012, 0.004), rim, 0, 0, -0.008));
-  g.add(mesh(sph(0.045, 10, 6), rim, 0, 0.02, 0.018));
-  // brasão: faixa cruzada em vermelho-sangue
-  const heraldry = lit({ color: '#5a1414', mat: MAT.cloth });
-  g.add(mesh(box(0.05, 0.36, 0.006), heraldry, 0, -0.02, 0.017));
-  g.add(mesh(box(0.28, 0.05, 0.006), heraldry, 0, 0.09, 0.017));
+  // Sol de bronze sobre campo carmesim
+  const brass = COMMON.brass();
+  const field = heater.map(([x,y]) => [x*0.83,y*0.85]);
+  g.add(mesh(extrude(field,0.003,0.001),lit({color:'#731e26',mat:MAT.leather}),0,0,0.022));
+  const sun = Array.from({ length: 24 }, (_,i) => {
+    const angle = i * Math.PI / 12;
+    const radius = i%2 ? 0.053 : i%6 ? 0.086 : 0.119;
+    return [Math.sin(angle)*radius, Math.cos(angle)*radius];
+  });
+  g.add(mesh(extrude(sun,0.005,0.001),brass,0,0.019,0.028));
+  g.add(mesh(sph(0.043,16,10),rim,0,0.019,0.031));
+  g.add(mesh(new THREE.TorusGeometry(0.046,0.005,6,24),brass,0,0.019,0.035));
+  g.add(studs(heater.map(([x,y]) => [x*0.93,y*0.93,0.022]),0.009,brass));
   return g;
 }
 
@@ -301,7 +345,7 @@ export function buildCreature(c: Creature): Figure {
       // leve brilho próprio: personagens continuam legíveis mesmo no escuro
       const sm = m as THREE.MeshStandardMaterial;
       if (sm.isMeshStandardMaterial && sm.emissive.getHex() === 0) {
-        sm.emissive.copy(sm.color).multiplyScalar(c.dead ? 0.04 : 0.2);
+        sm.emissive.copy(sm.color).multiplyScalar(c.dead ? 0.035 : 0.14 - sm.metalness * 0.075);
         sm.userData.baseEmissive = sm.emissive.clone();
       }
     }
@@ -399,7 +443,11 @@ function buildHumanoid(c: Creature, F: Figure) {
   // ---- armaduras e roupas
   if (cm === 'cloth') {
     // túnica até o chão, com dobras
-    const skirt = foldGeom(lathe([[0.112 * bw, legL + 0.05], [0.13 * bw, legL - 0.1], [0.17 * bw, legL * 0.5], [0.22 * bw, 0.08], [0.232 * bw, 0.015]], 22), 9, 0.07, 0, legL);
+    const skirt = foldGeom(lathe([[0.112 * bw, legL + 0.05], [0.13 * bw, legL - 0.1], [0.17 * bw, legL * 0.5], [0.22 * bw, 0.08], [0.232 * bw, 0.015]].reverse(), 32), 9, 0.07, 0, legL);
+    const hem = foldGeom(lathe([[0.226*bw, 0.068], [0.232*bw,0.048],[0.231*bw,0.039]].reverse(),32),9,0.07,0,legL);
+    const trim = mesh(hem, brass);
+    trim.scale.z = 0.85;
+    F.body.add(trim);
     const sk = mesh(skirt, chestM!);
     sk.scale.z = 0.85;
     F.body.add(sk);
@@ -418,6 +466,20 @@ function buildHumanoid(c: Creature, F: Figure) {
     faulds.scale.z = 0.78;
     (faulds.material as THREE.Material).side = THREE.DoubleSide;
     F.body.add(faulds);
+    const flutes = [0,1,2].map(i => {
+      const r = (0.125 + 0.012*i)*bw;
+      return lathe([[r+0.017,0],[r+0.016,0.008],[r,0.049]],24)
+        .scale(1,1,0.79).translate(0,legL - i*0.047,0);
+    });
+    F.body.add(mesh(mergeGeometries(flutes),chestM!));
+    const crest = [[-0.115,0.032],[-0.045,0.012],[0,0.041],[0.045,0.012],[0.115,0.032],[0.045,-0.013],[0,-0.063],[-0.045,-0.013]];
+    const relief = extrude(crest,0.009,0.002);
+    const pos = relief.attributes.position;
+    for(let i=0;i<pos.count;i++) pos.setZ(i,pos.getZ(i)-2.6*pos.getX(i)**2);
+    relief.computeVertexNormals();
+    const eagle = mesh(relief,brass,0,ty+torsoH*0.72,frontZ+0.011);
+    eagle.scale.set(bw,sy,bw);
+    F.body.add(eagle);
     F.body.add(mesh(box(0.016, torsoH * 0.55, 0.02), chestM!, 0, ty + torsoH * 0.5, frontZ + 0.004)); // quilha do peitoral
     F.body.add(mesh(cyl(0.068 * bw, 0.092 * bw, 0.07, 14), chestM!, 0, neckY - 0.005, 0)); // gorjal
   }
@@ -451,6 +513,9 @@ function buildHumanoid(c: Creature, F: Figure) {
       const p1 = mesh(dome(0.088 * bw, 0.5, 14, 6), chestM!, 0, 0.012, 0);
       p1.scale.set(1.15, 0.8, 1);
       p1.rotation.z = -side * 0.4;
+      const piping = mesh(new THREE.TorusGeometry(0.088*bw,0.0055,6,22),brass);
+      piping.rotation.x = Math.PI/2;
+      p1.add(piping);
       arm.add(p1);
       const p2 = mesh(dome(0.078 * bw, 0.45, 14, 5), chestM!, side * 0.012, -0.035, 0);
       p2.scale.set(1.12, 0.75, 0.96);
@@ -516,13 +581,22 @@ function buildHumanoid(c: Creature, F: Figure) {
     const nose = mesh(new THREE.ConeGeometry(headR * (goblin ? 0.2 : 0.13), headR * (goblin ? 0.95 : 0.36), 6), skin, 0, -headR * 0.1, headR * (goblin ? 1.2 : 0.98));
     nose.rotation.x = Math.PI / 2;
     headG.add(nose);
-    const brow = mesh(box(headR * 1.35, headR * (orc ? 0.24 : 0.15), headR * 0.3), skin, 0, headR * 0.24, headR * 0.76);
-    brow.rotation.x = 0.25;
-    headG.add(brow);
+    // Arcadas e boca esculpidas acompanham o giro da cabeça.
+    for (const side of [-1,1]) {
+      const brow = mesh(sph(headR,10,6),hairM,side*headR*0.39,headR*0.245,headR*0.91);
+      brow.scale.set(0.30,orc ? 0.093 : 0.056,0.065);
+      brow.rotation.z = side * 0.19;
+      brow.rotation.y = side * 0.42;
+      headG.add(brow);
+    }
+    const lip = mesh(sph(headR,10,6),lit({color:grim(L.skin,0.86,0.31),mat:MAT.skin}),0,-headR*0.415,headR*0.878);
+    lip.scale.set(0.28,0.034,0.045);
+    headG.add(lip);
     // olhos: monstros brilham no escuro
     const eyeMat = goblin ? glow('#ffcf3a', MAT.fire) : orc ? glow('#ff4a2a', MAT.fire) : lit({ color: '#0d0d0d', mat: MAT.default });
     for (const ex of [-0.034, 0.034]) {
-      const e = mesh(sph(goblin ? 0.017 : 0.012, 6, 4), eyeMat, ex * (goblin ? 1.2 : 1), headR * 0.08, headR * 0.86);
+      const e = mesh(sph(goblin ? 0.017 : 0.012, 6, 4), eyeMat, ex * (goblin ? 1.2 : 1), headR * 0.08, headR * 0.923);
+      e.scale.set(1.06,0.68,0.78);
       e.castShadow = false;
       headG.add(e);
     }
@@ -545,6 +619,12 @@ function buildHumanoid(c: Creature, F: Figure) {
     const cap = mesh(dome(headR * 1.08, 0.52), hairM, 0, 0.012, -0.012);
     cap.rotation.x = -0.18;
     headG.add(cap);
+    const locks = Array.from({length:13},(_,i)=>{
+      const a = (i-6)*0.44, back = (1-Math.cos(a))*0.5;
+      return sph(headR,8,6).scale(0.29,0.34+0.36*back+0.075*Math.sin(i*7),0.28)
+        .rotateZ(0.28).translate(0,headR*(0.71-0.68*back),headR*0.76).rotateY(a);
+    });
+    headG.add(mesh(mergeGeometries(locks),hairM));
     if (style === 1 && !orc && !goblin) {
       const long = mesh(new THREE.CylinderGeometry(headR * 1.02, headR * 1.2, headR * 2.4, 14, 1, true, Math.PI - 1.2, 2.4), hairM, 0, -headR * 0.7, -0.005);
       (long.material as THREE.Material).side = THREE.DoubleSide;
@@ -572,6 +652,9 @@ function buildHumanoid(c: Creature, F: Figure) {
         cheek.rotation.y = s * 0.35;
         headG.add(cheek);
       }
+      headG.add(mesh(new THREE.TorusGeometry(headR*1.17,0.006,6,24),brass,0,-headR*0.06,0).rotateX(Math.PI/2));
+      const ridge = new THREE.TorusGeometry(headR*1.17,0.009,6,20,Math.PI);
+      headG.add(mesh(ridge,brass).rotateY(Math.PI/2));
       if (c.boss) for (const s of [-1, 1]) {
         const horn = mesh(tube([[s * headR, headR * 0.4, 0], [s * headR * 1.9, headR * 0.9, -0.02], [s * headR * 2.1, headR * 2.0, -0.06]], 0.016, 10, 5), lookMaterial('bone', '#d9cfb8'));
         headG.add(horn);
@@ -613,7 +696,7 @@ function buildHumanoid(c: Creature, F: Figure) {
   // ---- capa (dark fantasy): heróis, chefes e parte dos NPCs
   const wantsCloak = !goblin && cm !== 'cloth' && (!skel || !!c.boss) && (c.kind === 'pc' || !!c.boss || H % 3 !== 0);
   if (wantsCloak) {
-    const color = c.boss ? '#6a1014' : CLOAKS[(H >> 3) % CLOAKS.length];
+    const color = c.boss ? '#6a1014' : CLOAKS[(H >>> 3) % CLOAKS.length];
     const cm2 = lit({ color, mat: MAT.cloth, pattern: 'noise', side: THREE.DoubleSide });
     const top = shoulderY + 0.03;
     const cape = new THREE.Group();

@@ -32,32 +32,60 @@ export interface LitOpts {
 function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number, pattern: Pattern, hasNormal: boolean, flag: { value: number }, emit = 1, transparent = false) {
   shader.uniforms.uMatId = { value: matId };
   shader.uniforms.uObjFlag = flag; // 128 = criatura
-  shader.vertexShader = shader.vertexShader
-    .replace('void main() {', 'varying vec3 vWPos;\nvoid main() {')
-    .replace('#include <project_vertex>', `#include <project_vertex>
-      #ifdef USE_INSTANCING
-        vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
-      #else
-        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-      #endif`);
+  // As texturas das peças giram com os ossos em vez de deslizarem sobre eles.
+  shader.vertexShader = shader.vertexShader.replace('void main() {',
+    'varying vec3 vLocal;\nvoid main() {\n vLocal = position;');
   const patternCode: Record<Pattern, string> = {
     none: '',
-    noise: 'diffuseColor.rgb *= 0.75 + 0.5 * fbm(vWPos.xz * 2.0 + vWPos.y);',
-    blocks: `{ vec3 q = vWPos * vec3(2.2, 3.0, 2.2); float row = floor(q.y);
+    noise: 'diffuseColor.rgb *= 0.75 + 0.5 * fbm(vLocal.xz * 2.0 + vLocal.y);',
+    blocks: `{ vec3 q = vLocal * vec3(2.2, 3.0, 2.2); float row = floor(q.y);
       vec2 bq = vec2(q.x + q.z + row * 0.5, q.y); vec2 fq = fract(bq);
       float mortar = smoothstep(0.0, 0.08, fq.x) * smoothstep(0.0, 0.1, fq.y) * smoothstep(1.0, 0.92, fq.x);
       diffuseColor.rgb *= (0.35 + 0.65 * mortar) * (0.7 + 0.6 * h21(floor(bq)));
-      diffuseColor.rgb *= 0.8 + 0.4 * fbm(vWPos.xz * 3.0 + vWPos.y * 2.0); }`,
+      diffuseColor.rgb *= 0.8 + 0.4 * fbm(vLocal.xz * 3.0 + vLocal.y * 2.0); }`,
     bricks: '',
-    planks: `{ float f = fract(vWPos.x * 3.0); diffuseColor.rgb *= (0.5 + 0.5 * smoothstep(0.0, 0.12, f)) * (0.8 + 0.4 * h21(vec2(floor(vWPos.x * 3.0), 0.0))); }`,
-    bark: 'diffuseColor.rgb *= 0.6 + 0.6 * vnoise(vec2(atan(vWPos.x, vWPos.z) * 6.0, vWPos.y * 14.0));',
-    rings: `{ vec2 q = vec2(atan(vWPos.x - floor(vWPos.x), vWPos.z - floor(vWPos.z)) * 3.0, vWPos.y * 28.0);
-      diffuseColor.rgb *= 0.55 + 0.7 * step(0.35, fract(q.y + 0.5 * step(0.5, fract(q.x))));}`,
-    scales: 'diffuseColor.rgb *= 0.7 + 0.5 * step(0.5, fract(vWPos.y * 18.0 + 0.5 * step(0.5, fract(vWPos.x * 9.0))));',
+    planks: `{ float f = fract(vLocal.x * 3.0); diffuseColor.rgb *= (0.5 + 0.5 * smoothstep(0.0, 0.12, f)) * (0.8 + 0.4 * h21(vec2(floor(vLocal.x * 3.0), 0.0))); }`,
+    bark: 'diffuseColor.rgb *= 0.6 + 0.6 * vnoise(vec2(atan(vLocal.x, vLocal.z) * 6.0, vLocal.y * 14.0));',
+    rings: `{
+      vec2 st = vec2((vLocal.x + vLocal.z * 0.72) * 34., vLocal.y * 48.);
+      float fade = 1. - smoothstep(0.35, 1.45, length(fwidth(st)));
+      st.x += 0.5 * mod(floor(st.y), 2.);
+      vec2 cell = fract(st) - 0.5;
+      float link = 1. - smoothstep(0.035,0.16,abs(length(cell * vec2(1.,0.85)) - 0.34));
+      diffuseColor.rgb *= mix(0.83,0.34 + link * (0.89 + cell.y),fade);
+    }`,
+    scales: 'diffuseColor.rgb *= 0.7 + 0.5 * step(0.5, fract(vLocal.y * 18.0 + 0.5 * step(0.5, fract(vLocal.x * 9.0))));',
   };
   shader.fragmentShader = shader.fragmentShader
-    .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;\nuniform float uMatId;\nuniform float uObjFlag;\nvarying vec3 vWPos;\n${NOISE}\nvoid main() {`)
+    .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;\nuniform float uMatId;\nuniform float uObjFlag;\nvarying vec3 vLocal;\n${NOISE}\nvoid main() {`)
     .replace('#include <color_fragment>', `#include <color_fragment>\n${patternCode[pattern]}`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      ${hasNormal ? `
+        vec2 grainUV = vec2(vLocal.x + vLocal.z * 0.63, vLocal.y + vLocal.z * 0.29);
+        float detail = 1. - smoothstep(0.003,0.022,length(fwidth(grainUV)));
+        if (uMatId == ${MAT.plate}. || uMatId == ${MAT.gold}.) {
+          float polish = vnoise(grainUV * vec2(170., 12.)) - 0.5;
+          float patina = vnoise(grainUV * 18.) - 0.5;
+          roughnessFactor = clamp(roughnessFactor + 0.17 * patina + 0.15 * polish * detail, 0.18, 0.76);
+          diffuseColor.rgb *= 1. + patina * 0.22;
+        } else if (uMatId == ${MAT.leather}.) {
+          float pores = vnoise(grainUV * 140.);
+          diffuseColor.rgb *= 1. + (pores - 0.5) * detail * 0.54;
+          roughnessFactor = 0.58 + detail * (pores - 0.5) * 0.28;
+        } else if (uMatId == ${MAT.cloth}. || uMatId == ${MAT.hair}. || uMatId == ${MAT.fur}.) {
+          float threads = vnoise(grainUV * vec2(125., 14.));
+          diffuseColor.rgb *= 1. + (threads - 0.5) * detail * 0.42;
+        }` : ''}
+    `)
+    .replace('#include <opaque_fragment>', `
+      ${hasNormal ? `
+        // Reflexo rasante de fibras e luz de recorte nas miniaturas.
+        if (uObjFlag >= 128.) {
+          float edge = pow(1. - clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+          vec3 fabric = (uMatId == ${MAT.cloth}. || uMatId == ${MAT.fur}.) ? diffuseColor.rgb * 0.48 : vec3(0.);
+          outgoingLight += (fabric + vec3(0.025,0.038,0.057)) * edge;
+        }` : ''}
+      #include <opaque_fragment>`)
     .replace('#include <dithering_fragment>', `#include <dithering_fragment>
       ${emit !== 1 ? `gl_FragColor.rgb *= ${emit.toFixed(2)};` : ''}
       gInfo = ${transparent ? 'vec4(0.0)' : `vec4(${hasNormal ? 'normal.xy' : 'vec2(0.0, 1.0)'}, uObjFlag, uMatId)`};`);
@@ -137,7 +165,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
         varying vec3 vWPos;
         ${NOISE}
         ${TEX_GLSL}
-        float gMat; float gFlags; float gH; float gRough; float gUseN; vec3 gNW;
+        float gPool; float gMat; float gFlags; float gH; float gRough; float gUseN; vec3 gNW;
         float tileAt(vec2 p){ ivec2 c = clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1);
           if (p.x < 0.0 || p.y < 0.0 || p.x >= uMapSize.x || p.y >= uMapSize.y) return 0.0;
           return floor(texelFetch(tTiles, c, 0).r * 255.0 + 0.5); }
@@ -244,8 +272,12 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
           }
           // chuva: tudo escurece um pouco e fica mais liso (reflete as luzes)
           float wet = uWet * wetK;
-          c *= 1.0 - 0.35 * wet;
-          gRough = mix(gRough, min(gRough, wetR), wet);
+          // Poças irregulares sobre pedra e barro. A lâmina de água
+          // suaviza a normal do piso e mostra o céu em ângulo rasante.
+          gPool = wet * (t > 1.5 && t < 3.5 ? 1. : 0.) *
+            smoothstep(0.57, 0.69, n * 0.77 + n2 * 0.23);
+          c *= 1.0 - 0.28 * wet - 0.25 * gPool;
+          gRough = mix(mix(gRough, min(gRough, wetR), wet), 0.095, gPool);
           // borda do mapa some no escuro em vez de cortar seco
           float ed = min(min(p.x, uMapSize.x - p.x), min(p.y, uMapSize.y - p.y));
           c *= smoothstep(0.0, 1.6, ed);
@@ -268,6 +300,16 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
             float det = dot(sx, r1);
             vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
             normal = normalize(abs(det) * normal - grad);
+          }
+          if (gMat == ${MAT.water}. || gPool > 0.0) {
+            vec2 p = vWPos.xz;
+            vec2 wave = vec2(sin(dot(p,vec2(7.,4.)) + uTime*1.9),
+                             cos(dot(p,vec2(-3.,8.)) - uTime*1.45));
+            wave += 0.42 * sin(p.yx * 19. + wave + uTime*2.3);
+            bool river = gMat == ${MAT.water}.;
+            wave *= river ? 0.085 : 0.028;
+            vec3 ripple = normalize(mat3(viewMatrix)*vec3(wave.x,1.,wave.y));
+            normal = normalize(mix(normal,ripple,river ? 1. : 0.96 * gPool));
           }
         }`)
       // no chão, rg guarda a posição dentro do quadrado: o acabamento acha as linhas da grade exatamente

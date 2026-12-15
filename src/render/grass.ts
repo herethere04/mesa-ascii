@@ -67,9 +67,9 @@ function grassMaterial(u: GroundUniforms) {
         void main() {`)
       // base escura (sombra entre as folhas), ponta mais clara
       .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb *= mix(0.22, 1.05, vH) * (1.0 - 0.3 * uWet);`)
+        diffuseColor.rgb *= mix(0.19, 1.32, vH * vH * (3.0 - 2.0 * vH)) * (1.0 - 0.3 * uWet);`)
       // luz como a do chão (as folhas são finas demais para ter lado escuro)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize((viewMatrix * vec4(0.25 * sin(vWPos.x * 11.0) * vH, 1.0, 0.25 * cos(vWPos.z * 10.0) * vH, 0.0)).xyz);')
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
         vec4 ov = texelFetch(tOverlay, clamp(ivec2(floor(vWPos.xz)), ivec2(0), ivec2(uMapSize) - 1), 0);
         float fl = 64.0 + step(0.5, ov.r) * 4.0 + step(0.5, ov.g) * 8.0 + step(0.5, ov.b) * 16.0 + step(0.5, ov.a) * 32.0;

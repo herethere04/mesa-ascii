@@ -33,6 +33,8 @@ export class PostFX {
   private bloomB: THREE.WebGLRenderTarget;
   private bloomC: THREE.WebGLRenderTarget;
   private bloomD: THREE.WebGLRenderTarget;
+  private atmosphere: THREE.ShaderMaterial;
+  private lightField: THREE.WebGLRenderTarget;
   private ldr: THREE.WebGLRenderTarget;
   private bright: THREE.ShaderMaterial;
   private blur: THREE.ShaderMaterial;
@@ -69,9 +71,63 @@ export class PostFX {
         outColor = vec4(s, 1.0);
       }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
 
+    // Meia resolução. O mesmo mapa de sombras que ilumina o chão determina
+    // onde o sol atravessa a névoa. A oclusão usa distâncias em unidades do mapa.
+    this.lightField = new THREE.WebGLRenderTarget(4, 4, opt);
+    this.atmosphere = pass(/* glsl */ `
+      uniform sampler2D tDepth;
+      uniform highp sampler2DShadow tShadow;
+      uniform mat4 uInvVP, uShadow;
+      uniform vec3 uCamPos;
+      uniform vec2 uRes;
+      uniform float uFocal, uShafts;
+      vec3 at(vec2 uv) {
+        float z = texture(tDepth, uv).r;
+        vec4 p = uInvVP * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+        return p.xyz / p.w;
+      }
+      void main(){
+        vec3 p = at(vUv), eye = uCamPos - p;
+        float dist = max(0.01, length(eye));
+        vec3 n = normalize(cross(dFdx(p), dFdy(p)) + vec3(0., 1e-10, 0.));
+        if (dist > 150.) { outColor = vec4(1., 0., 0., dist); return; }
+        float noise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
+        float angle = 6.283185 * noise;
+        vec2 dir = vec2(cos(angle), sin(angle));
+        float radius = clamp(0.20 * uRes.y * uFocal / dist, 3., 52.);
+        float occ = 0.;
+        for (int i=0; i<12; ++i) {
+          float r = (float(i)+0.5)/12.;
+          vec3 delta = at(vUv + dir * (1.4 + radius*r*r) / uRes) - p;
+          float d = max(length(delta), 0.001);
+          occ += max(dot(n,delta)/d - 0.12, 0.) * (1. - smoothstep(0.05, 0.52, d));
+          dir = mat2(-0.73737,0.67549,-0.67549,-0.73737) * dir;
+        }
+        float scatter = 0.;
+        if (uShafts > 0.) {
+          float len = min(dist, 7.);
+          vec3 end = eye * (len / dist);
+          vec3 origin = (uShadow * vec4(p,1.)).xyz;
+          vec3 stepShadow = mat3(uShadow) * end;
+          for (int i=0; i<10; ++i) {
+            float t = (float(i) + noise) * 0.1;
+            vec3 coord = origin + t * stepShadow;
+            float density = max(0., 1. - (p.y + t * end.y) * 0.19);
+            scatter += texture(tShadow, coord) * density;
+          }
+          scatter *= len * 0.0142857;
+        }
+        outColor = vec4(max(0.39, 1. - occ * 0.205), scatter, 0., dist);
+      }`, {
+        tDepth: { value: src.depthTexture }, tShadow: { value: null },
+        uShadow: { value: new THREE.Matrix4() }, uFocal: { value: 1 },
+      });
     this.comp = pass(/* glsl */ `
       uniform sampler2D tColor, tInfo, tDepth, tVis, tBloomA, tBloomB;
       uniform vec2 uRes, uMapSize;
+      uniform sampler2D tField;
+      uniform vec3 uSun;
+      uniform float uShafts;
       uniform float uTime, uRain, uGrid, uExposure, uVisMode, uBloom, uFlash, uDusk, uMist, uMistH;
       uniform vec3 uCamPos, uMistColor;
       uniform mat4 uInvVP;
@@ -166,6 +222,26 @@ export class PostFX {
         vec4 wp = worldAt(vUv);
         vec3 hdr = texture(tColor, vUv).rgb * uExposure * (1.0 + uFlash * 2.5);
         vec3 glow = texture(tBloomA, vUv).rgb * 0.55 + texture(tBloomB, vUv).rgb * 0.85;
+        if (wp.w > 0.5) {
+          // Reconstrução bilateral: o chão não empresta sombra ao contorno da figura.
+          vec2 uv = vUv * vec2(textureSize(tField, 0)) - 0.5;
+          vec2 f = fract(uv);
+          float dist = length(wp.xyz - uCamPos);
+          vec2 field = vec2(0.025, 0.0);
+          float weights = 0.025;
+          for (int i=0; i<4; ++i) {
+            vec2 offset = vec2(i%2, i/2);
+            vec4 tap = texture(tField, (floor(uv)+offset+0.5) / vec2(textureSize(tField,0)));
+            vec2 w = mix(1.0-f, f, offset);
+            float slope = (tap.a - dist) / (0.045 + 0.006 * dist);
+            float weight = w.x * w.y / (1. + slope*slope);
+            field += weight * tap.rg;
+            weights += weight;
+          }
+          field /= weights;
+          hdr *= mix(field.r, 1., smoothstep(0.5,1.2,max(hdr.r,max(hdr.g,hdr.b))));
+          hdr += uSun * uShafts * field.g * (0.38 + 0.62 * smoothstep(3., 18., dist));
+        }
         hdr += glow * uBloom;
         vec3 rc = aces(hdr);
         rc = applyMist(rc, wp, aces(glow * 1.5) * (1.0 + uFlash * 3.0));
@@ -198,7 +274,7 @@ export class PostFX {
 
         // gradação dark fantasy: menos saturação, sombras frias, luzes quentes, contraste suave
         float gl = dot(rc, vec3(0.299, 0.587, 0.114));
-        rc = mix(vec3(gl), rc, 0.86);
+        rc = mix(vec3(gl), rc, 0.94);
         rc *= mix(vec3(0.90, 0.95, 1.08), vec3(1.06, 1.0, 0.9), smoothstep(0.03, 0.5, gl));
         rc = mix(rc, rc * vec3(1.08, 0.92, 0.86), uDusk * 0.5);
         rc = rc * rc * (3.0 - 2.0 * rc) * 0.35 + rc * 0.65;
@@ -237,6 +313,9 @@ export class PostFX {
       }`, {
       tColor: { value: src.textures[0] },
       tInfo: { value: src.textures[1] },
+      tField: { value: this.lightField.texture },
+      uSun: { value: new THREE.Color() },
+      uShafts: { value: 0 },
       tDepth: { value: src.depthTexture },
       tVis: { value: null },
       tBloomA: { value: this.bloomA.texture },
@@ -258,6 +337,7 @@ export class PostFX {
       uInvVP: { value: new THREE.Matrix4() },
     });
     this.u = this.comp.uniforms;
+    for (const k of ['uInvVP', 'uCamPos', 'uRes', 'uShafts']) this.atmosphere.uniforms[k] = this.u[k];
 
     // FXAA (versão compacta do algoritmo de Timothy Lottes) + vinheta + granulação
     this.fxaa = pass(/* glsl */ `
@@ -283,12 +363,12 @@ export class PostFX {
           col = (lB < lMin || lB > lMax) ? a : b;
         }
         vec2 v = vUv - 0.5;
-        col *= 1.0 - dot(v, v) * 0.75;
+        col *= 1.0 - dot(v, v) * 0.54;
         float n = h21(gl_FragCoord.xy + fract(uTime * 7.31) * 113.0) - 0.5;
         float l = dot(col, vec3(0.333));
         col += n * uGrain * smoothstep(0.0, 0.12, l) * (1.0 - l * 0.6);
         outColor = vec4(col, 1.0);
-      }`, { tSrc: { value: this.ldr.texture }, uTexel: { value: new THREE.Vector2() }, uTime: { value: 0 }, uGrain: { value: 0.028 } });
+      }`, { tSrc: { value: this.ldr.texture }, uTexel: { value: new THREE.Vector2() }, uTime: { value: 0 }, uGrain: { value: 0.014 } });
 
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.comp);
     this.quad.frustumCulled = false;
@@ -298,6 +378,7 @@ export class PostFX {
   setSize(w: number, h: number) {
     const hw = Math.max(1, Math.floor(w / 2)), hh = Math.max(1, Math.floor(h / 2));
     const qw = Math.max(1, Math.floor(w / 6)), qh = Math.max(1, Math.floor(h / 6));
+    this.lightField.setSize(hw, hh);
     this.bloomA.setSize(hw, hh);
     this.bloomB.setSize(hw, hh);
     this.bloomC.setSize(qw, qh);
@@ -324,7 +405,12 @@ export class PostFX {
     this.draw(this.blur, dst);
   }
 
-  render(time: number) {
+  render(time: number, shadow: THREE.DirectionalLightShadow, focal: number) {
+    const atm = this.atmosphere.uniforms;
+    atm.tShadow.value = shadow.map?.depthTexture;
+    atm.uShadow.value = shadow.matrix;
+    atm.uFocal.value = focal;
+    this.draw(this.atmosphere, this.lightField);
     this.bright.uniforms.uExposure.value = this.u.uExposure.value;
     // brilho: metade da resolução -> borrão -> sexto da resolução -> borrão largo
     this.draw(this.bright, this.bloomA);
@@ -339,7 +425,8 @@ export class PostFX {
   }
 
   dispose() {
-    for (const t of [this.bloomA, this.bloomB, this.bloomC, this.bloomD, this.ldr]) t.dispose();
-    for (const m of [this.bright, this.blur, this.comp, this.fxaa]) m.dispose();
+    this.quad.geometry.dispose();
+    for (const t of [this.bloomA, this.bloomB, this.bloomC, this.bloomD, this.lightField, this.ldr]) t.dispose();
+    for (const m of [this.bright, this.blur, this.comp, this.atmosphere, this.fxaa]) m.dispose();
   }
 }
