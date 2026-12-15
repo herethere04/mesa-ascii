@@ -1,0 +1,237 @@
+use crate::board::buffer;
+use std::sync::OnceLock;
+
+type Tracks = [Vec<[f64; 11]>; 5];
+static CLIPS: OnceLock<Tracks> = OnceLock::new();
+fn mix(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+#[no_mangle]
+pub extern "C" fn pose(
+    dt: f64,
+    t: f64,
+    distance: f64,
+    attack: f64,
+    cast: f64,
+    hit: f64,
+    legs: usize,
+    human: bool,
+) {
+    let curves = CLIPS.get_or_init(|| {
+        let src = json::parse(include_str!("../../src/render/fx/motion.json")).unwrap();
+        ["jog", "hit", "cast", "swing", "idle"].map(|key| {
+            src[key]
+                .members()
+                .map(|frame| std::array::from_fn(|i| frame[i].as_f64().unwrap()))
+                .collect()
+        })
+    });
+    let sample = |key: usize, f: f64, c: usize| {
+        let track = &curves[key];
+        let x = f.clamp(0., 1.) * ((track.len() - 1) as f64);
+        let i = (x as usize).min(track.len() - 2);
+        mix(track[i][c], track[i + 1][c], x - i as f64)
+    };
+    buffer(|out| {
+        let walk = distance > 0.;
+        let w = mix(
+            out[0],
+            if walk { 1. } else { 0. },
+            1. - (-dt * if walk { 17. } else { 12. }).exp(),
+        );
+        let phase = (out[1] + distance / 2.12) % 1.;
+        let lean = out[2];
+        let seed = out[3];
+        let idle = (t * 0.33 + seed) % 1.;
+        let breath = (idle * 6.283185).sin();
+        out[0] = w;
+        out[1] = phase;
+        if !human {
+            for i in 0..legs {
+                let offset = if legs == 4 {
+                    if i == 0 || i == 3 {
+                        0.
+                    } else {
+                        std::f64::consts::PI
+                    }
+                } else {
+                    i as f64 * 2.48
+                };
+                out[10 + i] = (phase * 6.283185 + offset).sin() * w * 0.37;
+            }
+            out[4] = 1. + breath * 0.009;
+            out[5] = w * (phase * 12.566).sin().abs() * 0.037;
+            return;
+        }
+        let swing = 1. - attack;
+        let slash = (std::f64::consts::PI * swing).sin();
+        let charge = ((0.65 - cast) / 0.32).clamp(0., 1.);
+        let magic = (cast * 4.5).min(1.);
+        let recoil = sample(1, 1. - hit, 10) - curves[1][0][10];
+        let turn = sample(0, phase, 9) * w;
+        out[2] = turn * 0.26 + sample(3, swing, 9) * slash * 0.44
+            - magic * (sample(2, charge, 9) - 0.32) * 0.39;
+        out[3] = lean - 0.66 * recoil * hit + 0.045 * w + slash * 0.09;
+        out[4] = 1. + 0.006 * breath * (1. - w);
+        out[5] = w * (sample(0, phase, 8) - 0.74).max(0.) * 0.29;
+        out[6] = (1. - w) * 0.13 * (t * 0.6 + seed * 6.).sin() - out[2] * 0.58;
+        out[7] = 0.055 + 0.035 * breath + w * (0.32 + 0.047 * (phase * 12.566).sin());
+        out[8] = -turn * 0.1 + 0.022 * (t * 2. + seed * 8.).sin();
+        for i in 0..2 {
+            let c = i * 4;
+            let at = 10 + i * 5;
+            out[at] = mix(-0.04, sample(0, phase, c) * 0.72, w);
+            out[at + 1] = mix(0.08, sample(0, phase, c + 1) * 0.72, w);
+            let rest = (sample(4, idle, c + 2) - 0.28) * 0.6;
+            let mut arm = mix(rest, (sample(0, phase, c + 2) - 0.48) * 0.69, w);
+            let mut elbow = mix(
+                sample(4, idle, c + 3) * 0.59,
+                sample(0, phase, c + 3) * 0.52,
+                w,
+            );
+            arm += (sample(1, 1. - hit, c + 2) - curves[1][0][c + 2]) * hit;
+            if magic > 0. {
+                arm = mix(
+                    arm,
+                    sample(2, charge, 2) * if i == 1 { 0.92 } else { 0.47 },
+                    magic,
+                );
+                elbow = mix(elbow, -0.28, magic);
+            } else if attack > 0. {
+                arm -= slash
+                    * if i == 1 {
+                        1.32 + 0.58 * (swing * std::f64::consts::PI).cos()
+                    } else {
+                        0.36
+                    };
+                if i == 1 {
+                    elbow = mix(elbow, sample(3, swing, 7).min(-0.08), slash)
+                }
+            }
+            out[at + 2] = arm;
+            out[at + 3] = elbow;
+            out[at + 4] = if i == 1 {
+                slash * (0.83 - 1.55 * swing)
+            } else {
+                0.
+            };
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn camera(az: f64, pitch: f64, dist: f64, x: f64, z: f64) {
+    buffer(|b| {
+        let cp = pitch.cos() * dist;
+        b[0] = x - az.sin() * cp;
+        b[1] = pitch.sin() * dist;
+        b[2] = z - az.cos() * cp;
+    });
+}
+
+// Monta textura RGBA e lista compacta de instâncias na ordem da grade.
+#[no_mangle]
+pub extern "C" fn terrain(n: usize) -> usize {
+    let mut count = 0;
+    buffer(|b| {
+        let (codes, rest) = b.split_at_mut(n);
+        let (texture, walls) = rest.split_at_mut(n * 4);
+        texture.fill(0.);
+        for (i, &code) in codes.iter().enumerate() {
+            texture[i * 4] = match code as u32 {
+                103 => 1.,
+                100 => 2.,
+                115 => 3.,
+                119 => 4.,
+                98 => 5.,
+                35 => {
+                    walls[count] = i as f64;
+                    count += 1;
+                    6.
+                }
+                _ => 0.,
+            };
+        }
+    });
+    count
+}
+
+#[no_mangle]
+pub extern "C" fn overlay(n: usize, limit: f64, hover: i32, target: i32) {
+    buffer(|b| {
+        let (out, rest) = b.split_at_mut(n * 4);
+        let (cost, path) = rest.split_at_mut(n);
+        out.fill(0.);
+        for (i, &v) in cost.iter().enumerate() {
+            if v.is_finite() && v > 0. && v <= limit {
+                out[4 * i] = 255.;
+            }
+        }
+        if (hover as usize) < n {
+            out[4 * hover as usize + 1] = 255.;
+        }
+        if (target as usize) < n {
+            out[4 * target as usize + 3] = 255.;
+        }
+        for &i in path.iter() {
+            if i >= 0. && i < n as f64 {
+                out[4 * i as usize + 2] = 255.;
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn advance(dt: f64, mut facing: f64, cur: f64) -> usize {
+    let mut done = 0;
+    buffer(|b| {
+        let (state, queue) = b.split_at_mut(6);
+        let mut step = dt * 4.2;
+        let mut distance = 0.;
+        for goal in queue.chunks_exact(3) {
+            if step <= 0. {
+                break;
+            }
+            let dx = goal[0] - state[0];
+            let dz = goal[2] - state[2];
+            let d = dx.hypot(dz);
+            if d > 1e-5 {
+                facing = dx.atan2(dz);
+            }
+            if d <= step {
+                state[..3].copy_from_slice(goal);
+                done += 1;
+            } else {
+                for i in 0..3 {
+                    state[i] += (goal[i] - state[i]) * (step / d);
+                }
+            }
+            distance += step.min(d);
+            step -= d;
+        }
+        let diff = facing - cur;
+        state[3] = facing;
+        state[4] = cur + diff.sin().atan2(diff.cos()) * (1. - (-dt * 14.).exp());
+        state[5] = distance;
+    });
+    done
+}
+
+#[no_mangle]
+pub extern "C" fn flicker(t: f64, flames: usize) {
+    buffer(|b| {
+        let (fire, lights) = b.split_at_mut(flames * 3);
+        for f in fire.chunks_exact_mut(3) {
+            let id = f[0];
+            let s = 1. + (t * 13. + id).sin() * 0.12 + (t * 23. + id * 3.).sin() * 0.08;
+            f[0] = 1. / s.sqrt();
+            f[1] = s;
+            f[2] = t * 2. + id;
+        }
+        for l in lights.chunks_exact_mut(2) {
+            let seed = l[1];
+            l[0] *= 0.82 + 0.12 * (t * 11. + seed).sin() + 0.08 * (t * 27. + seed * 2.1).sin();
+        }
+    })
+}

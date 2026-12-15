@@ -31,3 +31,8 @@ src/assets/itens/*.png
 
 # vídeos originais dos dados (só os convertidos em src/assets/dados/ vão para o repositório)
 dados-originais/
+
+rust/target/
+gpu/target/
+src/rust/mesa_core.wasm
+tests/webgpu/

@@ -1,3 +1,4 @@
+import { core, numbers } from '../rust/core';
 import * as THREE from 'three';
 import type { Creature, GameState, SceneData } from '../game/types';
 import { PostFX } from './post';
@@ -565,7 +566,20 @@ export class Renderer {
     this.groundU.tTiles.value.dispose();
     this.groundU.tOverlay.value.dispose();
     const tiles = new Uint8Array(sc.w * sc.h * 4);
-    for (let i = 0; i < sc.w * sc.h; i++) tiles[i * 4] = TILE_INDEX[sc.tiles[i]] ?? 0;
+    const wallCells: [number, number][] = [];
+    if (core) {
+      const n = sc.w * sc.h;
+      const data = numbers(6 * n);
+      for (let i = 0; i < n; i++) data[i] = sc.tiles.charCodeAt(i);
+      const count = core.terrain(n);
+      tiles.set(data.subarray(n, 5 * n));
+      for (const cell of data.subarray(5 * n, 5 * n + count)) wallCells.push([cell % sc.w, Math.floor(cell / sc.w)]);
+    } else {
+      for (let i = 0; i < sc.w * sc.h; i++) {
+        tiles[i * 4] = TILE_INDEX[sc.tiles[i]] ?? 0;
+        if (sc.tiles[i] === '#') wallCells.push([i % sc.w, Math.floor(i / sc.w)]);
+      }
+    }
     const tt = new THREE.DataTexture(tiles, sc.w, sc.h, THREE.RGBAFormat);
     tt.needsUpdate = true;
     this.groundU.tTiles.value = tt;
@@ -580,8 +594,6 @@ export class Renderer {
     this.ground.receiveShadow = true;
     this.world.add(this.ground);
     // paredes
-    const wallCells: [number, number][] = [];
-    for (let y = 0; y < sc.h; y++) for (let x = 0; x < sc.w; x++) if (sc.tiles[y * sc.w + x] === '#') wallCells.push([x, y]);
     if (wallCells.length) {
       const H = 1.9;
       const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, H, 1), wallMaterial(this.tex, LAYER.wall), wallCells.length);
@@ -816,6 +828,18 @@ export class Renderer {
     const d = tex.image.data as Uint8Array;
     d.fill(0);
     const v = this.view;
+    if (core) {
+      const n = sc.w * sc.h;
+      const index = (pt?: {x: number; y: number} | null) => pt ? pt.y * sc.w + pt.x : -1;
+      const data = numbers(5 * n + Math.max(0, (v.path?.length ?? 0) - 1));
+      if (v.reach?.length === n) data.set(v.reach, 4 * n);
+      else data.fill(0, 4 * n, 5 * n);
+      if (v.path) for (let i = 1; i < v.path.length; i++) data[5*n + i-1] = index(v.path[i]);
+      core.overlay(n, v.reachMax, index(v.hover), index(v.targetCell));
+      d.set(data.subarray(0, 4 * n));
+      tex.needsUpdate = true;
+      return;
+    }
     if (v.reach) for (let i = 0; i < sc.w * sc.h; i++) if (isFinite(v.reach[i]) && v.reach[i] > 0 && v.reach[i] <= v.reachMax) d[i * 4] = 255;
     if (v.hover) d[(v.hover.y * sc.w + v.hover.x) * 4 + 1] = 255;
     if (v.path) for (const p of v.path.slice(1)) d[(p.y * sc.w + p.x) * 4 + 2] = 255;
@@ -892,8 +916,15 @@ export class Renderer {
     this.az += (this.tAz - this.az) * k;
     this.pitch += (this.tPitch - this.pitch) * k;
     this.dist += (this.tDist - this.dist) * k;
-    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist, this.target.z - Math.cos(this.az) * cp * this.dist);
+    if (core) {
+      numbers(3);
+      core.camera(this.az, this.pitch, this.dist, this.target.x, this.target.z);
+      const pos = numbers(3);
+      this.camera.position.set(pos[0], pos[1], pos[2]);
+    } else {
+      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+      this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist, this.target.z - Math.cos(this.az) * cp * this.dist);
+    }
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
     this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
@@ -902,12 +933,25 @@ export class Renderer {
     this.dustCenter.value.copy(this.target);
 
     // chamas e luzes tremulando
-    for (const f of this.flames) {
-      const s = 1 + Math.sin(t * 13 + f.id) * 0.12 + Math.sin(t * 23 + f.id * 3) * 0.08;
-      f.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
-      f.rotation.y = t * 2 + f.id;
+    if (core) {
+      const k = this.flames.length * 3;
+      const data = numbers(k + 2 * this.flickerLights.length);
+      this.flames.forEach((f, i) => { data[i*3] = f.id; });
+      this.flickerLights.forEach((f, i) => { data[k+i*2] = f.base; data[k+i*2+1] = f.seed; });
+      core.flicker(t, this.flames.length);
+      this.flames.forEach((f, i) => {
+        f.scale.set(data[i*3], data[i*3+1], data[i*3]);
+        f.rotation.y = data[i*3+2];
+      });
+      this.flickerLights.forEach((f, i) => { f.l.intensity = data[k+i*2]; });
+    } else {
+      for (const f of this.flames) {
+        const s = 1 + Math.sin(t * 13 + f.id) * 0.12 + Math.sin(t * 23 + f.id * 3) * 0.08;
+        f.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
+        f.rotation.y = t * 2 + f.id;
+      }
+      for (const fl of this.flickerLights) fl.l.intensity = fl.base * (0.82 + 0.12 * Math.sin(t * 11 + fl.seed) + 0.08 * Math.sin(t * 27 + fl.seed * 2.1));
     }
-    for (const fl of this.flickerLights) fl.l.intensity = fl.base * (0.82 + 0.12 * Math.sin(t * 11 + fl.seed) + 0.08 * Math.sin(t * 27 + fl.seed * 2.1));
 
     this.spellfx.update();
     // criaturas
@@ -924,24 +968,37 @@ export class Renderer {
         if (t >= v.tele.at + 0.12) v.tele = undefined;
       }
       // O restante do passo passa para o próximo segmento, inclusive nas diagonais.
-      let step=dt*4.2;
-      while (v.queue.length && step>0) {
-        const goal=v.queue[0], dx=goal.x-v.pos.x, dz=goal.z-v.pos.z;
-        const d=Math.hypot(dx,dz), moved=Math.min(d,step);
-        if (d>1e-5) v.facing=Math.atan2(dx,dz);
-        if (d<=step) {v.pos.copy(goal);v.queue.shift();}
-        else v.pos.lerp(goal,moved/d);
-        distance+=moved;
-        step-=moved;
+      if (core) {
+        const data = numbers(6 + 3 * v.queue.length);
+        v.pos.toArray(data, 0);
+        v.queue.forEach((pt, i) => pt.toArray(data, 6 + i*3));
+        const done = core.advance(dt, v.facing, fig.root.rotation.y);
+        if (done) v.queue.splice(0, done);
+        v.pos.fromArray(data);
+        v.facing = data[3];
+        fig.root.rotation.y = data[4];
+        distance = data[5];
+      } else {
+        let step=dt*4.2;
+        while (v.queue.length && step>0) {
+          const goal=v.queue[0], dx=goal.x-v.pos.x, dz=goal.z-v.pos.z;
+          const d=Math.hypot(dx,dz), moved=Math.min(d,step);
+          if (d>1e-5) v.facing=Math.atan2(dx,dz);
+          if (d<=step) {v.pos.copy(goal);v.queue.shift();}
+          else v.pos.lerp(goal,moved/d);
+          distance+=moved;
+          step-=moved;
+        }
+        // rotação suave
+        let cur = fig.root.rotation.y;
+        let diff = v.facing - cur;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        cur += diff * (1 - Math.exp(-dt * 14));
+        fig.root.rotation.y = cur;
       }
       const lift=animateFigure(fig,v.motion,dt,t,distance,v.lunge,v.cast??0,v.shake);
-      // rotação suave
-      let cur = fig.root.rotation.y;
-      let diff = v.facing - cur;
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      cur += diff * (1 - Math.exp(-dt * 14));
-      fig.root.rotation.y = cur;
 
+      const cur = fig.root.rotation.y;
       const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;
       const shake = v.shake > 0 ? Math.sin(t * 60) * 0.05 * v.shake : 0;
       fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, lift * fig.root.scale.x, v.pos.z + Math.cos(cur) * lungeOff);

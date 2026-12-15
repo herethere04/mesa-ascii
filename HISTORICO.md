@@ -220,6 +220,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
+| 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
 
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
@@ -618,6 +619,13 @@ transmite o novo `GameState` → todos re-renderizam.
 - Build de produção e renderização WebGL 2 por software em 640 × 360. No teste da clareira com as rochas procedurais, a primeira imagem passou de 1.462 para 733 chamadas de desenho. As 13 criaturas da campanha mantiveram 64.086 triângulos. Contagem de chamadas não mede FPS.
 - Verificadas a iluminação noturna, chuva ao entardecer, água, impacto, cura e masmorra. Testado o ciclo dos efeitos das 361 magias, a visibilidade, o ajuste automático de resolução e a decodificação dos índices nos dois GLBs. Regras, rede e formato dos saves permanecem iguais.
 
+### 2026-12-15 — Migração parcial para Rust e ataques à distância
+
+- Partimos de `05812e6`. O núcleo Rust/WASM calcula caminhos, movimento, carga, luz, visão, dados e parte do combate, do editor, da sessão e das animações. O formato de save continua na versão 1.
+- A barra de ações, o menu e o mestre aplicam a linha de visão individual aos ataques à distância. Uma criatura viva no trajeto impõe desvantagem. O bloqueio ocorre antes do gasto de recursos.
+- A partida continua usando Three.js. O protótipo independente usa Rust, wgpu e WGSL. A comparação de cinco cenas com o mesmo renderizador preservou o visual. As medições de desempenho variaram com a carga.
+- Para retomar em outro PC, use a branch `migracao-rust`, rode `npm ci` e `npm run dev`. O modo de desenvolvimento compila o núcleo localmente ou usa TypeScript. O protótipo separado exige npm run build:gpu. Consulte `MIGRACAO-RUST.md` para os testes e os limites desta etapa.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -627,7 +635,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
-- [ ] Medir a taxa de quadros da nova iluminação na clareira e na masmorra com e sem chuva.
+- [ ] Completar regras, persistência e sessão em Rust e validar todas as ações e magias em partidas reais.
+- [ ] Integrar o renderizador wgpu após comparar materiais, efeitos, névoa, seleção e personagens com o jogo atual.
+- [ ] Ampliar as medições com e sem chuva na resolução de jogo, incluindo memória, inventário e sessões prolongadas.
 - [ ] Testar o modo Online com amigos e tratar reconexão/queda do host.
 - [ ] Ravenloft só em texto: Contos do Além (tabela do Colégio dos Espíritos), Sessão Espiritual, Casca
       Necrótica e Projeção Espiritual, d6 do Reborn, Ser Simbiótico, Observadores; contar o limite de 4 Dons

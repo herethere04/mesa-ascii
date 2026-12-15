@@ -1,3 +1,4 @@
+import { core, numbers } from '../rust/core';
 import type { Creature, Effect, GameState } from './types';
 import { blockGrid, dist, isWalkableTile, tileAt } from './grid';
 import { classLevel } from './magia';
@@ -70,6 +71,13 @@ export function checkmateWait(s: GameState, c: Creature): number {
   return Math.max(0, 7 - (s.combat.round - last));
 }
 
+function pieceCells(g: Uint8Array, w: number, x: number, y: number, kind: number) {
+  const data = numbers(g.length + 64);
+  data.set(g);
+  const count = core!.chess(w, g.length / w, x, y, kind);
+  return Array.from(data.subarray(g.length, g.length + count), cell => ({ x: cell % w, y: Math.floor(cell / w) }));
+}
+
 const KNIGHT_STEPS = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
 
 /** Casas livres onde dá para cair num salto (Cavalo em L; Rainha e Rei até 3 m em qualquer direção). */
@@ -77,6 +85,7 @@ export function leapCells(s: GameState, c: Creature, kind: 'knight' | 'near'): {
   const sc = s.scenes[c.sceneId];
   if (!sc) return [];
   const g = blockGrid(s, c.sceneId, c.id);
+  if (core) return pieceCells(g, sc.w, c.x, c.y, kind === 'knight' ? 0 : 1);
   const free = (x: number, y: number) => isWalkableTile(tileAt(sc, x, y)) && g[y * sc.w + x] === 0;
   const out: { x: number; y: number }[] = [];
   if (kind === 'knight') {
@@ -103,6 +112,11 @@ export function threatened(s: GameState, sceneId: string, x: number, y: number, 
   const out = new Set<string>();
   if (!sc) return out;
   const g = blockGrid(s, sceneId);
+  if (core) {
+    const i = ['knight', 'rook', 'bishop', 'queen'].indexOf(piece);
+    if (i >= 0) for (const cell of pieceCells(g, sc.w, x, y, i+2)) out.add(cell.x + ',' + cell.y);
+    return out;
+  }
   const inside = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < sc.w && cy < sc.h;
   if (piece === 'knight') {
     for (const [dx, dy] of KNIGHT_STEPS) if (inside(x + dx, y + dy)) out.add(`${x + dx},${y + dy}`);

@@ -1,3 +1,4 @@
+import { core, numbers } from '../rust/core';
 import type { GameState, Rules, SceneData, TileCode } from './types';
 
 // Grade do mapa: 1 quadrado = 1,5 m (5 pés), como no D&D.
@@ -15,6 +16,20 @@ export const dist = (ax: number, ay: number, bx: number, by: number) => Math.max
 export function blockGrid(state: GameState, sceneId: string, ignoreId?: string): Uint8Array {
   const s = state.scenes[sceneId];
   const g = new Uint8Array(s.w * s.h);
+  if (core) {
+    const entities: number[] = [];
+    for (const p of s.props) if (BLOCKING_PROPS.has(p.kind)) entities.push(p.x, p.y, 1);
+    for (const c of Object.values(state.containers)) if (c.sceneId === sceneId && c.kind === 'chest') entities.push(c.x, c.y, 1);
+    for (const c of Object.values(state.creatures))
+      if (c.sceneId === sceneId && !c.dead && c.id !== ignoreId) entities.push(c.x, c.y, 2);
+    const len = g.length + entities.length;
+    const data = numbers(len);
+    for (let i = 0; i < g.length; i++) data[i] = s.tiles.charCodeAt(i);
+    data.set(entities, g.length);
+    core.occupancy(s.w, s.h);
+    g.set(numbers(len).subarray(0, g.length));
+    return g;
+  }
   for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (!isWalkableTile(tileAt(s, x, y))) g[y * s.w + x] = 1;
   for (const p of s.props) if (BLOCKING_PROPS.has(p.kind) && p.x >= 0 && p.y >= 0 && p.x < s.w && p.y < s.h) g[p.y * s.w + p.x] = 1;
   for (const c of Object.values(state.containers)) if (c.sceneId === sceneId && c.kind === 'chest') g[c.y * s.w + c.x] = 1;
@@ -40,6 +55,19 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
   const s = state.scenes[sceneId];
   const W = s.w, H = s.h, N = W * H;
   const block = blockGrid(state, sceneId, ignoreId);
+  if (core) {
+    const input = numbers(5 * N);
+    for (let i = 0; i < N; i++) input[i] = block[i] || (s.tiles[i] === 'w' ? 3 : 0);
+    core.reach(W, H, fromY * W + fromX, maxFeet, rules.diagonal === '5-10-5');
+    const result = numbers(5 * N);
+    const cost = new Float32Array(N), layer = new Int8Array(N);
+    for (let i = 0; i < N; i++) {
+      const j = N + i * 2;
+      layer[i] = Number(result[j + 1] < result[j]);
+      cost[i] = result[j + layer[i]];
+    }
+    return { cost, layer, prevLayered: Int32Array.from(result.subarray(3 * N)), w: W, h: H };
+  }
   // 2 camadas: paridade da diagonal
   const cost = new Float32Array(N * 2).fill(Infinity);
   const prev = new Int32Array(N * 2).fill(-1);
@@ -96,6 +124,18 @@ export function pathTo(r: Reach, x: number, y: number): { x: number; y: number }
   if (!isFinite(r.cost[i])) return null;
   let node = i * 2 + r.layer[i];
   const path: { x: number; y: number }[] = [];
+  if (core) {
+    const n = r.prevLayered.length;
+    numbers(2 * n).set(r.prevLayered);
+    const len = core.route(node);
+    if (!len) return null;
+    const cells = numbers(2 * n);
+    for (let j = len - 1; j >= 0; j--) {
+      const cell = cells[n + j];
+      path.push({ x: cell % r.w, y: Math.floor(cell / r.w) });
+    }
+    return path;
+  }
   while (node >= 0) {
     const cell = node >> 1;
     path.push({ x: cell % r.w, y: (cell / r.w) | 0 });

@@ -1,3 +1,4 @@
+import { core, numbers } from '../rust/core';
 import clips from './fx/motion.json';
 import type { Figure } from './builders';
 
@@ -22,6 +23,32 @@ export interface Motion {
 export function animateFigure(fig: Figure, m: Motion, dt: number, t: number, distance: number,
                               attack: number, cast: number, hit: number) {
   if (fig.dead) return 0;
+  if (core) {
+    const human = fig.knees.length === 2;
+    const size = Math.max(20, 10 + fig.legs.length);
+    const data = numbers(size);
+    data[0] = m.weight; data[1] = m.phase; data[2] = m.lean; data[3] = m.seed;
+    core.pose(dt, t, distance, attack, cast, hit, fig.legs.length, human);
+    const out = numbers(size);
+    m.weight = out[0]; m.phase = out[1];
+    fig.body.scale.y = out[4];
+    if (!human) {
+      fig.legs.forEach((leg, i) => { leg.rotation.x = out[10 + i]; });
+      return out[5];
+    }
+    fig.body.rotation.y = out[2]; fig.body.rotation.x = out[3];
+    if (fig.head) fig.head.rotation.y = out[6];
+    if (fig.cape) { fig.cape.rotation.x = out[7]; fig.cape.rotation.z = out[8]; }
+    for (let i = 0; i < 2; i++) {
+      const j = 10 + 5 * i;
+      fig.legs[i].rotation.x = out[j];
+      fig.knees[i].rotation.x = out[j + 1];
+      fig.arms[i].rotation.x = out[j + 2];
+      fig.elbows[i].rotation.x = out[j + 3];
+      fig.arms[i].rotation.y = out[j + 4];
+    }
+    return out[5];
+  }
   const walk = distance > 0;
   m.weight += ((walk ? 1 : 0) - m.weight) * (1 - Math.exp(-dt * (walk ? 17 : 12)));
   const w = m.weight, phase = m.phase = (m.phase + distance / 2.12) % 1;

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesa Sombria · WebGPU</title>
+<style>
+*{box-sizing:border-box}body{background:#0d1014;color:#f2dfc0;font:16px system-ui;margin:4vh auto;width:min(960px,95vw)}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{font:32px Georgia;letter-spacing:.08em;margin:.25em 0}small{color:#ccac7b;letter-spacing:.17em}p{color:#cabda8}
+canvas{width:100%;height:auto;background:#161d23;border:1px solid #473e34;border-radius:6px;margin:12px 0}
+input{accent-color:#d7ac65;vertical-align:middle}a{color:#cfa561}
+</style>
+<header><div><small> MESA SOMBRIA</small><h1>Clareira dos Ciprestes</h1></div><a href="/">Voltar à mesa</a></header>
+<canvas width="960" height="540"></canvas>
+<footer><label>Girar câmera <input type="range" min="-3.14" max="3.14" value="0.48" step="0.01"></label>
+<label><input type="checkbox" checked> Luz da fogueira</label></footer>
+<p id="status">Preparando miniaturas…</p>
+<script type="module" src="./gpu.js"></script></html>

@@ -5,7 +5,13 @@
   "type": "module",
   "description": "Mesa de RPG por turnos, P2P, com visual ASCII",
   "scripts": {
+    "predev": "node scripts/build-rust.mjs --optional",
     "dev": "vite",
+    "prebuild": "npm run build:rust",
+    "pretest:rust": "npm run build:rust",
+    "build:gpu": "node scripts/build-gpu.mjs",
+    "build:rust": "node scripts/build-rust.mjs",
+    "test:rust": "node tests/rust.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit"

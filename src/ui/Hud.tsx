@@ -16,7 +16,7 @@ import { Bestiario } from './bestiario/Bestiario';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe } from './controller';
-import { LIGHT_LABEL, LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
+import { rangedField, laneHint, LIGHT_LABEL, LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState, ItemDef, PropKind, TileCode } from '../game/types';
 import { attackItem } from './Ficha';
@@ -699,12 +699,14 @@ export function ContextMenu() {
   const sel = selectedId ? g.creatures[selectedId] : null;
   const actor = sel && controllable(g, sel.id) ? sel : null;
   const close = () => ui.set({ contextMenu: null });
-  const items: [string, () => void, string?][] = [];
+  const items: [string, () => void, string?, boolean?][] = [];
   if (t && actor && t.id !== actor.id) {
     const d = dist(actor.x, actor.y, t.x, t.y);
     if (!t.dead) {
+      const shot = rangedField(g, actor)(t);
       for (const { key, info } of attackOptions(actor)) {
-        items.push([`⚔ ${info.name} (${d > info.longRange ? 'fora de alcance' : `${fmtMod(info.toHit)}`})`, () => send({ t: 'attack', id: actor.id, target: t.id, weapon: key })]);
+        const lane = info.ranged ? shot : 'clear';
+        items.push([`⚔ ${info.name} (${d > info.longRange ? 'fora de alcance' : `${fmtMod(info.toHit)}`})${laneHint(lane)}`, () => send({ t: 'attack', id: actor.id, target: t.id, weapon: key }), undefined, lane === 'blocked']);
       }
       items.push([`✋ Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
       // magias que dá para lançar nesse alvo (o menor espaço livre)
@@ -719,7 +721,8 @@ export function ContextMenu() {
         if (slot === undefined) continue;
         const area = spellArea(sp);
         const far = !area?.fromSelf && d > spellRange(sp);
-        items.push([`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${slot}º)` : ''}${far ? ' — fora de alcance' : ''}`, () => send({ t: 'cast', id: actor.id, spell: sp.id, targets: [t.id], level: slot || undefined })]);
+        const lane = k === 'attack' && sp.attack === 'ranged' ? shot : 'clear';
+        items.push([`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${slot}º)` : ''}${far ? ' — fora de alcance' : ''}${laneHint(lane)}`, () => send({ t: 'cast', id: actor.id, spell: sp.id, targets: [t.id], level: slot || undefined }), undefined, lane === 'blocked']);
       }
     } else items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
   }
@@ -742,7 +745,7 @@ export function ContextMenu() {
     <div className="ctxmenu" style={{ left: cm.x, top: cm.y }} onMouseLeave={close}>
       {t && <div className="ctitle">{t.name}{t.dead ? ' (morto)' : ''} <span className="dim">{t.className}</span></div>}
       {!t && box && <div className="ctitle">{box.name}</div>}
-      {items.map(([label, fn, cls], i) => <button key={i} className={cls ?? ''} onClick={() => { fn(); close(); }}>{label}</button>)}
+      {items.map(([label, fn, cls, blocked], i) => <button key={i} disabled={blocked} className={cls ?? ''} onClick={() => { fn(); close(); }}>{label}</button>)}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { applyAction } from '../rust/actions';
+import { advantage, outcome, core, numbers } from '../rust/core';
 import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
 import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid } from './items';
@@ -6,7 +8,7 @@ import { d20, fmtMod, maxOf, rnd, roll } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
 import { monsterToCreature, splitDamage } from './dnd/monstros';
-import { canSee, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
+import { rangedField, canSee, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
 import { SPELL } from './dnd/dados';
 import { abilityScore, activeWorn, attuneBlock, ATTUNE_MS, carried, isAttuned, magicActive } from './sintonia';
 import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, tarokkaReading, touchDice } from './dnd/ravenloft';
@@ -92,6 +94,12 @@ export const speedSquares = (c: Creature) => Math.floor(c.speed / 5);
 /** Deslocamento com os efeitos (Cavalo +3 m, Rainha +4,5 m); Imobilização zera. */
 /** Carga (Livro do Jogador): acima da capacidade anda 1,5 m; na variante, sobrecarga −3 m e pesada −6 m. */
 export const speedOf = (c: Creature, rules?: Partial<Rules>) => {
+  if (core) {
+    const load = loadOf(c, rules?.encumbrance ?? 'basic');
+    const bonus = (c.effects ?? []).reduce((n, e) => n + (e.speed ?? 0), 0);
+    return core.speed(c.speed, bonus, !!c.effects?.some(e => e.stuck), c.exhaustion ?? 0,
+      c.conditions.includes('lento'), load === 'over' ? 3 : load === 'heavy' ? 2 : load === 'light' ? 1 : 0);
+  }
   if (c.effects?.some((e) => e.stuck) || (c.exhaustion ?? 0) >= 5) return 0;
   let v = c.speed + (c.effects ?? []).reduce((n, e) => n + (e.speed ?? 0), 0);
   const load = loadOf(c, rules?.encumbrance ?? 'basic');
@@ -606,24 +614,53 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
 
   if (intent.t.startsWith('dm.') && !ctx.isDm) return fail('Só o mestre pode fazer isso.');
 
+  const changes = applyAction(s, intent, ctx.isDm);
+  if (changes) {
+    if (changes.error) return fail(changes.error);
+    if (changes.message) {
+      if (intent.t === 'chat') log(s, 'chat', changes.message, { who: playerName });
+      else log(s, 'system', changes.message);
+    }
+    if (changes.event) events.push(changes.event);
+    return { ok: true, events };
+  }
+
   switch (intent.t) {
     // ------------------------------------------------------------ movimento
     case 'move': {
       const c = s.creatures[intent.id];
-      if (!c || !owns(s, ctx, c.id)) return fail('Você não controla essa criatura.');
-      if (c.dead || c.conditions.includes('inconsciente')) return fail(`${c.name} não pode se mover.`);
+      if (!c) return fail('Você não controla essa criatura.');
       const scene = s.scenes[c.sceneId];
-      if (!isWalkableTile(tileAt(scene, intent.x, intent.y))) return fail('Não dá para andar ali.');
+      if (!scene || !Number.isInteger(intent.x) || !Number.isInteger(intent.y)) return fail('Não dá para andar ali.');
       let budget = Infinity;
-      const force = ctx.isDm && !!intent.force; // mestre com Shift: reposiciona livremente
-      if (s.combat && s.combat.order.some((o) => o.creatureId === c.id)) {
-        if (!isTurnOf(s, c.id) && !ctx.isDm) return fail('Não é o seu turno.');
-        if (isTurnOf(s, c.id) && !force) budget = moveLeft(s.combat, c, s.rules);
-      } else if (s.combat && !ctx.isDm && c.sceneId === s.activeSceneId) {
-        // durante o combate, quem está na cena e fora da iniciativa espera o mestre colocá-lo
-        return fail('Há um combate acontecendo: peça ao mestre para entrar na iniciativa.');
-      } else if (!ctx.isDm && !s.rules.freeMoveOutOfCombat && !s.canMove[c.id]) {
-        return fail('O mestre ainda não liberou seu movimento.');
+      const force = ctx.isDm && !!intent.force;
+      if (core) {
+        const cb = s.combat;
+        budget = core.movement(ctx.isDm, !!c.ownerKey && c.ownerKey === ctx.playerKey,
+          !!c.dead || c.conditions.includes('inconsciente'), isWalkableTile(tileAt(scene, intent.x, intent.y)),
+          !!cb, !!cb?.order.some(o => o.creatureId === c.id), isTurnOf(s, c.id), c.sceneId === s.activeSceneId,
+          !!s.rules.freeMoveOutOfCombat || !!s.canMove[c.id], force, speedOf(c, s.rules), cb?.dashFeet ?? 0, cb?.movedSquares ?? 0);
+        if (budget < 0) return fail([
+          'Você não controla essa criatura.',
+          `${c.name} não pode se mover.`,
+          'Não dá para andar ali.',
+          'Não é o seu turno.',
+          'Há um combate acontecendo: peça ao mestre para entrar na iniciativa.',
+          'O mestre ainda não liberou seu movimento.'
+        ][-budget - 1]);
+      } else {
+        if (!c || !owns(s, ctx, c.id)) return fail('Você não controla essa criatura.');
+        if (c.dead || c.conditions.includes('inconsciente')) return fail(`${c.name} não pode se mover.`);
+        if (!isWalkableTile(tileAt(scene, intent.x, intent.y))) return fail('Não dá para andar ali.');
+        if (s.combat && s.combat.order.some((o) => o.creatureId === c.id)) {
+          if (!isTurnOf(s, c.id) && !ctx.isDm) return fail('Não é o seu turno.');
+          if (isTurnOf(s, c.id) && !force) budget = moveLeft(s.combat, c, s.rules);
+        } else if (s.combat && !ctx.isDm && c.sceneId === s.activeSceneId) {
+          // durante o combate, quem está na cena e fora da iniciativa espera o mestre colocá-lo
+          return fail('Há um combate acontecendo: peça ao mestre para entrar na iniciativa.');
+        } else if (!ctx.isDm && !s.rules.freeMoveOutOfCombat && !s.canMove[c.id]) {
+          return fail('O mestre ainda não liberou seu movimento.');
+        }
       }
       const r = reachable(s, c.sceneId, c.x, c.y, Math.min(budget, 9999), s.rules, c.id);
       const path = pathTo(r, intent.x, intent.y);
@@ -644,13 +681,28 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const stop = opportunityAttacks(s, c, path, events);
         if (stop >= 0) walk = path.slice(0, stop + 1);
       }
-      const end = walk[walk.length - 1];
-      const feet = r.cost[end.y * r.w + end.x];
-      // (se morreu no caminho, a vez já passou para o próximo: não conta o deslocamento nele)
-      if (s.combat && isTurnOf(s, c.id) && !force && !c.dead) s.combat.movedSquares += feet;
-      const last = walk[walk.length - 1], prev = walk[walk.length - 2] ?? walk[0];
-      if (last.x !== prev.x || last.y !== prev.y) c.facing = Math.atan2(last.x - prev.x, last.y - prev.y);
-      c.x = end.x; c.y = end.y;
+      if (core) {
+        const len = 4 + 2 * walk.length;
+        const pathData = numbers(len);
+        walk.forEach((pt, i) => {
+          const index = pt.y * r.w + pt.x;
+          pathData[4 + 2*i] = index;
+          pathData[5 + 2*i] = r.cost[index];
+        });
+        const cb = s.combat;
+        core.finish_walk(r.w, cb?.movedSquares ?? 0, !!cb && isTurnOf(s, c.id) && !force && !c.dead, c.facing);
+        const out = numbers(len);
+        c.x = out[0]; c.y = out[1]; c.facing = out[2];
+        if (cb) cb.movedSquares = out[3];
+      } else {
+        const end = walk[walk.length - 1];
+        const feet = r.cost[end.y * r.w + end.x];
+        // (se morreu no caminho, a vez já passou para o próximo: não conta o deslocamento nele)
+        if (s.combat && isTurnOf(s, c.id) && !force && !c.dead) s.combat.movedSquares += feet;
+        const last = walk[walk.length - 1], prev = walk[walk.length - 2] ?? walk[0];
+        if (last.x !== prev.x || last.y !== prev.y) c.facing = Math.atan2(last.x - prev.x, last.y - prev.y);
+        c.x = end.x; c.y = end.y;
+      }
       if (walk.length > 1) events.push({ k: 'move', id: c.id, path: walk });
       return { ok: true, events };
     }
@@ -677,6 +729,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const scare = a.effects?.find((e) => e.noAttack === t.id);
       if (scare) return fail(`${a.name} está intimidado (${scare.name}) e não consegue atacar ${t.name} agora.`);
       const info = attackInfo(a, intent.weapon ?? 'main');
+      const lane = info.ranged ? rangedField(s, a)(t) : 'clear';
+      if (lane === 'blocked') return fail('Sem linha de visão livre até o alvo.');
       // Toque da Morte banido na mesa: o golpe desarmado volta ao normal
       if (a.darkGift === 'touch_of_death' && s.rules.banTouchOfDeath !== false && info.name === 'Toque Mortal') { info.name = 'Desarmado'; info.extra = undefined; }
       const dd = dist(a.x, a.y, t.x, t.y);
@@ -693,6 +747,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       // vantagem e desvantagem se anulam, não importa quantas fontes de cada
       const advWhy: string[] = [], disWhy: string[] = [];
       if (info.ranged) {
+        if (lane === 'interposed') disWhy.push('criatura na linha de ataque');
         const enemyAdjacent = Object.values(s.creatures).some((o) => o.sceneId === a.sceneId && !o.dead && o.hostile !== a.hostile && o.id !== a.id && dist(o.x, o.y, a.x, a.y) <= 1);
         if (dd > info.range) disWhy.push('alcance longo');
         if (enemyAdjacent) disWhy.push('inimigo adjacente');
@@ -718,7 +773,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const bishopAdv = firstAttack ? a.effects?.find((e) => e.firstAdv) : undefined;
       if (bishopAdv) advWhy.push(bishopAdv.name);
       if (s.combat && isTurnOf(s, a.id) && !reaction) s.combat.attacksMade = (s.combat.attacksMade ?? 0) + 1;
-      const adv: 'adv' | 'dis' | null = advWhy.length && !disWhy.length ? 'adv' : disWhy.length && !advWhy.length ? 'dis' : null;
+      const adv: 'adv' | 'dis' | null = advantage(advWhy.length, disWhy.length);
       const r = d20(adv);
       const bl = blessRoll(a);
       const boost = a.effects?.find((e) => e.nextBonus);
@@ -728,8 +783,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (pen) bl.txt += ` (estresse −${pen})`;
       const total = r.value + info.toHit + bl.v + extraMod;
       const ac = armorClass(t);
-      const crit = r.value === 20;
-      let hit = crit || (r.value !== 1 && total >= ac);
+      const result = outcome(r.value, total, ac);
+      const crit = result === 2;
+      let hit = result > 0;
       if (r.value === 1) giftNat1(s, a, events);
       // Sussurros Reunidos: Cacofonia Súbita (reação) soma a proficiência à CA contra o ataque
       const tCb = s.combat?.order.find((o) => o.creatureId === t.id);
@@ -1240,6 +1296,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const scn = s.scenes[c.sceneId];
         if (!scn || !isWalkableTile(tileAt(scn, p.x, p.y)) || blockGrid(s, c.sceneId, c.id)[p.y * scn.w + p.x] !== 0) return fail('Precisa ser um espaço livre.');
       }
+      const lane = kind === 'attack' && sp.attack === 'ranged' && victims[0]
+        ? rangedField(s, c)(victims[0]) : 'clear';
+      if (lane === 'blocked') return fail('Sem linha de visão livre até o alvo.');
       // gasta a ação/ação bônus e o espaço
       if (cb) {
         if (time === 'action') { cb.actionUsed = true; cb.attacksLeft = 0; if (sp.level > 0) cb.leveledSpell = true; }
@@ -1274,6 +1333,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const t = victims[0];
         const ranged = sp.attack === 'ranged';
         const advWhy: string[] = [], disWhy: string[] = [];
+        if (lane === 'interposed') disWhy.push('criatura na linha de ataque');
         if (ranged && Object.values(s.creatures).some((o) => o.sceneId === c.sceneId && !o.dead && o.hostile !== c.hostile && o.id !== c.id && dist(o.x, o.y, c.x, c.y) <= 1)) disWhy.push('inimigo adjacente');
         if (t.conditions.includes('inconsciente')) advWhy.push('alvo inconsciente');
         if (t.conditions.includes('paralisado')) advWhy.push('alvo paralisado');
@@ -1283,13 +1343,14 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (!canSee(s, c, t, light)) disWhy.push(`não vê ${t.name}`);
         if (!canSee(s, t, c, light)) advWhy.push(`${t.name} não o vê`);
         else if (t.effects?.some((e) => e.dodge)) disWhy.push(`${t.name} está se esquivando`);
-        const adv: 'adv' | 'dis' | null = advWhy.length && !disWhy.length ? 'adv' : disWhy.length && !advWhy.length ? 'dis' : null;
+        const adv: 'adv' | 'dis' | null = advantage(advWhy.length, disWhy.length);
         const r = d20(adv);
         const bl = blessRoll(c);
         const total = r.value + stats.attack + bl.v;
         const ac = armorClass(t);
-        const crit = r.value === 20;
-        const hit = crit || (r.value !== 1 && total >= ac);
+        const result = outcome(r.value, total, ac);
+        const crit = result === 2;
+        const hit = result > 0;
         const advTxt = (adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}: ${(adv === 'adv' ? advWhy : disWhy).join(', ')})` : '') + bl.txt;
         events.push({ k: 'attack', id: c.id, target: t.id });
         events.push({

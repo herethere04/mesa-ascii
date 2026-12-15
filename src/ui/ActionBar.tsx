@@ -20,7 +20,7 @@ import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost
 import type { Renderer } from '../render/Renderer';
 import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
 import { DND_CLASS } from '../game/dnd/dados';
-import { LIGHT_SOURCES, lightOptions } from '../game/vision';
+import { LIGHT_SOURCES, lightOptions, rangedField, laneHint } from '../game/vision';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
 // (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
@@ -324,6 +324,8 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     const range = sp ? spellRange(sp) : step.kind === 'attack' ? step.longRange + shadow : 1;
     const max = sp ? (targetMode(sp) === 'area' ? 1 : maxTargets(sp, Math.max(1, step.kind === 'cast' ? step.level : 1))) : 1;
     const area = sp ? spellArea(sp) : null;
+    const ranged = step.kind === 'attack' ? attackInfo(c, step.weapon).ranged : k === 'attack' && sp?.attack === 'ranged';
+    const check = ranged ? rangedField(g, c) : null;
     const allowSelf = !!sp && (friendly || max > 1);
     const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => t.id !== c.id || allowSelf);
     const go = (ids: string[]) => {
@@ -346,18 +348,20 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
             const d = dist(c.x, c.y, t.x, t.y);
             // área a partir de você (cone, linha): o alvo só dá a direção
             const far = t.id !== c.id && !area?.fromSelf && d > range;
+            const lane = check?.(t) ?? 'clear';
+            const blocked = lane === 'blocked';
             const long = step.kind === 'attack' && d > step.range && d <= step.longRange;
             const on = picked.includes(t.id);
             const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp} PV` : t.hp < t.maxHp / 2 ? 'ferido' : '';
             return (
-              <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''} ${far ? 'off' : ''}`} disabled={far}
+              <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''} ${far || blocked ? 'off' : ''}`} disabled={far || blocked}
                 onMouseEnter={() => renderer.focus(t.x, t.y)}
                 onClick={() => {
                   if (max <= 1) return go([t.id]);
                   setPicked((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : p.length < max ? [...p, t.id] : p));
                 }}>
                 <span className="ab-l">{max > 1 ? (on ? '☑ ' : '☐ ') : ''}{t.id === c.id ? `${t.name} (você)` : t.name}</span>
-                <span className="ab-s">{m(d)}{far ? ' · fora de alcance' : long ? ' · desvantagem (longe)' : shadow && step.kind === 'attack' && d > step.longRange ? ' · Golpe Sombrio' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
+                <span className="ab-s">{m(d)}{far ? ' · fora de alcance' : lane !== 'clear' ? laneHint(lane) : long ? ' · desvantagem (longe)' : shadow && step.kind === 'attack' && d > step.longRange ? ' · Golpe Sombrio' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
               </button>
             );
           })}

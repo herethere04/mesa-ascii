@@ -1,3 +1,4 @@
+import { core, numbers } from '../rust/core';
 import { ITEMS } from './items';
 import { abilityScore } from './sintonia';
 import type { Creature, ItemDef } from './types';
@@ -50,6 +51,16 @@ export function gridSize(d: ItemDef): [number, number] {
 
 /** Peso carregado em kg: inventário + equipado + moedas. */
 export function carriedKg(c: Creature): number {
+  if (core) {
+    const worn = Object.values(c.equipment);
+    const data = numbers(c.inventory.length * 2 + worn.length);
+    c.inventory.forEach((item, i) => {
+      data[2*i] = ITEMS[item.itemId]?.weight ?? 0;
+      data[2*i+1] = item.qty;
+    });
+    worn.forEach((item, i) => { data[2*c.inventory.length+i] = item ? ITEMS[item.itemId]?.weight ?? 0 : 0; });
+    return core.carried_kg(c.gold ?? 0, worn.length);
+  }
   const lb = c.inventory.reduce((s, i) => s + (ITEMS[i.itemId]?.weight ?? 0) * i.qty, 0)
     + Object.values(c.equipment).reduce((s, i) => s + (i ? ITEMS[i.itemId]?.weight ?? 0 : 0), 0);
   return KG(lb) + (c.gold ?? 0) / 100;
@@ -80,6 +91,11 @@ export function capacity(c: Creature): Capacity {
   if (size && SIZE_MULT[size] !== 1) { mult *= SIZE_MULT[size]; factors.push(`tamanho ${SIZE_NAME[size]} ×${SIZE_MULT[size]}`); }
   if (c.bearAspect && canBearAspect(c)) { mult *= 2; factors.push('Aspecto da Besta (Urso) ×2'); }
   if (c.effects?.some((e) => e.spell === 'enhance_ability' && /touro|força/i.test(e.name))) { mult *= 2; factors.push('Força do Touro ×2'); }
+  if (core) {
+    const data = numbers(4);
+    core.capacity(str, mult);
+    return { max: data[0], light: data[1], heavy: data[2], drag: data[3], factors };
+  }
   return { max: str * 7.5 * mult, light: str * 2.5 * mult, heavy: str * 5 * mult, drag: str * 15 * mult, factors };
 }
 
@@ -88,6 +104,7 @@ export type Load = 'ok' | 'light' | 'heavy' | 'over';
 export function loadOf(c: Creature, rule: 'off' | 'basic' | 'variant' = 'basic'): Load {
   if (rule === 'off') return 'ok';
   const kg = carriedKg(c), cap = capacity(c);
+  if (core) return (['ok', 'light', 'heavy', 'over'] as const)[core.load(kg, cap.max, cap.heavy, cap.light, rule === 'variant')];
   if (kg > cap.max) return 'over';
   if (rule === 'variant') return kg > cap.heavy ? 'heavy' : kg > cap.light ? 'light' : 'ok';
   return 'ok';

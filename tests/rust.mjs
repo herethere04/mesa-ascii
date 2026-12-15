@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { build } from 'vite';
+
+await build({ configFile: false, logLevel: 'error', build: {
+  target: 'esnext', lib: { entry: 'tests/engine.ts', formats: ['es'], fileName: () => 'engine.mjs' },
+  outDir: 'node_modules/.mesa-tests', emptyOutDir: false, minify: false
+} });
+// Armazenamento e temporizadores isolados para não tocar nas campanhas do usuário.
+const storage = new Map();
+Object.defineProperty(globalThis, 'localStorage', { value: {
+  getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k)
+} });
+globalThis.window = Object.assign(new EventTarget(), { setInterval, setTimeout, clearInterval, clearTimeout });
+const engine = await import('../node_modules/.mesa-tests/engine.mjs');
+const { instance } = await WebAssembly.instantiate(await readFile('src/rust/mesa_core.wasm'), {});
+const { connect, newDemoCampaign, reachable, pathTo, lightGrid, visionGrid, rangedField, applyIntent } = engine;
+const dm = { isDm: true, playerKey: 'dm' };
+const demo = newDemoCampaign('Teste de névoa e visão');
+connect(instance);
+assert.ok(engine.validSave(JSON.stringify(demo)));
+assert.ok(!engine.validSave('{}'));
+assert.equal(engine.dispatch('dm.startCombat', false), 0);
+assert.equal(engine.dispatch('move', false), 2);
+const types = await readFile('src/game/types.ts', 'utf8');
+const actions = new Set([...types.slice(types.indexOf('export type Intent =')).matchAll(/\bt: '([^']+)'/g)].map(m => m[1]));
+assert.ok(actions.size >= 55, actions.size + ' ações');
+for (const name of actions) {
+  assert.ok(engine.dispatch(name, true), name);
+  assert.equal(!engine.dispatch(name, false), name.startsWith('dm.'), name);
+}
+console.log('Formato dos saves, permissões e roteamento de', actions.size, 'ações OK');
+
+function compare(fn, label) {
+  connect();
+  const expected = fn();
+  connect(instance);
+  const actual = fn();
+  assert.deepEqual(actual, expected, label);
+}
+for (const a of Object.values(demo.creatures)) {
+  const id = a.sceneId;
+  for (const diagonal of ['5-10-5', '5']) {
+    compare(() => {
+      const r = reachable(demo, id, a.x, a.y, 50, { ...demo.rules, diagonal }, a.id);
+      const paths = [];
+      r.cost.forEach((value, i) => { if (isFinite(value) && i % 11 === 0) paths.push(pathTo(r, i % r.w, Math.floor(i / r.w))); });
+      return { r, paths };
+    }, a.name + ' ' + diagonal);
+  }
+  for (const ambient of ['day', 'night', 'dusk']) {
+    demo.scenes[id].ambient = ambient;
+    compare(() => {
+      const light = lightGrid(demo, id);
+      return { light, seen: visionGrid(demo, a, light) };
+    }, 'visão ' + a.name + ' ' + ambient);
+  }
+}
+console.log('Caminhos, custos, luz e visão das duas cenas OK');
+
+function animate(legs) {
+  const joint = () => ({ rotation: { x: 0, y: 0, z: 0 } });
+  const pair = () => [joint(), joint()];
+  const fig = { body: { ...joint(), scale: {} }, legs: Array.from({ length: legs }, joint),
+    knees: legs === 2 ? pair() : [], arms: pair(), elbows: pair(), head: joint(), cape: joint() };
+  const m = { weight: 0, phase: 0, lean: 0.08, seed: 0.4 };
+  const frames = [];
+  for (let i = 0; i < 120; i++) {
+    const lift = engine.animateFigure(fig, m, 1/60, i/60, i < 70 ? 0.06 : 0,
+      i < 20 ? 1-i/20 : 0, i > 60 ? 1-(i-60)/60 : 0, i < 30 ? 1-i/30 : 0);
+    frames.push(JSON.parse(JSON.stringify({ fig, m, lift }, (_, x) => {
+      if (typeof x !== 'number') return x;
+      assert.ok(isFinite(x));
+      return +x.toFixed(8);
+    })));
+  }
+  return frames;
+}
+for (const legs of [2, 4, 8]) compare(() => animate(legs), 'animação ' + legs);
+console.log('360 quadros de humanoide, lobo e aranha OK');
+
+function arena() {
+  const s = structuredClone(demo);
+  const sc = s.scenes.clareira;
+  Object.assign(sc, { w: 9, h: 9, tiles: '.'.repeat(81), props: [], ambient: 'day', moonlight: false });
+  const [a, t, other] = Object.values(s.creatures);
+  s.creatures = { [a.id]: a, [t.id]: t, [other.id]: other };
+  s.containers = {};
+  Object.assign(a, { x: 1, y: 4, hostile: false, senses: {}, ownerKey: 'pc',
+    spellcasting: { ability: 'int', attack: 5, dc: 13, slots: [2], used: [0], cantrips: [], spells: ['guiding_bolt'] } });
+  a.stat = { ...a.stat, attacks: [{ kind: 'ranged', name: 'Teste', reach: 60, toHit: 4, damage: '1d6', damageType: 'perfurante' }] };
+  Object.assign(t, { x: 7, y: 4, hostile: true, senses: {} });
+  Object.assign(other, { x: 4, y: 4, hostile: false });
+  return { s, sc, a, t, other };
+}
+for (const wasm of [undefined, instance]) {
+  connect(wasm);
+  for (const kind of ['attack', 'cast']) {
+    for (const mode of ['wall', 'dark', 'blind', 'invisible', 'pillar', 'ally', 'enemy', 'dead', 'away', 'otherScene', 'cancel']) {
+      const { s, sc, a, t, other } = arena();
+      const action = kind === 'cast' ? { t: 'cast', id: a.id, targets: [t.id], spell: 'guiding_bolt', level: 1 }
+        : { t: 'attack', id: a.id, target: t.id, weapon: 0 };
+      if (mode === 'wall') sc.tiles = sc.tiles.slice(0, 41) + '#' + sc.tiles.slice(42);
+      if (mode === 'dark') sc.ambient = 'night';
+      if (mode === 'blind') a.conditions.push('cego');
+      if (mode === 'invisible') t.conditions.push('invisível');
+      if (mode === 'pillar') sc.props.push({ x: 3, y: 4, kind: 'pillar' });
+      if (mode === 'enemy') other.hostile = true;
+      if (mode === 'dead') other.dead = true;
+      if (mode === 'away') other.y++;
+      if (mode === 'otherScene') other.sceneId = 'templo';
+      if (mode === 'cancel') t.conditions.push('paralisado');
+      const blocked = ['wall', 'dark', 'blind', 'invisible', 'pillar'].includes(mode);
+      if (blocked) s.combat = { order: [{ creatureId: a.id }], index: 0, turn: 0, actionUsed: false };
+      const before = structuredClone(s);
+      const r = applyIntent(s, action, dm);
+      const label = [!!wasm, kind, mode, r.error].join(' ');
+      if (blocked) {
+        assert.equal(r.ok, false, label);
+        assert.match(r.error, /linha de visão/, label);
+        assert.deepEqual(s, before, label);
+      } else {
+        assert.ok(r.ok, label);
+        const die = r.events.find(e => e.k === 'dice');
+        const dis = mode === 'ally' || mode === 'enemy';
+        assert.equal(die.faces.length, dis ? 2 : 1, label + ' ' + die.detail);
+        if (dis) assert.match(die.detail, /criatura na linha/, label);
+      }
+    }
+  }
+}
+console.log('44 verificações de ataques e magias, bloqueio sem gastar ação e desvantagem OK');
+
+const pc = { isDm: false, playerKey: 'pc' };
+for (const mode of ['ponte', 'rio', 'travado', 'sem-dono', 'combate', 'distante', 'fora-turno', 'teleporte', 'ocupada']) {
+  const original = structuredClone(demo);
+  const [a, b] = Object.values(original.creatures);
+  a.ownerKey = 'pc';
+  original.rules.freeMoveOutOfCombat = mode !== 'travado';
+  a.x = 23; a.y = mode === 'rio' ? 13 : 16;
+  const intent = { t: 'move', id: a.id, x: 31, y: a.y };
+  let ctx = pc;
+  if (mode === 'sem-dono') a.ownerKey = 'outro';
+  if (['combate', 'distante', 'fora-turno', 'teleporte', 'ocupada'].includes(mode)) {
+    original.combat = { order: [{ creatureId: a.id }, { creatureId: b.id }], turn: +(mode === 'fora-turno'),
+      movedSquares: 5, disengaged: true };
+    if (mode === 'combate') intent.x = 26;
+    if (mode === 'teleporte' || mode === 'ocupada') {
+      ctx = dm; intent.force = true;
+      const sc = original.scenes.clareira;
+      sc.tiles = Array.from(sc.tiles, (tile, i) => i % sc.w === 25 ? '#' : tile).join('');
+      if (mode === 'ocupada') { intent.x = b.x = 31; b.y = 16; }
+    }
+  }
+  compare(() => {
+    const state = structuredClone(original);
+    const result = applyIntent(state, intent, ctx);
+    assert.equal(result.ok, ['ponte', 'rio', 'combate', 'teleporte'].includes(mode), mode + ' ' + result.error);
+    if (result.ok) {
+      const c = state.creatures[a.id];
+      assert.equal(c.x, intent.x);
+      if (mode === 'combate') assert.equal(state.combat.movedSquares, 20);
+      if (mode === 'ponte' || mode === 'rio') {
+        const expected = mode === 'rio' ? 'w' : 'b';
+        assert.ok(result.events[0].path.some(p => state.scenes.clareira.tiles[p.y*40+p.x] === expected), mode);
+      }
+    } else assert.deepEqual(state, original);
+    return { state, result };
+  }, mode);
+}
+console.log('Movimento completo, ponte, rio, permissões, turno, reposicionamento e ocupação OK');
+
+for (const wasm of [undefined, instance]) {
+  connect(wasm);
+  const game = structuredClone(demo);
+  const room = crypto.randomUUID();
+  const { hostGame, leaveGame, saveGame, loadSave, app, makeLocalTransport, recipient, accepts } = engine;
+  assert.equal(recipient('chave', false, 'outra'), false);
+  assert.equal(recipient('dm', true, 'mestre'), true);
+  assert.equal(recipient('dm', false, 'jogador'), false);
+  assert.equal(accepts(true, false, 9, 8), false);
+  assert.equal(accepts(true, false, 9, 9), false);
+  assert.equal(accepts(false, false, -1, 10), false);
+  assert.equal(accepts(false, true, -1, 10), true);
+  await hostGame(game, room, false);
+  assert.equal(app.get().role, 'dm', app.get().error);
+  let client;
+  async function request(message, expected) {
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(Error('Sem resposta ' + expected)), 2500);
+      client.onMessage(m => {
+        if (m.type === expected) { clearTimeout(timeout); resolve(m); }
+      });
+      client.send(message);
+    });
+  }
+  try {
+    const hello = { type: 'hello', playerKey: 'pc', name: 'Jogador', charName: 'Teste', classId: 'fighter' };
+    const old = game.rev;
+    client = await makeLocalTransport(room, false);
+    const entry = await request(hello, 'welcome');
+    assert.equal(entry.state.rev, old+1);
+    const first = Object.values(entry.state.creatures).find(c => c.ownerKey === 'pc');
+    assert.ok(first);
+    const refused = await request({type:'intent',intent:{t:'dm.setAmbient',ambient:'day'}},'error');
+    assert.match(refused.error,/mestre/);
+    assert.equal(game.rev, old+1);
+    const update = await request({ type:'intent', intent:{ t:'chat',text:'teste de sessão' } }, 'state');
+    assert.equal(update.state.rev, old+2);
+    assert.equal(update.state.log.at(-1).text, 'teste de sessão');
+    client.close();
+    client = await makeLocalTransport(room, false);
+    const next = await request(hello, 'welcome');
+    const pcs = Object.values(next.state.creatures).filter(c => c.ownerKey === 'pc');
+    assert.equal(pcs.length,1);
+    assert.equal(pcs[0].id,first.id);
+    assert.ok(next.state.rev > update.state.rev);
+    await new Promise(resolve => setTimeout(resolve, 900));
+    const stored = loadSave(game.campaign.id);
+    assert.deepEqual(stored, JSON.parse(JSON.stringify(game)));
+    if (wasm) {
+      const broken = structuredClone(game);
+      broken.scenes.clareira.tiles = '';
+      assert.throws(() => saveGame(broken));
+      assert.deepEqual(loadSave(game.campaign.id), stored);
+    }
+  } finally {
+    client?.close();
+    leaveGame();
+  }
+}
+console.log('Sala local, permissões, reconexão, revisão, gravação e restauração OK');
+
+const editor = structuredClone(demo);
+const pcId = Object.keys(editor.creatures)[0];
+Object.assign(editor.creatures[pcId], { kind:'pc', ownerKey:'tester' });
+const changes = [
+  {t:'chat',text:'Olá, névoa! 🌑'}, {t:'chat',text:'   '},
+  {t:'dm.setWeather',weather:'rain'}, {t:'dm.setAmbient',ambient:'day'},
+  {t:'dm.setMoonlight',on:true}, {t:'dm.setRules',rules:{...editor.rules,freeMoveOutOfCombat:false}},
+  {t:'dm.setCanMove',id:pcId,allowed:true}, {t:'dm.setCanMoveAll',allowed:false},
+  {t:'dm.paint',cells:[{x:2,y:5},{x:-1,y:0},{x:0,y:200}],tile:'#'},
+  {t:'dm.placeProp',kind:'tree',x:4,y:6}, {t:'dm.removeAt',x:9,y:6},
+  {t:'dm.setScene',sceneId:'templo',movePlayers:true}, {t:'dm.setScene',sceneId:'ausente',movePlayers:false},
+  {t:'dm.newScene',name:'Cena de teste',w:90,h:5,base:'g',ambient:'dusk'}
+];
+const originalTime = Date.now;
+const originalRandom = Math.random;
+try {
+  Date.now = () => 123456789;
+  Math.random = () => 0.42;
+  for (const intent of changes) {
+    compare(() => {
+      const s = structuredClone(editor);
+      const result = applyIntent(s, intent, dm);
+      if (intent.t === 'dm.newScene') {
+        const sc = s.scenes[s.activeSceneId];
+        delete s.scenes[s.activeSceneId];
+        s.activeSceneId = sc.id = 'new';
+        s.scenes.new = sc;
+      }
+      if (intent.t === 'dm.placeProp') s.scenes.clareira.props.at(-1).id = 'test';
+      return JSON.parse(JSON.stringify({result,s},(_,n) => typeof n === 'number' ? +n.toFixed(11) : n));
+    }, intent.t);
+  }
+} finally { Date.now = originalTime; Math.random = originalRandom; }
+console.log('Editor, permissões, clima, troca de cena, regras e chat OK');
+
+const originalRng = crypto.getRandomValues;
+let cursor = 0;
+try {
+  crypto.getRandomValues = data => {
+    for (let i=0; i<data.length; i++) data[i] = ++cursor*239 + 53;
+    return data;
+  };
+  Date.now = () => 987654321;
+  for (const expr of ['d20', '4d6kh3', '3d6kl2+4', '2d8 - 1d4 + 3', '1D10+5', '-3', '5', '', '150d4', '2d6+1d4-1', '-d6+4', '2d10kh0']) {
+    for (const crit of [true,false]) compare(() => {
+      cursor = 0;
+      return engine.roll(expr,crit);
+    },expr + ' crítico ' + crit);
+  }
+  for (const secret of [true,false]) compare(() => {
+    cursor = 0;
+    const s = structuredClone(demo);
+    const result = applyIntent(s, { t: 'roll', expr:'4d6kh3+2', secret }, dm);
+    return { result,s };
+  },'rolagem de mesa');
+} finally {
+  crypto.getRandomValues = originalRng;
+  Date.now = originalTime;
+}
+console.log('Dados, críticos, modificadores, seleção de faces e rolagens privadas OK');
+
+for (const wasm of [undefined,instance]) {
+  connect(wasm);
+  const { s, sc, a, t, other } = arena();
+  Object.assign(a, {x:1,y:1});
+  Object.assign(t, {x:6,y:6});
+  Object.assign(other, {x:3,y:3});
+  assert.equal(rangedField(s,a)(t),'interposed');
+  assert.equal(rangedField(s,t)(a),'interposed');
+  other.y++;
+  assert.equal(rangedField(s,a)(t),'clear');
+  sc.props = [{kind:'pillar',x:1,y:2},{kind:'tower',x:2,y:1}];
+  assert.equal(rangedField(s,a)(t),'blocked');
+  sc.props.pop();
+  assert.equal(rangedField(s,a)(t),'clear');
+  sc.ambient='night';
+  a.senses = { tremorsense:120 };
+  assert.equal(rangedField(s,a)(t),'blocked');
+  a.senses = { darkvision:60 };
+  assert.equal(rangedField(s,a)(t),'clear');
+  t.sceneId = 'templo';
+  assert.equal(rangedField(s,a)(t),'blocked');
+}
+console.log('Diagonais, quinas fechadas, sentidos individuais e cenas diferentes OK');
+
+for (const c of Object.values(demo.creatures)) {
+  for (const gold of [0, 10000, 100000]) {
+    const sheet = {...c, gold};
+    compare(() => [engine.capacity(sheet), engine.carriedKg(sheet), engine.loadOf(sheet,'variant'), engine.speedOf(sheet)], c.name + ' carga');
+  }
+  for (const kind of ['knight','near']) compare(() => engine.leapCells(demo,c,kind),kind);
+  for (const kind of ['knight','rook','bishop','queen']) compare(() => [
+    Array.from(engine.threatened(demo,c.sceneId,c.x,c.y,kind)), engine.checkmateVictims(demo,c,kind)
+  ],kind);
+}
+console.log('Carga, movimento, saltos e Xeque-Mate do Mestre do Tabuleiro OK');

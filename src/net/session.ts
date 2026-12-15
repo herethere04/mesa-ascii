@@ -1,3 +1,4 @@
+import { dispatch, validSave, core, numbers, accepts, recipient } from '../rust/core';
 import type { GameState, Intent } from '../game/types';
 import { applyIntent, type GameEvent } from '../game/engine';
 import { createPc } from '../game/templates';
@@ -25,7 +26,9 @@ export function listSaves(): SaveMeta[] {
 
 export function saveGame(s: GameState) {
   s.campaign.updatedAt = Date.now();
-  localStorage.setItem('mesa-save-' + s.campaign.id, JSON.stringify(s));
+  const raw = JSON.stringify(s);
+  if (!validSave(raw)) throw new Error('Campanha inconsistente. O salvamento anterior foi preservado.');
+  localStorage.setItem('mesa-save-' + s.campaign.id, raw);
   const idx = listSaves().filter((m) => m.id !== s.campaign.id);
   idx.unshift({ id: s.campaign.id, name: s.campaign.name, updatedAt: s.campaign.updatedAt });
   localStorage.setItem(SAVE_INDEX, JSON.stringify(idx));
@@ -68,10 +71,10 @@ function sendEvents(evs: GameEvent[]): GameEvent[] {
   for (const e of evs) {
     const to = 'to' in e ? e.to : 'all';
     // mestre vê tudo que é 'all' ou 'dm'
-    if (to === 'all' || to === 'dm' || to === me.playerKey) local.push(e);
+    if (recipient(to, true, me.playerKey)) local.push(e);
     if (!transport) continue;
     for (const [peer, key] of peerToKey) {
-      if (to === 'all' || to === key) transport.send({ type: 'event', event: e }, peer);
+      if (recipient(to, false, key)) transport.send({ type: 'event', event: e }, peer);
     }
   }
   return local;
@@ -89,10 +92,13 @@ const STAGED = new Set<Intent['t']>(['move', 'attack', 'roll', 'useItem', 'steal
 function hostApply(intent: Intent, isDm: boolean, playerKey: string): { ok: boolean; error?: string } {
   const g = app.get().game;
   if (!g) return { ok: false, error: 'sem jogo' };
-  const before = STAGED.has(intent.t) ? structuredClone(g) : null;
+  if (!intent || typeof intent.t !== 'string') return { ok: false, error: 'Ação inválida.' };
+  const mode = dispatch(intent.t, isDm);
+  if (mode === 0) return { ok: false, error: intent.t.startsWith('dm.') && !isDm ? 'Só o mestre pode fazer isso.' : 'Ação inválida.' };
+  const before = (mode === undefined ? STAGED.has(intent.t) : mode === 2) ? structuredClone(g) : null;
   const r = applyIntent(g, intent, { isDm, playerKey });
   if (r.ok) {
-    g.rev++;
+    g.rev = core ? core.revision(g.rev) : g.rev + 1;
     const staged = r.events.some((e) => e.k === 'dice');
     // com dados: os jogadores recebem os eventos ANTES do estado (para segurarem a tela)
     let local: GameEvent[];
@@ -125,6 +131,11 @@ function attuneTick() {
 function freeSpot(g: GameState): { x: number; y: number } {
   const sc = g.scenes[g.activeSceneId];
   const block = blockGrid(g, sc.id);
+  if (core) {
+    numbers(block.length).set(block);
+    const i = core.spawn_cell(sc.w, sc.h, sc.spawn.x, sc.spawn.y);
+    return i < 0 ? sc.spawn : { x: i % sc.w, y: Math.floor(i / sc.w) };
+  }
   for (let r = 0; r < 8; r++)
     for (let dy = -r; dy <= r; dy++)
       for (let dx = -r; dx <= r; dx++) {
@@ -144,7 +155,9 @@ function onHostMessage(msg: Msg, from: string) {
     g.players[key] = { key, name, online: true };
     const owned = Object.values(g.creatures).some((c) => c.ownerKey === key);
     const sheet = migrateSheet(msg.sheet);
-    if (!owned && (msg.classId || sheet)) {
+    const mode = core ? core.admission(owned, !!sheet, !!msg.classId)
+      : owned ? (sheet ? 3 : 0) : sheet ? 1 : msg.classId ? 2 : 0;
+    if (mode === 1 || mode === 2) {
       const spot = freeSpot(g);
       const pc = sheet
         ? sheetToCreature(sheet, key, g.activeSceneId, spot.x, spot.y)
@@ -153,11 +166,11 @@ function onHostMessage(msg: Msg, from: string) {
       g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${pc.name}, ${pc.className}, entrou na aventura.` });
     } else {
       // voltou com a ficha: a peça dele é atualizada com o que vem da ficha (proficiências, talentos)
-      const mine = sheet && Object.values(g.creatures).find((c) => c.ownerKey === key && (c.sheetId === sheet.id || c.kind === 'pc'));
+      const mine = mode === 3 && sheet && Object.values(g.creatures).find((c) => c.ownerKey === key && (c.sheetId === sheet.id || c.kind === 'pc'));
       if (mine && sheet) refreshFromSheet(mine, sheetToCreature(sheet, key, mine.sceneId, mine.x, mine.y));
       g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${name} entrou na mesa.` });
     }
-    g.rev++;
+    g.rev = core ? core.revision(g.rev) : g.rev + 1;
     app.set({ game: g });
     transport?.send({ type: 'welcome', state: g }, from);
     broadcastState();
@@ -177,15 +190,16 @@ export async function hostGame(state: GameState, room: string, online: boolean) 
   app.set({ connecting: true, error: null });
   try {
     transport?.close();
+    peerToKey.clear();
     transport = online ? await makePeerTransport(room, true) : await makeLocalTransport(room, true);
     transport.onMessage(onHostMessage);
     transport.onPeerLeave((peer) => {
       const key = peerToKey.get(peer);
       peerToKey.delete(peer);
       const g = app.get().game;
-      if (g && key && g.players[key]) {
+      if (g && key && g.players[key] && !Array.from(peerToKey.values()).includes(key)) {
         g.players[key].online = false;
-        g.rev++;
+        g.rev = core ? core.revision(g.rev) : g.rev + 1;
         app.set({ game: g });
         broadcastState();
       }
@@ -211,11 +225,14 @@ export async function joinGame(room: string, name: string, charName: string, cla
   app.set({ playerKey: `${base}:${charName.trim().toLowerCase()}` });
   try {
     transport?.close();
+    peerToKey.clear();
     transport = online ? await makePeerTransport(room, false) : await makeLocalTransport(room, false);
     let welcomed = false;
     transport.onMessage((msg) => {
       if (msg.type === 'welcome' || msg.type === 'state') {
-        app.set({ game: msg.state as GameState, ...(msg.type === 'welcome' ? { screen: 'game' as const, connecting: false } : {}) });
+        const incoming = msg.state as GameState;
+        if (!incoming || !accepts(welcomed, msg.type === 'welcome', app.get().game?.rev ?? -1, incoming.rev)) return;
+        app.set({ game: incoming, ...(msg.type === 'welcome' ? { screen: 'game' as const, connecting: false } : {}) });
         welcomed = true;
       } else if (msg.type === 'event') {
         present(msg.event as GameEvent);

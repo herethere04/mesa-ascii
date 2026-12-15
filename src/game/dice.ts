@@ -1,3 +1,4 @@
+import { core, numbers, result, upload } from '../rust/core';
 // Rolagem de dados: "d20", "2d6+3", "1d8-1", "4d6kh3" (mantém os 3 maiores)
 
 export interface RollResult {
@@ -17,6 +18,15 @@ export function rnd(n: number): number {
 }
 
 export function roll(expr: string, critDouble = false): RollResult {
+  if (core) {
+    upload(expr);
+    const count = core.dice_prepare(critDouble);
+    if (count >= 0) {
+      const entropy = crypto.getRandomValues(new Uint32Array(count));
+      numbers(count).set(entropy);
+      return result<RollResult>(core.dice_result());
+    }
+  }
   const clean = expr.replace(/\s+/g, '').toLowerCase();
   const parts = clean.match(/[+-]?[^+-]+/g) ?? ['0'];
   let total = 0;
@@ -59,7 +69,7 @@ export function d20(adv: 'adv' | 'dis' | null = null): { value: number; rolls: n
   const a = rnd(20);
   if (!adv) return { value: a, rolls: [a] };
   const b = rnd(20);
-  return { value: adv === 'adv' ? Math.max(a, b) : Math.min(a, b), rolls: [a, b] };
+  return { value: core ? core.choose_d20(a, b, adv === 'adv') : adv === 'adv' ? Math.max(a, b) : Math.min(a, b), rolls: [a, b] };
 }
 
 /** Valor máximo de uma expressão de dados (para crítico "máximo + rolagem"). */

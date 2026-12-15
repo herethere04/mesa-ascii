@@ -1,3 +1,4 @@
+import { core, numbers } from '../rust/core';
 import type { Creature, GameState, SceneData } from './types';
 import { dist, tileAt } from './grid';
 
@@ -136,6 +137,16 @@ export function lightGrid(state: GameState, sceneId: string): Uint8Array {
   const sc = state.scenes[sceneId];
   const g = new Uint8Array(sc.w * sc.h).fill(ambientLight(sc));
   if (ambientLight(sc) === BRIGHT) return g;
+  if (core) {
+    const lamps = lightsIn(state, sceneId);
+    const n = g.length, len = 2 * n + 4 * lamps.length;
+    const data = numbers(len);
+    for (let i = 0; i < n; i++) data[i] = Number(sc.tiles[i] === '#');
+    lamps.forEach((l, i) => data.set([l.x, l.y, l.bright, l.dim], 2 * n + 4 * i));
+    core.illuminate(sc.w, sc.h, ambientLight(sc));
+    g.set(numbers(len).subarray(n, 2 * n));
+    return g;
+  }
   for (const l of lightsIn(state, sceneId)) {
     const r = Math.floor((l.bright + l.dim) / 5);
     for (let y = Math.max(0, l.y - r); y <= Math.min(sc.h - 1, l.y + r); y++) {
@@ -162,6 +173,14 @@ export function visionGrid(state: GameState, viewer: Creature, light = lightGrid
   const out = new Uint8Array(sc.w * sc.h);
   const s = sensesOf(viewer);
   const isBlind = blind(viewer);
+  if (core && viewer.x >= 0 && viewer.y >= 0 && viewer.x < sc.w && viewer.y < sc.h) {
+    const n = out.length, data = numbers(2 * n);
+    for (let i = 0; i < n; i++) data[i] = Number(sc.tiles[i] === '#');
+    data.set(light, n);
+    core.vision(sc.w, sc.h, viewer.y * sc.w + viewer.x, isBlind, s.darkvision ?? 0, s.truesight ?? 0, s.blindsight ?? 0);
+    out.set(numbers(2 * n).subarray(n));
+    return out;
+  }
   for (let y = 0; y < sc.h; y++) {
     for (let x = 0; x < sc.w; x++) {
       const d = dist(viewer.x, viewer.y, x, y) * 5;
@@ -200,16 +219,16 @@ export function partyVision(state: GameState, viewers: Creature[]): Uint8Array |
 }
 
 /** A criatura `a` consegue ver (ou perceber) `b`? */
-export function canSee(state: GameState, a: Creature, b: Creature, light?: Uint8Array): boolean {
+export function canSee(state: GameState, a: Creature, b: Creature, light?: Uint8Array, tremor = true): boolean {
   if (a.sceneId !== b.sceneId) return false;
   if (a.id === b.id) return true;
   const sc = state.scenes[a.sceneId];
   if (!sc) return false;
   const s = sensesOf(a);
   const d = dist(a.x, a.y, b.x, b.y) * 5;
-  if (d > 0 && !lineOfSight(sc, a.x, a.y, b.x, b.y)) return !!s.tremorsense && d <= s.tremorsense;
+  if (d > 0 && !lineOfSight(sc, a.x, a.y, b.x, b.y)) return tremor && !!s.tremorsense && d <= s.tremorsense;
   if (s.blindsight && d <= s.blindsight) return true;
-  if (s.tremorsense && d <= s.tremorsense) return true;
+  if (tremor && s.tremorsense && d <= s.tremorsense) return true;
   if (blind(a)) return false;
   if (b.conditions.includes('invisível') && !(s.truesight && d <= s.truesight)) return false;
   const lv = (light ?? lightGrid(state, a.sceneId))[b.y * sc.w + b.x];
@@ -243,4 +262,51 @@ export function lightOptions(c: Creature): LightId[] {
     const l = LIGHT_SOURCES[k];
     return (l.item && has(l.item)) || (l.cantrip && knows(l.cantrip));
   });
+}
+
+export type Lane = 'blocked' | 'clear' | 'interposed';
+const solid = new Set(['tree', 'cypress', 'pillar', 'tower', 'ruin']);
+export const laneHint = (lane: Lane) => lane === 'blocked' ? ' · sem linha de visão'
+  : lane === 'interposed' ? ' · desvantagem (criatura na linha)' : '';
+
+// Percorre os interiores das casas, ignorando o toque em um vértice isolado.
+function trace(cells: Uint8Array, w: number, a: Creature, b: Creature): number {
+  let { x, y } = a;
+  const sx = Math.sign(b.x - x), sy = Math.sign(b.y - y);
+  const dx = Math.abs(b.x - x), dy = Math.abs(b.y - y);
+  let ix = 1, iy = 1, result = 0;
+  while (x !== b.x || y !== b.y) {
+    const u = ix * dy, v = iy * dx;
+    if (u === v && cells[y * w + x + sx] === 1 && cells[(y + sy) * w + x] === 1) return 1;
+    if (u <= v) { x += sx; ix += 2; }
+    if (u >= v) { y += sy; iy += 2; }
+    if (x === b.x && y === b.y) break;
+    const cell = cells[y * w + x];
+    if (cell === 1) return 1;
+    if (cell === 2) result = 2;
+  }
+  return result;
+}
+
+// Uma grade por seleção de alvos. A autoridade recalcula no momento da ação.
+export function rangedField(state: GameState, a: Creature): (b: Creature) => Lane {
+  const sc = state.scenes[a.sceneId];
+  if (!sc) return () => 'blocked';
+  const { w, h } = sc;
+  const inside = ({ x, y }: { x: number; y: number }) =>
+    Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < w && y < h;
+  if (!inside(a)) return () => 'blocked';
+  const light = lightGrid(state, a.sceneId);
+  const cells = new Uint8Array(w * h);
+  for (let i = 0; i < cells.length; i++) cells[i] = Number(sc.tiles[i] === '#' || sc.tiles[i] === ' ');
+  for (const p of sc.props) if (solid.has(p.kind) && inside(p)) cells[p.y * w + p.x] = 1;
+  for (const c of Object.values(state.creatures)) {
+    if (c.sceneId === a.sceneId && !c.dead && inside(c)) cells[c.y * w + c.x] ||= 2;
+  }
+  return (b) => {
+    if (!inside(b) || !canSee(state, a, b, light, false)) return 'blocked';
+    if (core) numbers(cells.length).set(cells);
+    const kind = core ? core.sight(w, h, a.x, a.y, b.x, b.y) : trace(cells, w, a, b);
+    return kind === 1 ? 'blocked' : kind === 2 ? 'interposed' : 'clear';
+  };
 }
