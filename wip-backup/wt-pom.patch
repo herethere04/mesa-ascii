@@ -1,0 +1,1123 @@
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index f0cff5a..ab4b5f9 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -9,5 +9,6 @@ mod health;
+ mod juice;
+ mod magic;
+ mod motion;
++mod relief;
+ mod session;
+ mod spells;
+diff --git a/rust/src/relief.rs b/rust/src/relief.rs
+new file mode 100644
+index 0000000..e561793
+--- /dev/null
++++ b/rust/src/relief.rs
+@@ -0,0 +1,598 @@
++//! Relevo das texturas (parallax occlusion mapping).
++//!
++//! Tudo o que a CPU decide para o relevo fica aqui:
++//! - o mapa de altura de cada camada, gerado na carga a partir do mapa de normais
++//!   (integrado no domínio da frequência) e da luminância da cor (juntas escuras = fundas);
++//! - a profundidade de cada camada;
++//! - a qualidade (passos ao longo do raio, passos da sombra) e o ajuste automático dela;
++//! - quais luzes da cena podem lançar a sombra própria das pedras.
++//!
++//! O shader (src/render/relief.ts) só percorre o raio com esses números.
++
++use crate::board::buffer;
++use std::cell::RefCell;
++
++thread_local! {
++    static PIXELS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
++}
++
++/// Área de bytes para as texturas: `[normal n*n*4 | cor c*c*4]` (RGBA de 8 bits).
++#[no_mangle]
++pub extern "C" fn relief_bytes(len: usize) -> *mut u8 {
++    PIXELS.with(|p| {
++        let mut p = p.borrow_mut();
++        p.resize(len, 0);
++        p.as_mut_ptr()
++    })
++}
++
++/// Receita do mapa de altura de uma camada.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Recipe {
++    /// Peso do relevo integrado das normais (forma das pedras).
++    pub normal: f32,
++    /// Peso da luminância (juntas e frestas escuras afundam).
++    pub light: f32,
++    /// Escala (em texels) acima da qual a variação é descartada: tira a "barriga" larga.
++    pub broad: f32,
++    /// Borrão final (texels): o raio não chia em grãos soltos.
++    pub soften: f32,
++    /// Curva da altura: < 1 alarga os topos das pedras e estreita as juntas.
++    pub gamma: f32,
++    /// Profundidade máxima do relevo, em unidades do mundo (1 = um quadrado).
++    pub depth: f64,
++}
++
++/// Camadas na mesma ordem de `LAYERS` em src/render/textures.ts.
++pub const RECIPES: [Recipe; 7] = [
++    // grama rala: raso, só tufos
++    Recipe { normal: 0.5, light: 0.5, broad: 24., soften: 1.0, gamma: 1.0, depth: 0.028 },
++    // lama com folhas
++    Recipe { normal: 0.5, light: 0.5, broad: 24., soften: 1.0, gamma: 0.95, depth: 0.032 },
++    // terra batida com pedrinhas
++    Recipe { normal: 0.5, light: 0.5, broad: 24., soften: 0.9, gamma: 1.0, depth: 0.03 },
++    // calçamento: paralelepípedos com rejunte fundo
++    Recipe { normal: 0.5, light: 0.5, broad: 32., soften: 1.0, gamma: 0.75, depth: 0.06 },
++    // lajes de pedra irregulares: frestas fundas
++    Recipe { normal: 0.7, light: 0.3, broad: 48., soften: 1.0, gamma: 0.7, depth: 0.055 },
++    // tábuas: frestas entre elas
++    Recipe { normal: 0.35, light: 0.65, broad: 48., soften: 0.8, gamma: 0.8, depth: 0.03 },
++    // parede de pedra: pedras salientes, argamassa funda (~12 cm no vídeo de referência)
++    Recipe { normal: 0.5, light: 0.5, broad: 32., soften: 1.2, gamma: 0.7, depth: 0.085 },
++];
++
++/// Profundidade (unidades do mundo) do relevo de uma camada.
++#[no_mangle]
++pub extern "C" fn relief_depth(layer: usize) -> f64 {
++    RECIPES.get(layer).map_or(0., |r| r.depth)
++}
++
++/// Gera a altura da camada no alfa do mapa de normais (que estava livre) e reescreve
++/// as normais na convenção das coordenadas de textura (R = +u, G = +v), já com o sinal
++/// conferido contra a cor. Devolve os sinais detectados (bit 0: x invertido, bit 1: y invertido).
++#[no_mangle]
++pub extern "C" fn relief_height(layer: usize, n: usize, c: usize) -> u32 {
++    let recipe = RECIPES.get(layer).copied().unwrap_or(RECIPES[2]);
++    PIXELS.with(|p| {
++        let mut p = p.borrow_mut();
++        if !n.is_power_of_two() || c < n || c % n != 0 || p.len() < n * n * 4 + c * c * 4 {
++            return 0;
++        }
++        let (normal, color) = p.split_at_mut(n * n * 4);
++        height_map(normal, &color[..c * c * 4], n, c, &recipe)
++    })
++}
++
++// ------------------------------------------------------------------ FFT 2D (raiz 2)
++
++#[derive(Clone, Copy, Default, Debug, PartialEq)]
++struct Cx {
++    re: f32,
++    im: f32,
++}
++impl Cx {
++    fn new(re: f32, im: f32) -> Self {
++        Cx { re, im }
++    }
++    fn mul(self, o: Cx) -> Cx {
++        Cx::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
++    }
++    fn conj(self) -> Cx {
++        Cx::new(self.re, -self.im)
++    }
++    fn scale(self, k: f32) -> Cx {
++        Cx::new(self.re * k, self.im * k)
++    }
++    fn add(self, o: Cx) -> Cx {
++        Cx::new(self.re + o.re, self.im + o.im)
++    }
++    fn sub(self, o: Cx) -> Cx {
++        Cx::new(self.re - o.re, self.im - o.im)
++    }
++}
++
++struct Fft {
++    n: usize,
++    twiddle: Vec<Cx>,
++    rev: Vec<usize>,
++}
++impl Fft {
++    fn new(n: usize) -> Self {
++        let bits = n.trailing_zeros();
++        let rev = (0..n)
++            .map(|i| if bits == 0 { 0 } else { i.reverse_bits() >> (usize::BITS - bits) })
++            .collect();
++        let twiddle = (0..n / 2)
++            .map(|k| {
++                let a = -2. * std::f64::consts::PI * k as f64 / n as f64;
++                Cx::new(a.cos() as f32, a.sin() as f32)
++            })
++            .collect();
++        Fft { n, twiddle, rev }
++    }
++    /// Transformada direta, no lugar.
++    fn run(&self, x: &mut [Cx]) {
++        let n = self.n;
++        for i in 0..n {
++            let j = self.rev[i];
++            if j > i {
++                x.swap(i, j);
++            }
++        }
++        let mut len = 2;
++        while len <= n {
++            let step = n / len;
++            for start in (0..n).step_by(len) {
++                for k in 0..len / 2 {
++                    let w = self.twiddle[k * step];
++                    let a = x[start + k];
++                    let b = x[start + k + len / 2].mul(w);
++                    x[start + k] = a.add(b);
++                    x[start + k + len / 2] = a.sub(b);
++                }
++            }
++            len <<= 1;
++        }
++    }
++    /// Transformada 2D (linhas e depois colunas) de uma imagem n×n.
++    fn run2(&self, img: &mut [Cx], inverse: bool) {
++        let n = self.n;
++        if inverse {
++            img.iter_mut().for_each(|v| *v = v.conj());
++        }
++        for row in img.chunks_mut(n) {
++            self.run(row);
++        }
++        let mut col = vec![Cx::default(); n];
++        for x in 0..n {
++            for y in 0..n {
++                col[y] = img[y * n + x];
++            }
++            self.run(&mut col);
++            for y in 0..n {
++                img[y * n + x] = col[y];
++            }
++        }
++        if inverse {
++            let k = 1. / (n * n) as f32;
++            img.iter_mut().for_each(|v| *v = v.conj().scale(k));
++        }
++    }
++}
++
++/// Frequência angular do índice `i` (convenção do numpy.fft.fftfreq).
++fn freq(i: usize, n: usize) -> f32 {
++    let f = if i < n / 2 { i as f32 } else { i as f32 - n as f32 };
++    2. * std::f32::consts::PI * f / n as f32
++}
++
++// ------------------------------------------------------------------ mapa de altura
++
++fn height_map(normal: &mut [u8], color: &[u8], n: usize, c: usize, r: &Recipe) -> u32 {
++    let nn = n * n;
++    let fft = Fft::new(n);
++    // Inclinações a partir das normais (convenção GL da imagem: verde = para cima,
++    // e as linhas da imagem descem): dh/dcoluna = -nx/nz, dh/dlinha = +ny/nz.
++    // As duas inclinações (reais) vão juntas numa só transformada complexa.
++    let mut slope = vec![Cx::default(); nn];
++    for (i, s) in slope.iter_mut().enumerate() {
++        let nx = normal[i * 4] as f32 / 127.5 - 1.;
++        let ny = normal[i * 4 + 1] as f32 / 127.5 - 1.;
++        let nz = (normal[i * 4 + 2] as f32 / 127.5 - 1.).max(0.2);
++        *s = Cx::new(-nx / nz, ny / nz);
++    }
++    // luminância média do bloco da cor que cai em cada texel do mapa de normais
++    let k = c / n;
++    let mut lum = vec![Cx::default(); nn];
++    for y in 0..n {
++        for x in 0..n {
++            let mut sum = 0.;
++            for dy in 0..k {
++                for dx in 0..k {
++                    let o = ((y * k + dy) * c + x * k + dx) * 4;
++                    sum += 0.2126 * color[o] as f32 + 0.7152 * color[o + 1] as f32 + 0.0722 * color[o + 2] as f32;
++                }
++            }
++            lum[y * n + x] = Cx::new(sum / (k * k) as f32 / 255., 0.);
++        }
++    }
++    fft.run2(&mut slope, false);
++    fft.run2(&mut lum, false);
++
++    // Separa as duas inclinações, integra (Frankot-Chellappa) e filtra.
++    let mut hx = vec![Cx::default(); nn];
++    let mut hy = vec![Cx::default(); nn];
++    let (mut cx, mut cy) = (0f64, 0f64);
++    let broad = r.broad * r.broad / 2.;
++    let soft = r.soften * r.soften / 2.;
++    for y in 0..n {
++        let ky = freq(y, n);
++        for x in 0..n {
++            let i = y * n + x;
++            let kx = freq(x, n);
++            let k2 = kx * kx + ky * ky;
++            if i == 0 {
++                lum[0] = Cx::default();
++                continue;
++            }
++            let j = ((n - y) % n) * n + (n - x) % n;
++            let a = slope[i];
++            let b = slope[j].conj();
++            let gx = a.add(b).scale(0.5);
++            let d = a.sub(b).scale(0.5); // = i·Gy
++            let gy = Cx::new(d.im, -d.re);
++            // H = -i·k·G / |k|²
++            let filt = (1. - (-k2 * broad).exp()) * (-k2 * soft).exp();
++            hx[i] = Cx::new(kx * gx.im, -kx * gx.re).scale(filt / k2);
++            hy[i] = Cx::new(ky * gy.im, -ky * gy.re).scale(filt / k2);
++            lum[i] = lum[i].scale(filt);
++            // correlação com a luminância (Parseval): pedra clara = alta
++            cx += (hx[i].re * lum[i].re + hx[i].im * lum[i].im) as f64;
++            cy += (hy[i].re * lum[i].re + hy[i].im * lum[i].im) as f64;
++        }
++    }
++    let sx = if cx < 0. { -1. } else { 1. };
++    let sy = if cy < 0. { -1. } else { 1. };
++    // padroniza as duas fontes (variância pelo espectro) e mistura
++    let (mut vn, mut vl) = (0f64, 0f64);
++    for i in 1..nn {
++        hx[i] = hx[i].scale(sx).add(hy[i].scale(sy));
++        vn += (hx[i].re * hx[i].re + hx[i].im * hx[i].im) as f64;
++        vl += (lum[i].re * lum[i].re + lum[i].im * lum[i].im) as f64;
++    }
++    let wn = if vn > 0. { r.normal / vn.sqrt() as f32 } else { 0. };
++    let wl = if vl > 0. { r.light / vl.sqrt() as f32 } else { 0. };
++    for i in 0..nn {
++        hx[i] = hx[i].scale(wn).add(lum[i].scale(wl));
++    }
++    fft.run2(&mut hx, true);
++    let mut h: Vec<f32> = hx.iter().map(|v| v.re).collect();
++
++    // 1% a 99% viram 0..1; a curva alarga os topos
++    let mut sorted = h.clone();
++    let lo_i = nn / 100;
++    let hi_i = nn - 1 - nn / 100;
++    let lo = *sorted.select_nth_unstable_by(lo_i, f32::total_cmp).1;
++    let hi = *sorted.select_nth_unstable_by(hi_i, f32::total_cmp).1;
++    let span = (hi - lo).max(1e-6);
++    for v in h.iter_mut() {
++        *v = ((*v - lo) / span).clamp(0., 1.).powf(r.gamma);
++    }
++
++    // Normais na convenção das coordenadas de textura (u = coluna, v = linha):
++    // n = (-dh/du, -dh/dv, 1). Com os sinais medidos: R' = sx·R, G' = -sy·G.
++    for i in 0..nn {
++        let o = i * 4;
++        if sx < 0. {
++            normal[o] = 255 - normal[o];
++        }
++        if sy > 0. {
++            normal[o + 1] = 255 - normal[o + 1];
++        }
++        normal[o + 3] = (h[i] * 255. + 0.5) as u8;
++    }
++    (sx < 0.) as u32 | ((sy < 0.) as u32) << 1
++}
++
++// ------------------------------------------------------------------ qualidade
++
++/// Níveis de qualidade: 0 = só normal map, 3 = máximo (32 passos + sombra de 16).
++pub const LEVELS: usize = 4;
++
++/// Parâmetros de um nível no buffer: [ligado, passos mín, passos máx, passos da sombra,
++/// passos de bisseção, pixels de deslocamento abaixo dos quais o relevo some].
++#[no_mangle]
++pub extern "C" fn relief_settings(level: usize) {
++    buffer(|b| b[..6].copy_from_slice(&settings(level)));
++}
++
++pub fn settings(level: usize) -> [f64; 6] {
++    match level.min(LEVELS - 1) {
++        0 => [0., 0., 0., 0., 0., 1e9],
++        1 => [1., 4., 12., 0., 2., 1.5],
++        2 => [1., 6., 20., 8., 3., 1.0],
++        _ => [1., 8., 32., 16., 4., 0.6],
++    }
++}
++
++/// Ajuste automático: a resolução cai primeiro (no Renderer); só com ela no mínimo
++/// o relevo perde qualidade. Na folga, o relevo volta antes da resolução.
++#[no_mangle]
++pub extern "C" fn relief_adapt(fps: f64, scale: f64, level: usize, fast: usize) -> usize {
++    let level = level.min(LEVELS - 1);
++    if fps < 24. && level > 1 {
++        // muito lento: não espera a resolução
++        return level - 1;
++    }
++    if fps < 42. {
++        return if scale <= 0.71 { level.saturating_sub(1) } else { level };
++    }
++    if fps > 56. && fast >= 3 && level < LEVELS - 1 {
++        return level + 1;
++    }
++    level
++}
++
++// ------------------------------------------------------------------ luzes
++
++/// Escolhe as luzes que lançam a sombra própria do relevo.
++///
++/// Entrada no buffer: `count` luzes pontuais `[x, y, z, intensidade, alcance]`,
++/// depois o sol/lua `[dx, dy, dz, intensidade]` (direção para a luz) e o foco da câmera
++/// `[x, y, z]`. Saída no começo do buffer: 4 vagas `[x, y, z, força]` (força 0 = vazia)
++/// e o sol `[dx, dy, dz, força]`. O shader escolhe, em cada pixel, a vaga que mais ilumina.
++#[no_mangle]
++pub extern "C" fn relief_lights(count: usize) {
++    buffer(|b| pick_lights(b, count));
++}
++
++fn pick_lights(b: &mut [f64], count: usize) {
++    let sun_at = count * 5;
++    let sun = [b[sun_at], b[sun_at + 1], b[sun_at + 2], b[sun_at + 3]];
++    let focus = [b[sun_at + 4], b[sun_at + 5], b[sun_at + 6]];
++    let mut best: [(f64, [f64; 4]); 4] = [(0., [0.; 4]); 4];
++    for i in 0..count {
++        let l = &b[i * 5..i * 5 + 5];
++        let (power, reach) = (l[3], l[4]);
++        if !(power > 0.) {
++            continue;
++        }
++        let d2 = (l[0] - focus[0]).powi(2) + (l[2] - focus[2]).powi(2);
++        // longe do que a câmera olha (além do alcance + meia tela) não interessa
++        let reach = if reach > 0. { reach } else { 12. };
++        if d2.sqrt() > reach + 10. {
++            continue;
++        }
++        let score = power / (1. + d2 * 0.08);
++        let low = (0..4).min_by(|&a, &c| best[a].0.total_cmp(&best[c].0)).unwrap();
++        if score > best[low].0 {
++            best[low] = (score, [l[0], l[1], l[2], power]);
++        }
++    }
++    best.sort_by(|a, c| c.0.total_cmp(&a.0));
++    for (i, (_, slot)) in best.iter().enumerate() {
++        b[i * 4..i * 4 + 4].copy_from_slice(slot);
++    }
++    let len = (sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]).sqrt();
++    // sol abaixo do horizonte ou apagado: sem sombra própria por ele
++    if len > 0. && sun[3] > 0. && sun[1] / len > 0.02 {
++        b[16..20].copy_from_slice(&[sun[0] / len, sun[1] / len, sun[2] / len, sun[3]]);
++    } else {
++        b[16..20].fill(0.);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// Relevo de teste: cúpulas periódicas (tileável), em 0..1.
++    fn domes(n: usize) -> Vec<f32> {
++        let mut h = vec![0f32; n * n];
++        for y in 0..n {
++            for x in 0..n {
++                let a = 2. * std::f32::consts::PI * x as f32 / n as f32 * 4.;
++                let b = 2. * std::f32::consts::PI * y as f32 / n as f32 * 3.;
++                h[y * n + x] = 0.5 + 0.25 * a.sin() + 0.25 * (b.cos() * (a * 0.5).cos());
++            }
++        }
++        h
++    }
++
++    /// Codifica normais (convenção GL da imagem) e cor (clara onde é alto) a partir de h.
++    fn encode(h: &[f32], n: usize, strength: f32, flip: (bool, bool)) -> (Vec<u8>, Vec<u8>) {
++        let mut normal = vec![0u8; n * n * 4];
++        let mut color = vec![0u8; n * n * 4];
++        let at = |x: usize, y: usize| h[(y % n) * n + (x % n)];
++        for y in 0..n {
++            for x in 0..n {
++                let dx = (at(x + 1, y) - at(x + n - 1, y)) * 0.5 * strength;
++                let dy = (at(x, y + 1) - at(x, y + n - 1)) * 0.5 * strength;
++                // dh/dcoluna = -nx/nz, dh/dlinha = +ny/nz
++                let (mut nx, mut ny, nz) = (-dx, dy, 1f32);
++                if flip.0 {
++                    nx = -nx;
++                }
++                if flip.1 {
++                    ny = -ny;
++                }
++                let l = (nx * nx + ny * ny + nz * nz).sqrt();
++                let o = (y * n + x) * 4;
++                let enc = |v: f32| ((v / l * 0.5 + 0.5) * 255.).round() as u8;
++                normal[o..o + 4].copy_from_slice(&[enc(nx), enc(ny), enc(nz), 255]);
++                let g = (h[y * n + x] * 200. + 20.) as u8;
++                color[o..o + 4].copy_from_slice(&[g, g, g, 255]);
++            }
++        }
++        (normal, color)
++    }
++
++    fn corr(a: &[f32], b: &[f32]) -> f32 {
++        let n = a.len() as f32;
++        let (ma, mb) = (a.iter().sum::<f32>() / n, b.iter().sum::<f32>() / n);
++        let (mut ab, mut aa, mut bb) = (0., 0., 0.);
++        for i in 0..a.len() {
++            ab += (a[i] - ma) * (b[i] - mb);
++            aa += (a[i] - ma).powi(2);
++            bb += (b[i] - mb).powi(2);
++        }
++        ab / (aa * bb).sqrt()
++    }
++
++    const FLAT: Recipe = Recipe { normal: 1., light: 0., broad: 1000., soften: 0., gamma: 1., depth: 0.05 };
++
++    #[test]
++    fn fft_ida_e_volta() {
++        let n = 16;
++        let fft = Fft::new(n);
++        let orig: Vec<Cx> = (0..n * n).map(|i| Cx::new((i as f32 * 0.37).sin(), (i as f32 * 0.11).cos())).collect();
++        let mut x = orig.clone();
++        fft.run2(&mut x, false);
++        // componente contínua = soma
++        let sum = orig.iter().fold(Cx::default(), |a, &b| a.add(b));
++        assert!((x[0].re - sum.re).abs() < 1e-3 && (x[0].im - sum.im).abs() < 1e-3);
++        fft.run2(&mut x, true);
++        for (a, b) in x.iter().zip(&orig) {
++            assert!((a.re - b.re).abs() < 1e-4 && (a.im - b.im).abs() < 1e-4);
++        }
++    }
++
++    #[test]
++    fn integra_normais_e_recupera_a_altura() {
++        let n = 64;
++        let h = domes(n);
++        let (mut normal, color) = encode(&h, n, 20., (false, false));
++        let signs = height_map(&mut normal, &color, n, n, &FLAT);
++        assert_eq!(signs, 0);
++        let got: Vec<f32> = (0..n * n).map(|i| normal[i * 4 + 3] as f32 / 255.).collect();
++        assert!(corr(&got, &h) > 0.97, "correlação {}", corr(&got, &h));
++        let (lo, hi) = got.iter().fold((1f32, 0f32), |a, &v| (a.0.min(v), a.1.max(v)));
++        assert!(lo < 0.02 && hi > 0.98);
++    }
++
++    #[test]
++    fn detecta_normais_invertidas_pela_cor() {
++        let n = 64;
++        let h = domes(n);
++        for flip in [(true, true), (true, false), (false, true)] {
++            let (mut normal, color) = encode(&h, n, 20., flip);
++            let signs = height_map(&mut normal, &color, n, n, &FLAT);
++            assert_eq!(signs, flip.0 as u32 | (flip.1 as u32) << 1, "{flip:?}");
++            let got: Vec<f32> = (0..n * n).map(|i| normal[i * 4 + 3] as f32 / 255.).collect();
++            assert!(corr(&got, &h) > 0.97, "{flip:?}: {}", corr(&got, &h));
++        }
++    }
++
++    #[test]
++    fn normais_saem_na_convencao_das_coordenadas() {
++        // rampa suave subindo em +u (coluna): a normal tem que apontar para -u (R < 128)
++        // e, subindo em +v (linha), para -v (G < 128)
++        let n = 32;
++        let mut h = vec![0f32; n * n];
++        for y in 0..n {
++            for x in 0..n {
++                let a = 2. * std::f32::consts::PI * x as f32 / n as f32;
++                let b = 2. * std::f32::consts::PI * y as f32 / n as f32;
++                h[y * n + x] = 0.5 + 0.2 * a.sin() + 0.2 * b.sin();
++            }
++        }
++        let (mut normal, color) = encode(&h, n, 10., (true, true));
++        height_map(&mut normal, &color, n, n, &FLAT);
++        // em x = 0 a rampa em u é máxima (seno sobe); em y = 0 também em v
++        let o = 0;
++        assert!(normal[o] < 110, "R = {}", normal[o]);
++        assert!(normal[o + 1] < 110, "G = {}", normal[o + 1]);
++    }
++
++    #[test]
++    fn juntas_escuras_afundam_pela_luminancia() {
++        // sem normais (planas): só a cor decide; argamassa escura = baixa
++        let n = 32;
++        let mut normal = vec![0u8; n * n * 4];
++        let mut color = vec![0u8; 4 * n * n * 4];
++        for i in 0..n * n {
++            normal[i * 4..i * 4 + 4].copy_from_slice(&[128, 128, 255, 255]);
++        }
++        let c = 2 * n;
++        for y in 0..c {
++            for x in 0..c {
++                let joint = x % 16 < 2 || y % 16 < 2;
++                let g = if joint { 30 } else { 190 };
++                color[(y * c + x) * 4..(y * c + x) * 4 + 4].copy_from_slice(&[g, g, g, 255]);
++            }
++        }
++        let r = Recipe { normal: 0.5, light: 0.5, broad: 1000., soften: 0., gamma: 1., depth: 0.05 };
++        height_map(&mut normal, &color, n, c, &r);
++        let joint = normal[(0 * n + 0) * 4 + 3];
++        let stone = normal[(4 * n + 4) * 4 + 3];
++        assert!(stone > joint + 100, "pedra {stone} junta {joint}");
++    }
++
++    #[test]
++    fn profundidades_por_camada() {
++        // pedra mais funda que terra; tudo raso (o contorno continua reto)
++        assert!(relief_depth(6) > relief_depth(3));
++        assert!(relief_depth(3) > relief_depth(2));
++        assert!(relief_depth(4) > relief_depth(0));
++        assert!((0..7).all(|l| relief_depth(l) > 0. && relief_depth(l) < 0.12));
++        assert_eq!(relief_depth(99), 0.);
++    }
++
++    #[test]
++    fn niveis_de_qualidade() {
++        assert_eq!(settings(0)[0], 0.);
++        let top = settings(3);
++        assert_eq!((top[1], top[2], top[3], top[4]), (8., 32., 16., 4.));
++        for l in 1..LEVELS {
++            let (a, b) = (settings(l - 1), settings(l));
++            assert!(b[2] >= a[2] && b[3] >= a[3]);
++        }
++        assert_eq!(settings(9), settings(3));
++    }
++
++    #[test]
++    fn ajuste_automatico() {
++        // lento com resolução ainda alta: a resolução cai antes
++        assert_eq!(relief_adapt(35., 1.0, 3, 0), 3);
++        // lento com resolução no mínimo: o relevo perde um nível
++        assert_eq!(relief_adapt(35., 0.7, 3, 0), 2);
++        assert_eq!(relief_adapt(35., 0.7, 0, 0), 0);
++        // muito lento: cai já
++        assert_eq!(relief_adapt(15., 1.0, 3, 0), 2);
++        // folga sustentada: volta
++        assert_eq!(relief_adapt(60., 0.7, 1, 3), 2);
++        assert_eq!(relief_adapt(60., 1.0, 3, 9), 3);
++        assert_eq!(relief_adapt(50., 1.0, 2, 9), 2);
++    }
++
++    #[test]
++    fn escolhe_luzes_perto_do_foco() {
++        // 6 luzes; foco em (10, 0, 10)
++        let lights = [
++            [10., 1.5, 11., 5., 9.],  // perto e forte
++            [40., 1.5, 40., 9., 9.],  // longe demais
++            [12., 1.5, 10., 2., 9.],  // perto, fraca
++            [10., 1.5, 14., 4., 9.],  // média
++            [8., 1.5, 8., 0., 9.],    // apagada
++            [16., 2.1, 10., 3., 7.],  // mais longe
++        ];
++        let mut b = vec![0f64; 6 * 5 + 7];
++        for (i, l) in lights.iter().enumerate() {
++            b[i * 5..i * 5 + 5].copy_from_slice(l);
++        }
++        b[30..37].copy_from_slice(&[0., -1., 0., 2., 10., 0., 10.]);
++        pick_lights(&mut b, 6);
++        assert_eq!(&b[0..4], &[10., 1.5, 11., 5.]);
++        let xs: Vec<f64> = (0..4).map(|i| b[i * 4]).collect();
++        assert!(!xs.contains(&40.) && !xs.contains(&8.));
++        assert_eq!(b[3..16].iter().step_by(4).filter(|&&w| w > 0.).count(), 4);
++        // sol abaixo do horizonte: vazio
++        assert_eq!(&b[16..20], &[0., 0., 0., 0.]);
++        // lua alta
++        let mut b = vec![0f64; 7];
++        b[..7].copy_from_slice(&[0., 3., 4., 1.8, 0., 0., 0.]);
++        b.resize(20, 0.);
++        pick_lights(&mut b, 0);
++        assert!((b[17] - 0.6).abs() < 1e-9 && (b[18] - 0.8).abs() < 1e-9 && b[19] == 1.8);
++    }
++}
+diff --git a/src/render/Renderer.ts b/src/render/Renderer.ts
+index ef76268..4120c93 100644
+--- a/src/render/Renderer.ts
++++ b/src/render/Renderer.ts
+@@ -4,6 +4,7 @@ import type { Creature, GameState, SceneData } from '../game/types';
+ import { PostFX } from './post';
+ import { groundMaterial, TILE_INDEX, wallMaterial, type GroundUniforms } from './materials';
+ import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
++import { adaptRelief, updateReliefLights } from './relief';
+ import { buildGrass } from './grass';
+ import { loadModels } from './models';
+ import { buildDust, buildEmbers, FX_TIME } from './particles';
+@@ -127,6 +128,7 @@ export class Renderer {
+   private grass: ReturnType<typeof buildGrass> = null;
+   private flames: THREE.Object3D[] = [];
+   private flickerLights: { l: THREE.PointLight; base: number; seed: number }[] = [];
++  private reliefLights: THREE.PointLight[] = [];
+   private views = new Map<string, CreatureView>();
+   private boxes = new Map<string, { obj: THREE.Group; lid: THREE.Object3D | null; open: boolean; key: string }>();
+   private sceneKey = '';
+@@ -417,6 +419,8 @@ export class Renderer {
+     const fps = this.samples / this.elapsed;
+     this.elapsed = this.samples = 0;
+     this.fastWindows = fps>56 ? this.fastWindows+1 : 0;
++    // relevo das texturas (Rust): perde qualidade só com a resolução no mínimo; volta antes dela
++    adaptRelief(fps, this.scale, this.fastWindows);
+     const before = this.scale;
+     if (fps<42) this.scale = Math.max(0.7, this.scale-0.1);
+     else if (this.fastWindows>=4) {
+@@ -987,6 +991,11 @@ export class Renderer {
+ 
+     if (tilesMoved) this.onTilesMoved();
+ 
++    // luzes que lançam a sombra própria do relevo (escolhidas no Rust)
++    this.reliefLights.length = 0;
++    for (const f of this.flickerLights) this.reliefLights.push(f.l);
++    for (const v of this.views.values()) if (v.carry && v.shown) this.reliefLights.push(v.carry);
++    updateReliefLights(this.reliefLights, this.moon, this.target);
+     this.gl.setRenderTarget(this.rt);
+     this.gl.render(this.scene, this.camera);
+     this.post.setFires(this.flickerLights,this.target);
+diff --git a/src/render/materials.ts b/src/render/materials.ts
+index c541a0f..0b80f63 100644
+--- a/src/render/materials.ts
++++ b/src/render/materials.ts
+@@ -1,6 +1,7 @@
+ import * as THREE from 'three';
+ import { MAT } from './glyphs';
+ import { TEX_GLSL, type TexSet } from './textures';
++import { reliefGLSL, reliefU, RELIEF_LIGHTS_GLSL } from './relief';
+ 
+ // Todos os materiais da cena escrevem DUAS saídas (MRT):
+ //  - location 0: cor iluminada normal
+@@ -156,17 +157,21 @@ export const texUniforms = (t: TexSet) => ({ tColorArr: t.color, tNormArr: t.nor
+ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStandardMaterial {
+   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+   m.onBeforeCompile = (sh) => {
+-    Object.assign(sh.uniforms, u, texUniforms(tex));
++    Object.assign(sh.uniforms, u, texUniforms(tex), reliefU);
+     sh.vertexShader = sh.vertexShader
+       .replace('void main() {', 'varying vec3 vWPos;\nvoid main() {')
+       .replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+-    sh.fragmentShader = sh.fragmentShader
++    sh.fragmentShader = withReliefLights(sh.fragmentShader)
+       .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
+         uniform sampler2D tWeather; uniform sampler2D tTiles; uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uTime; uniform float uDungeon; uniform float uWet;
+         varying vec3 vWPos;
+         ${NOISE}
+         ${TEX_GLSL}
+         float gPool; float gMat; float gFlags; float gH; float gRough; float gUseN; vec3 gNW;
++        // relevo: camada do piso e mistura com a lama (a altura segue a mesma mistura da cor)
++        float gL; float gK;
++        const float MUD_UV = 0.6 / 0.55;
++        ${reliefGLSL('gK > 0.001 ? mix(texH(uv, gL, rDx, rDy), texH(uv * MUD_UV + 0.37, 1.0, rDx * MUD_UV, rDy * MUD_UV), gK) : texH(uv, gL, rDx, rDy)')}
+         float tileAt(vec2 p){ ivec2 c = clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1);
+           if (p.x < 0.0 || p.y < 0.0 || p.x >= uMapSize.x || p.y >= uMapSize.y) return 0.0;
+           return floor(texelFetch(tTiles, c, 0).r * 255.0 + 0.5); }
+@@ -260,25 +265,46 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
+             bool water = t > 3.5 && t < 4.5;
+             float L = t < 1.5 ? 0.0 : t < 2.5 ? 2.0 : (t < 3.5 || t > 5.5) ? ((uDungeon > 0.5 || t > 5.5) ? 4.0 : 3.0) : 5.0;
+             vec2 uv = p * 0.55;
+-            vec3 tc = texColor(uv, L);
+-            vec3 nr = texNR(uv, L);
+             // grama: manchas de lama com folhas
+             float k = t < 1.5 ? smoothstep(0.56, 0.76, fbm(p * 0.32 + 7.0)) : 0.0;
+-            vec2 uv2 = p * 0.6 + 0.37;
+-            tc = mix(tc, texColor(uv2, 1.0), k);
+-            nr = mix(nr, texNR(uv2, 1.0), k);
++            float use = uTex * (water ? 0.0 : 1.0);
++            // relevo de verdade (parallax occlusion mapping): o uv vai para onde o olhar
++            // encontra a superfície; cor, normal e aspereza são lidas ali
++            rDx = dFdx(uv); rDy = dFdy(uv);
++            gL = L; gK = k;
++            float rd = 0.0;
++            if (use * uRelief.x > 0.5) {
++              float depthUV = mix(uReliefDepth[int(L + 0.5)], uReliefDepth[1], k) * 0.55;
++              vec3 Vw = normalize(cameraPosition - vWPos);
++              // chão: T = +x, B = +z, normal = +y
++              uv = reliefMarch(uv, Vw.xzy, depthUV, rd);
++              vec4 Lw = reliefLight(vWPos, vec3(0.0, 1.0, 0.0));
++              if (Lw.w > 0.0) {
++                rShade = reliefShadow(uv, rd, Lw.xzy, depthUV);
++                rLightV = normalize(mat3(viewMatrix) * Lw.xyz);
++              }
++            }
++            vec3 tc = texColorG(uv, L, rDx, rDy);
++            vec3 nr = texNRG(uv, L, rDx, rDy);
++            if (k > 0.001) {
++              vec2 uv2 = uv * MUD_UV + 0.37;
++              tc = mix(tc, texColorG(uv2, 1.0, rDx * MUD_UV, rDy * MUD_UV), k);
++              nr = mix(nr, texNRG(uv2, 1.0, rDx * MUD_UV, rDy * MUD_UV), k);
++            }
++            // fundo das juntas e frestas mais escuro (oclusão)
++            tc *= 1.0 - 0.5 * rd * rd;
+             // variação larga de tom (quebra a repetição) e paleta sombria por piso
+             float macro = fbm(p * 0.21 + 40.0);
+             tc *= 0.8 + 0.4 * macro;
+             vec3 tint = L < 0.5 ? vec3(0.95, 1.02, 0.78) : L < 2.5 ? vec3(0.92, 0.86, 0.80) : L < 3.5 ? vec3(0.86, 0.90, 0.82) : L < 4.5 ? vec3(0.80, 0.78, 0.78) : vec3(0.95, 0.88, 0.82);
+             tc *= tint;
+             if (t > 5.5) tc *= 0.45;
+-            float use = uTex * (water ? 0.0 : 1.0);
+             c = mix(c, tc, use);
+             gRough = mix(gRough, clamp(nr.z, 0.35, 1.0), use);
+             if (use > 0.5) {
++              // normal da textura: x = +u = +x, y = +v = +z
+               vec2 nxy = nr.xy * 1.35;
+-              gNW = normalize(vec3(nxy.x, sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))), -nxy.y));
++              gNW = normalize(vec3(nxy.x, sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))), nxy.y));
+               gUseN = 1.0;
+               wetR = L < 0.5 ? 0.6 : L < 2.5 ? 0.42 : 0.3;
+             }
+@@ -306,7 +332,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
+           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+           vec2 dh = vec2(dFdx(gH), dFdy(gH));
+           if (gUseN > 0.5) {
+-            // normal da textura (chão plano: tangente = +x, bitangente = -z, normal = +y)
++            // normal da textura (chão plano: tangente = +x, bitangente = +z, normal = +y)
+             normal = normalize(mat3(viewMatrix) * gNW);
+           } else {
+             vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+@@ -330,20 +356,27 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
+       // no chão, rg guarda a posição dentro do quadrado: o acabamento acha as linhas da grade exatamente
+       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(fract(vWPos.x), fract(vWPos.z), gFlags, gMat);');
+   };
+-  m.customProgramCacheKey = () => 'ground-tex';
++  m.customProgramCacheKey = () => 'ground-tex-relief';
+   return m;
+ }
+ 
++/** Injeta a sombra do relevo nas luzes diretas (ver RELIEF_LIGHTS_GLSL). */
++const withReliefLights = (frag: string) =>
++  frag.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${RELIEF_LIGHTS_GLSL}`);
++
+ /**
+- * Parede de pedra com textura real (camada da parede), projetada pelos três eixos
+- * (caixas alinhadas ao mundo: cada face usa o plano dela).
++ * Pedra com textura real (camada `layer`), projetada pelos três eixos do mundo
++ * (caixas alinhadas ao mundo e objetos parados: cada face usa o plano dela), com
++ * relevo de verdade (parallax occlusion mapping + sombra própria, ver relief.ts).
++ * `tint` escurece/colore a textura (multiplica a cor linear; paredes: um cinza frio).
+  */
+-export function wallMaterial(tex: TexSet, layer: number): THREE.MeshStandardMaterial {
++export function wallMaterial(tex: TexSet, layer: number, tint: [number, number, number] = [0.72, 0.74, 0.70]): THREE.MeshStandardMaterial {
+   const m = new THREE.MeshStandardMaterial({ color: '#6c6a70', roughness: 0.92, metalness: 0 });
+   const flag = { value: 0 };
+   m.userData.objFlag = flag;
++  const tintU = { value: new THREE.Vector3(...tint) };
+   m.onBeforeCompile = (sh) => {
+-    Object.assign(sh.uniforms, texUniforms(tex), { uLayer: { value: layer }, uObjFlag: flag });
++    Object.assign(sh.uniforms, texUniforms(tex), reliefU, { uLayer: { value: layer }, uObjFlag: flag, uTint: tintU });
+     sh.vertexShader = sh.vertexShader
+       .replace('void main() {', 'varying vec3 vWPos;\nvarying vec3 vWNrm;\nvoid main() {')
+       .replace('#include <project_vertex>', `#include <project_vertex>
+@@ -354,37 +387,50 @@ export function wallMaterial(tex: TexSet, layer: number): THREE.MeshStandardMate
+           vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+         #endif`);
+-    sh.fragmentShader = sh.fragmentShader
++    sh.fragmentShader = withReliefLights(sh.fragmentShader)
+       .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
+-        varying vec3 vWPos; varying vec3 vWNrm; uniform float uLayer; uniform float uObjFlag;
++        varying vec3 vWPos; varying vec3 vWNrm; uniform float uLayer; uniform float uObjFlag; uniform vec3 uTint;
+         ${NOISE}
+         ${TEX_GLSL}
++        ${reliefGLSL('texH(uv, uLayer, rDx, rDy)')}
+         vec3 wN; float wR;
+         void main() {`)
+       .replace('#include <color_fragment>', `#include <color_fragment>
+         {
+-          vec3 an = abs(vWNrm);
+-          // plano da face: topo usa xz; laterais usam (x ou z, y)
+-          vec2 uv = an.y > 0.5 ? vWPos.xz : (an.x > an.z ? vWPos.zy : vWPos.xy);
+-          uv *= 0.6;
+-          vec3 c = texColor(uv, uLayer);
+-          vec3 nr = texNR(uv, uLayer);
+-          c *= (0.6 + 0.4 * fbm(vWPos.xz * 0.4 + vWPos.y * 0.3)) * vec3(0.72, 0.74, 0.70);
+-          // base mais escura e úmida junto ao chão
+-          c *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWPos.y));
++          vec3 N = normalize(vWNrm);
++          vec3 an = abs(N);
++          // plano da face: topo usa xz; laterais usam (z ou x, y). T e B = direções de +u e +v no mundo.
++          bool top = an.y > 0.5, side = an.x > an.z;
++          vec2 uv = (top ? vWPos.xz : (side ? vWPos.zy : vWPos.xy)) * 0.6;
++          vec3 T = side && !top ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
++          vec3 B = top ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
++          rDx = dFdx(uv); rDy = dFdy(uv);
++          float rd = 0.0;
++          if (uTex * uRelief.x > 0.5) {
++            float depthUV = uReliefDepth[int(uLayer + 0.5)] * 0.6;
++            vec3 Vw = normalize(cameraPosition - vWPos);
++            uv = reliefMarch(uv, vec3(dot(Vw, T), dot(Vw, B), dot(Vw, N)), depthUV, rd);
++            vec4 Lw = reliefLight(vWPos, N);
++            if (Lw.w > 0.0) {
++              rShade = reliefShadow(uv, rd, vec3(dot(Lw.xyz, T), dot(Lw.xyz, B), dot(Lw.xyz, N)), depthUV);
++              rLightV = normalize(mat3(viewMatrix) * Lw.xyz);
++            }
++          }
++          vec3 c = texColorG(uv, uLayer, rDx, rDy);
++          vec3 nr = texNRG(uv, uLayer, rDx, rDy);
++          c *= (0.6 + 0.4 * fbm(vWPos.xz * 0.4 + vWPos.y * 0.3)) * uTint;
++          // base mais escura e úmida junto ao chão; fundo das juntas mais escuro (oclusão)
++          c *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWPos.y)) * (1.0 - 0.55 * rd * rd);
+           vec3 proc = diffuseColor.rgb * (0.6 + 0.4 * fbm(vWPos.xz * 3.0 + vWPos.y * 2.0));
+           diffuseColor.rgb = mix(proc, c, uTex);
+           wR = mix(0.92, clamp(nr.z, 0.4, 1.0), uTex);
+-          // tangentes por face, para a normal da textura
+-          vec3 T = an.y > 0.5 ? vec3(1.0, 0.0, 0.0) : (an.x > an.z ? vec3(0.0, 0.0, sign(vWNrm.x)) : vec3(-sign(vWNrm.z), 0.0, 0.0));
+-          vec3 B = an.y > 0.5 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+           vec2 nxy = nr.xy * 1.4 * uTex;
+-          wN = normalize(vWNrm * sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))) + T * nxy.x + B * nxy.y);
++          wN = normalize(N * sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))) + T * nxy.x + B * nxy.y);
+         }`)
+       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = wR;')
+       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mat3(viewMatrix) * wN);')
+       .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n gInfo = vec4(normal.xy, uObjFlag, ${MAT.stone.toFixed(1)});`);
+   };
+-  m.customProgramCacheKey = () => 'wall-tex';
++  m.customProgramCacheKey = () => 'wall-tex-relief';
+   return m;
+ }
+diff --git a/src/render/relief.ts b/src/render/relief.ts
+new file mode 100644
+index 0000000..5cba1ed
+--- /dev/null
++++ b/src/render/relief.ts
+@@ -0,0 +1,176 @@
++import * as THREE from 'three';
++import { core, numbers } from '../rust/core';
++
++// Relevo de verdade nas texturas (parallax occlusion mapping com sombra própria).
++// O núcleo em Rust (rust/src/relief.rs) gera o mapa de altura de cada camada, decide a
++// profundidade, a qualidade e quais luzes lançam a sombra. Aqui ficam só os uniformes
++// compartilhados e o GLSL que percorre o raio. Sem o núcleo (?motor=ts) o relevo fica
++// desligado e as superfícies usam só o normal map.
++
++const LAYER_COUNT = 7;
++
++/** Uniformes do relevo, os mesmos objetos em todos os materiais (atualizar um atualiza todos). */
++export const reliefU = {
++  /** x = ligado, y = passos mín, z = passos máx, w = passos da sombra. */
++  uRelief: { value: new THREE.Vector4(0, 8, 32, 16) },
++  /** x = passos de bisseção, y = deslocamento (pixels) abaixo do qual o relevo some. */
++  uRelief2: { value: new THREE.Vector2(4, 0.6) },
++  /** Até 4 luzes pontuais escolhidas pelo núcleo: posição no mundo e força (0 = vaga vazia). */
++  uReliefLights: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
++  /** Sol/lua: direção para a luz (mundo) e força. */
++  uReliefSun: { value: new THREE.Vector4() },
++  /** Profundidade de cada camada, em unidades do mundo. */
++  uReliefDepth: { value: new Array<number>(LAYER_COUNT).fill(0) },
++};
++
++let level = 3;
++let heights = false;
++
++function apply() {
++  const r = reliefU.uRelief.value;
++  if (!core || !heights) { r.x = 0; return; }
++  numbers(6);
++  core.relief_settings(level);
++  const s = numbers(6);
++  r.set(s[0], s[1], s[2], s[3]);
++  reliefU.uRelief2.value.set(s[4], s[5]);
++}
++
++/** As alturas chegaram (texturas carregadas pelo núcleo): liga o relevo. */
++export function reliefReady() {
++  if (!core) return;
++  for (let i = 0; i < LAYER_COUNT; i++) reliefU.uReliefDepth.value[i] = core.relief_depth(i);
++  heights = true;
++  apply();
++}
++
++/** Nível de qualidade atual (0 = só normal map … 3 = máximo). */
++export const reliefLevel = () => level;
++
++export function setReliefLevel(l: number) {
++  level = Math.max(0, Math.min(3, Math.round(l)));
++  apply();
++}
++
++/** Ajuste automático junto com a resolução (Renderer.adapt). */
++export function adaptRelief(fps: number, scale: number, fastWindows: number) {
++  if (!core) return;
++  const next = core.relief_adapt(fps, scale, level, fastWindows);
++  if (next !== level) { level = next; apply(); }
++}
++
++const tmp = new THREE.Vector3();
++/** Passa as luzes da cena para o núcleo escolher as que lançam a sombra do relevo. */
++export function updateReliefLights(lights: THREE.PointLight[], sun: THREE.DirectionalLight, focus: THREE.Vector3) {
++  if (!core || !reliefU.uRelief.value.x) return;
++  const n = lights.length;
++  const size = Math.max(n * 5 + 7, 20);
++  const b = numbers(size);
++  lights.forEach((l, i) => {
++    l.getWorldPosition(tmp);
++    const on = l.visible && l.parent ? l.intensity : 0;
++    b[i * 5] = tmp.x; b[i * 5 + 1] = tmp.y; b[i * 5 + 2] = tmp.z; b[i * 5 + 3] = on; b[i * 5 + 4] = l.distance;
++  });
++  tmp.subVectors(sun.position, sun.target.position);
++  b[n * 5] = tmp.x; b[n * 5 + 1] = tmp.y; b[n * 5 + 2] = tmp.z; b[n * 5 + 3] = sun.intensity;
++  b[n * 5 + 4] = focus.x; b[n * 5 + 5] = focus.y; b[n * 5 + 6] = focus.z;
++  core.relief_lights(n);
++  const out = numbers(size);
++  reliefU.uReliefLights.value.forEach((v, i) => v.set(out[i * 4], out[i * 4 + 1], out[i * 4 + 2], out[i * 4 + 3]));
++  reliefU.uReliefSun.value.set(out[16], out[17], out[18], out[19]);
++}
++
++/**
++ * GLSL do relevo. `height` é a expressão da altura (0 = fundo, 1 = topo) em `uv`, lida com
++ * `textureGrad(..., rDx, rDy)` para não estourar o mip nas bordas das pedras.
++ */
++export const reliefGLSL = (height: string) => /* glsl */ `
++  uniform vec4 uRelief; uniform vec2 uRelief2;
++  uniform vec4 uReliefLights[4]; uniform vec4 uReliefSun;
++  uniform float uReliefDepth[${LAYER_COUNT}];
++  vec2 rDx; vec2 rDy;
++  float reliefDepthAt(vec2 uv){ return 1.0 - (${height}); }
++
++  // Percorre o raio de visão dentro do relevo. V: direção do olho em espaço tangente
++  // (x = +u, y = +v, z = para fora). depthUV: profundidade máxima em unidades de uv.
++  // Devolve o uv atingido; d = profundidade normalizada do ponto (0 = topo, 1 = fundo).
++  vec2 reliefMarch(vec2 uv, vec3 V, float depthUV, out float d) {
++    d = 0.0;
++    vec2 shift = -V.xy / max(V.z, 0.1) * depthUV;
++    // deslocamento máximo em pixels: decide os passos e some com a distância
++    float px = length(shift) / max(max(length(rDx), length(rDy)), 1e-6);
++    float fade = smoothstep(uRelief2.y, uRelief2.y * 3.0, px);
++    if (fade <= 0.0) return uv;
++    shift *= fade;
++    float n = clamp(ceil(px * 0.6), uRelief.y, uRelief.z);
++    vec2 duv = shift / n;
++    float dz = 1.0 / n;
++    // camada do raio (rz) contra a profundidade da superfície (sd), da frente para o fundo
++    vec2 cur = uv; float rz = 0.0; float sd = reliefDepthAt(cur);
++    vec2 prev = uv; float prz = 0.0; float psd = sd;
++    for (int i = 0; i < 64; i++) {
++      if (float(i) >= n || rz >= sd) break;
++      prev = cur; prz = rz; psd = sd;
++      cur += duv; rz += dz; sd = reliefDepthAt(cur);
++    }
++    // bisseção entre a última amostra acima e a primeira abaixo da superfície
++    for (int j = 0; j < 6; j++) {
++      if (float(j) >= uRelief2.x) break;
++      vec2 mid = 0.5 * (prev + cur); float mz = 0.5 * (prz + rz); float ms = reliefDepthAt(mid);
++      if (mz >= ms) { cur = mid; rz = mz; sd = ms; } else { prev = mid; prz = mz; psd = ms; }
++    }
++    // interseção linear entre as duas
++    float a = psd - prz, b = rz - sd;
++    float t = clamp(a / max(a + b, 1e-5), 0.0, 1.0);
++    d = mix(prz, rz, t) * fade;
++    return mix(prev, cur, t);
++  }
++
++  // Sombra própria: do ponto atingido sobe em direção à luz (L em espaço tangente).
++  // O bloqueador mais próximo escurece mais. 1 = iluminado.
++  float reliefShadow(vec2 uv, float d, vec3 L, float depthUV) {
++    float n = uRelief.w;
++    if (n < 1.0 || d <= 0.002 || L.z <= 0.0) return 1.0;
++    vec2 shift = L.xy / max(L.z, 0.12) * depthUV * d;
++    float occl = 0.0;
++    for (int i = 1; i <= 32; i++) {
++      if (float(i) > n) break;
++      float f = float(i) / n;
++      float above = d * (1.0 - f) - reliefDepthAt(uv + shift * f);
++      occl = max(occl, above * (1.0 - 0.7 * f));
++    }
++    return 1.0 - smoothstep(0.0, 0.18, occl);
++  }
++
++  // Luz dominante neste ponto: a que mais ilumina a face entre o sol e as vagas do núcleo.
++  // xyz = direção para a luz (mundo), w = força (0 = nenhuma).
++  vec4 reliefLight(vec3 wpos, vec3 wn) {
++    vec4 best = vec4(uReliefSun.xyz, uReliefSun.w * max(dot(wn, uReliefSun.xyz), 0.0));
++    for (int i = 0; i < 4; i++) {
++      vec4 l = uReliefLights[i];
++      if (l.w <= 0.0) continue;
++      vec3 dv = l.xyz - wpos;
++      float d2 = dot(dv, dv);
++      vec3 L = dv * inversesqrt(max(d2, 1e-4));
++      float s = l.w / (1.0 + d2) * max(dot(wn, L), 0.0);
++      if (s > best.w) best = vec4(L, s);
++    }
++    return best;
++  }
++`;
++
++/** Vai logo depois de `lights_physical_pars_fragment`: a sombra do relevo escurece as luzes diretas
++ * que vêm do mesmo lado da luz dominante (as outras e a luz ambiente não mudam). */
++export const RELIEF_LIGHTS_GLSL = /* glsl */ `
++  float rShade = 1.0; vec3 rLightV = vec3(0.0, 0.0, 1.0);
++  void RE_Direct_Relief(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
++    IncidentLight l = directLight;
++    l.color *= mix(1.0, rShade, smoothstep(0.55, 0.95, dot(l.direction, rLightV)));
++    RE_Direct_Physical(l, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
++  }
++  #undef RE_Direct
++  #define RE_Direct RE_Direct_Relief
++`;
++
++// atalho de depuração no console (só em desenvolvimento): __relief(0..3)
++if (import.meta.env.DEV) Object.assign(window, { __relief: setReliefLevel });
+diff --git a/src/render/textures.ts b/src/render/textures.ts
+index d7fddd1..d29cb35 100644
+--- a/src/render/textures.ts
++++ b/src/render/textures.ts
+@@ -1,8 +1,12 @@
+ import * as THREE from 'three';
++import { core } from '../rust/core';
++import { reliefReady } from './relief';
+ 
+ // Texturas reais (Poly Haven, CC0) dos pisos e paredes, em duas pilhas de camadas:
+ //  - cor (1024 px, sRGB)
+-//  - relevo + aspereza (512 px): R/G = normal (convenção GL), B = aspereza
++//  - relevo + aspereza (512 px): R/G = normal nas coordenadas da textura (R = +u, G = +v),
++//    B = aspereza, A = altura (0 = fundo das juntas, 1 = topo), gerada pelo núcleo em Rust
++//    a partir das normais e da cor (rust/src/relief.rs). Sem o núcleo, A = 1 (plano).
+ // Uma pilha só por tipo de mapa: o shader do chão lê qualquer piso com um único sampler.
+ // Enquanto carregam, o chão usa as cores procedurais (uTex = 0).
+ 
+@@ -53,6 +57,7 @@ async function build(gl: THREE.WebGLRenderer, set: TexSet) {
+     color.set(c, i * C * C * 4);
+     normal.set(nr, i * N * N * 4);
+   }));
++  await heightMaps(normal, color, n, N, C);
+   const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
+   const make = (data: Uint8Array, size: number, srgb: boolean) => {
+     const t = new THREE.DataArrayTexture(data, size, size, n);
+@@ -70,6 +75,30 @@ async function build(gl: THREE.WebGLRenderer, set: TexSet) {
+   set.color.value = make(color, C, true);
+   set.normal.value = make(normal, N, false);
+   set.ready.value = 1;
++  if (core) reliefReady();
++}
++
++/**
++ * Altura de cada camada no alfa do mapa de normais (Rust). Uma camada por vez, com uma
++ * pausa entre elas para não travar a tela. Sem o núcleo, só passa as normais da convenção
++ * GL da imagem para a das coordenadas (as linhas descem: inverte o verde).
++ */
++async function heightMaps(normal: Uint8Array, color: Uint8Array, n: number, N: number, C: number) {
++  const nb = N * N * 4, cb = C * C * 4;
++  for (let i = 0; i < n; i++) {
++    const nl = normal.subarray(i * nb, (i + 1) * nb);
++    if (!core) {
++      for (let k = 1; k < nb; k += 4) nl[k] = 255 - nl[k];
++      continue;
++    }
++    const ptr = core.relief_bytes(nb + cb);
++    const mem = new Uint8Array(core.memory.buffer, ptr, nb + cb);
++    mem.set(nl, 0);
++    mem.set(color.subarray(i * cb, (i + 1) * cb), nb);
++    core.relief_height(i, N, C);
++    nl.set(new Uint8Array(core.memory.buffer, core.relief_bytes(nb + cb), nb));
++    await new Promise((ok) => setTimeout(ok, 0));
++  }
+ }
+ 
+ /** Texturas compartilhadas por todas as cenas (carregam uma vez só). */
+@@ -102,6 +131,10 @@ export const TEX_GLSL = /* glsl */ `
+   uniform highp sampler2DArray tNormArr;
+   uniform float uTex;
+   vec3 texColor(vec2 uv, float layer){ return texture(tColorArr, vec3(uv, layer)).rgb; }
+-  // xy da normal (convenção GL) e aspereza no b
++  // xy da normal (x = +u, y = +v) e aspereza no b
+   vec3 texNR(vec2 uv, float layer){ vec3 s = texture(tNormArr, vec3(uv, layer)).rgb; return vec3(s.xy * 2.0 - 1.0, s.b); }
++  // as mesmas leituras com as derivadas do uv original (uv deslocado pelo relevo)
++  vec3 texColorG(vec2 uv, float layer, vec2 dx, vec2 dy){ return textureGrad(tColorArr, vec3(uv, layer), dx, dy).rgb; }
++  vec3 texNRG(vec2 uv, float layer, vec2 dx, vec2 dy){ vec3 s = textureGrad(tNormArr, vec3(uv, layer), dx, dy).rgb; return vec3(s.xy * 2.0 - 1.0, s.b); }
++  float texH(vec2 uv, float layer, vec2 dx, vec2 dy){ return textureGrad(tNormArr, vec3(uv, layer), dx, dy).a; }
+ `;
+diff --git a/src/rust/core.ts b/src/rust/core.ts
+index 8e0915d..64e1830 100644
+--- a/src/rust/core.ts
++++ b/src/rust/core.ts
+@@ -18,6 +18,12 @@ interface Core {
+   flicker(t: number, flames: number): void;
+   pose(dt: number, t: number, distance: number, attack: number, cast: number, hit: number, legs: number, human: boolean): void;
+   camera(az: number, pitch: number, distance: number, x: number, z: number): void;
++  relief_bytes(len: number): number;
++  relief_height(layer: number, size: number, colorSize: number): number;
++  relief_depth(layer: number): number;
++  relief_settings(level: number): void;
++  relief_adapt(fps: number, scale: number, level: number, fast: number): number;
++  relief_lights(count: number): void;
+   juice_shake(amount: number): void;
+   juice_stop(ms: number): void;
+   juice_punch(amount: number): void;

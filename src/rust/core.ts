@@ -18,6 +18,11 @@ interface Core {
   flicker(t: number, flames: number): void;
   pose(dt: number, t: number, distance: number, attack: number, cast: number, hit: number, legs: number, human: boolean): void;
   camera(az: number, pitch: number, distance: number, x: number, z: number): void;
+  juice_shake(amount: number): void;
+  juice_stop(ms: number): void;
+  juice_punch(amount: number): void;
+  juice_hit(amount: number, critical: boolean): void;
+  juice_step(delta: number, rx: number, ry: number, rz: number, ux: number, uy: number, uz: number): void;
   output(): number;
   dice_prepare(critical: boolean): number;
   dice_result(): number;

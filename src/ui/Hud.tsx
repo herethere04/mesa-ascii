@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
-import { useGame, useIsDm, useTick } from './hooks';
+import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, trySave, send } from '../net/session';
 import { currentCombatant, attackInfo, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
-import { abilityScore, attuneProgress } from '../game/sintonia';
+import { abilityScore } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
 import { castTime, EFFECTS, knownSpells, slotChoices, spellArea, spellFriendly, spellKind, spellRange, targetMode } from '../game/magia';
 import { SPELL } from '../game/dnd/dados';
@@ -548,13 +548,11 @@ const Heart = () => (
   </svg>
 );
 
-/** "✦ sintonizando 42 min" no HUD, andando com o relógio. */
+/** "⌛ sintonia" no HUD: o item espera o próximo descanso. */
 function AttuneChip({ c }: { c: Creature }) {
-  useTick(true);
-  const p = attuneProgress(c);
   const d = item([...c.inventory, ...Object.values(c.equipment)].find((x) => x?.uid === c.attuning?.uid));
-  if (!p) return null;
-  return <span className="att" title={`${c.attuning?.end ? 'Desfazendo a sintonização com' : 'Sintonizando com'} ${d?.name ?? 'o item'} (descanso curto)`}>✦ {p.minutes} min</span>;
+  if (!c.attuning) return null;
+  return <span className="att" title={`${c.attuning.end ? 'Desfazendo a sintonização com' : 'Sintonizando com'} ${d?.name ?? 'o item'}: conclui no próximo descanso curto ou longo`}>⌛ sintonia</span>;
 }
 
 export function CharPanel({ renderer }: { renderer: Renderer }) {

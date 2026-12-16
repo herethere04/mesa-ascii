@@ -7,6 +7,7 @@ import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
 import { buildGrass } from './grass';
 import { loadModels } from './models';
 import { buildDust, buildEmbers, FX_TIME } from './particles';
+import { hitJuice, juiceStep } from './juice';
 import fieldUrl from './fx/field.png';
 import { animateViews, type AnimatedView } from './actors';
 import { CHANNEL, SpellFx } from './spellfx';
@@ -751,7 +752,10 @@ export class Renderer {
   hit(id: string, amount: number, crit: boolean) {
     const v = this.views.get(id);
     if (!v) return;
-    if (v.shown && amount>0) this.spellfx.strike(v.pos,v.fig.height,crit);
+    if (v.shown && amount>0) {
+      this.spellfx.strike(v.pos,v.fig.height,crit);
+      hitJuice(amount, crit);
+    }
     v.flash = 1;
     v.shake = 1;
     this.floater(v, crit ? `-${amount} CRÍTICO!` : `-${amount}`, crit ? 'crit' : 'dmg');
@@ -869,7 +873,10 @@ export class Renderer {
     this.lastFrame = now;
     if (this.disposed || this.warming || document.hidden) return;
     this.adapt(delta);
-    const dt = Math.min(0.08,delta);
+    // impacto (Rust): a pausa no golpe desacelera o tempo da cena por um instante; a câmera segue no tempo real
+    const real = Math.min(0.08, delta);
+    const juice = juiceStep(real, this.camera);
+    const dt = real * juice.scale;
     this.elapsedScene += dt;
     const t = this.elapsedScene;
     this.groundU.uTime.value = t;
@@ -881,7 +888,7 @@ export class Renderer {
     }
     this.bolt = Math.max(0, this.bolt - dt * 2.2);
     // dois clarões curtos
-    this.post.u.uFlash.value = this.bolt > 0 ? Math.max(0, Math.sin(this.bolt * 14)) * this.bolt * 0.6 : 0;
+    this.post.u.uFlash.value = (this.bolt > 0 ? Math.max(0, Math.sin(this.bolt * 14)) * this.bolt * 0.6 : 0) + juice.flash * 0.35;
 
     // teclado: WASD move, Q/E gira
     let kx = 0, ky = 0;
@@ -892,11 +899,11 @@ export class Renderer {
     const fv = this.followId ? this.views.get(this.followId) : null;
     if (fv) {
       this.tTarget.set(fv.pos.x, 0, fv.pos.z);
-    } else if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
-    if (this.keys.has('q')) this.tAz += dt * 1.6;
-    if (this.keys.has('e')) this.tAz -= dt * 1.6;
+    } else if (kx || ky) this.panBy(kx * 700 * real, ky * 700 * real);
+    if (this.keys.has('q')) this.tAz += real * 1.6;
+    if (this.keys.has('e')) this.tAz -= real * 1.6;
 
-    const k = 1 - Math.exp(-dt * 9);
+    const k = 1 - Math.exp(-real * 9);
     this.target.lerp(this.tTarget, k);
     this.az += (this.tAz - this.az) * k;
     this.pitch += (this.tPitch - this.pitch) * k;
@@ -911,6 +918,7 @@ export class Renderer {
       this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist, this.target.z - Math.cos(this.az) * cp * this.dist);
     }
     this.camera.lookAt(this.target);
+    this.camera.position.add(juice.offset);
     this.camera.updateMatrixWorld();
     this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     this.post.u.uInvVP.value.copy(this.invVP);

@@ -663,8 +663,8 @@ function startAttune(s: GameState, c: Creature, uid: string, end: boolean) {
   const d = item(carried(c).find((x) => x.uid === uid));
   c.attuning = { uid, start: Date.now(), need: ATTUNE_MS, end: end || undefined };
   log(s, 'system', end
-    ? `${c.name} começa um descanso curto para desfazer a sintonização com ${d?.name ?? 'o item'}.`
-    : `✦ ${c.name} começa a se sintonizar com ${d?.name ?? 'o item'} (descanso curto de 1 hora).`);
+    ? `${c.name} vai desfazer a sintonização com ${d?.name ?? 'o item'} no próximo descanso curto ou longo.`
+    : `✦ ${c.name} vai se sintonizar com ${d?.name ?? 'o item'}: conclui no próximo descanso curto ou longo.`);
 }
 
 function finishAttune(s: GameState, c: Creature, events: GameEvent[]) {

@@ -6,6 +6,7 @@ mod character;
 mod combat;
 mod dice;
 mod health;
+mod juice;
 mod magic;
 mod motion;
 mod session;

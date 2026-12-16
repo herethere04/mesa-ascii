@@ -11,8 +11,8 @@ import { ITEMS } from './items';
 // - a sintonização acaba se o item sair de perto do portador, se ele morrer ou se outra criatura
 //   se sintonizar; desfazer de propósito é outro descanso curto.
 //
-// No jogo a hora de descanso passa como uma barra: fora de combate, 1 segundo real = 1 minuto do jogo.
-// O descanso curto do mestre conclui na hora quem estiver sintonizando.
+// No jogo não há relógio: sintonizar deixa o item "aguardando descanso", e o descanso curto ou longo
+// que o mestre dá conclui a sintonização (ou o desfazer) de quem estiver nesse estado.
 
 export const MAX_ATTUNED = 3;
 /** Minutos de jogo de um descanso curto. */
@@ -82,13 +82,6 @@ export function attuneBlock(c: Creature, it: ItemInstance): string | null {
 }
 
 /** Fração concluída (0..1) e minutos de jogo que faltam. */
-export function attuneProgress(c: Creature, now = Date.now()): { frac: number; minutes: number } | null {
-  const a = c.attuning;
-  if (!a) return null;
-  const frac = Math.max(0, Math.min(1, (now - a.start) / a.need));
-  return { frac, minutes: Math.ceil(((1 - frac) * a.need) / MS_PER_MINUTE) };
-}
-
 /** Texto curto do estado de sintonização de um item que a criatura tem. */
 export function attuneState(c: Creature, it: ItemInstance): 'none' | 'attuned' | 'attuning' | 'ending' | 'idle' {
   const d = ITEMS[it.itemId];

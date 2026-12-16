@@ -1,0 +1,1000 @@
+diff --git a/rust/src/chestfx.rs b/rust/src/chestfx.rs
+new file mode 100644
+index 0000000..4e27751
+--- /dev/null
++++ b/rust/src/chestfx.rs
+@@ -0,0 +1,410 @@
++//! Abertura "suculenta" de baú: antecipação (balanço e amassada), esticada, tampa batendo,
++//! luz de dentro com raios girando, onda de luz no chão, estrelas que estouram e pó mágico subindo.
++//! Tudo é função pura do tempo desde o início e de uma semente: o Three.js só aplica o quadro.
++//!
++//! Buffer escrito por `chest_frame` (tamanho em `chest_size`), coordenadas locais do baú
++//! (origem no chão, no centro; y para cima; +z é a frente, onde fica a fechadura):
++//! - cabeça (`HEAD` números): escala x/y/z do corpo, inclinação z e x, elevação, ângulo da tampa,
++//!   brilho do ouro, escala/opacidade/giro dos raios, raio/opacidade da onda, clarão e tremor do
++//!   batente (só no quadro em que a tampa bate) e 1 quando a sequência terminou;
++//! - `STARS` estrelas com `STAR` números: x, y, z, tamanho (m), opacidade, giro, contorno (0..1);
++//! - `DUST` faíscas com `MOTE` números: x, y, z, tamanho (m), opacidade.
++
++use crate::board::buffer;
++use std::f64::consts::TAU;
++
++pub const HEAD: usize = 16;
++pub const STARS: usize = 9;
++pub const STAR: usize = 7;
++pub const DUST: usize = 42;
++pub const MOTE: usize = 5;
++const SIZE: usize = HEAD + STARS * STAR + DUST * MOTE;
++
++/// Fim do balanço (passo 1) e da amassada.
++const WOBBLE: f64 = 0.46;
++const SQUASH: f64 = 0.62;
++/// Pico da esticada: a tampa explode aberta aqui (passo 3).
++pub const SLAM: f64 = 0.78;
++/// Tempo da tampa para ir de fechada até o batente.
++const SWING: f64 = 0.085;
++/// Ângulo da tampa aberta em repouso (rad; negativo abre para trás).
++pub const LID_OPEN: f64 = -1.9;
++/// Quanto dura a sequência inteira (o pó e os raios somem antes disso).
++pub const END: f64 = SLAM + 4.0;
++/// Raios: crescem, ficam e somem devagar.
++const RAYS_FADE: f64 = 2.4;
++const RAYS_GONE: f64 = 3.4;
++/// Onda de luz no chão.
++const RING_LIFE: f64 = 0.7;
++const RING_FROM: f64 = 0.38;
++const RING_TO: f64 = 2.3;
++/// Pó mágico: por quanto tempo nascem faíscas novas.
++const DUST_SPAN: f64 = 1.8;
++/// Gravidade leve das estrelas (flutuam um pouco antes de cair).
++const GRAVITY: f64 = 3.0;
++
++/// Número pseudoaleatório em [0, 1) a partir da semente, do índice e do canal (sem estado).
++fn rand(seed: f64, i: usize, k: usize) -> f64 {
++    let mut x = seed.to_bits() ^ ((i as u64) << 32 | k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
++    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
++    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
++    x ^= x >> 31;
++    (x >> 11) as f64 / (1u64 << 53) as f64
++}
++
++fn smooth(a: f64, b: f64, x: f64) -> f64 {
++    let t = ((x - a) / (b - a)).clamp(0., 1.);
++    t * t * (3. - 2. * t)
++}
++
++/// Sai passando do alvo e volta (easeOutBack).
++fn back_out(x: f64) -> f64 {
++    let x = x.clamp(0., 1.);
++    let c = 2.2;
++    1. + (c + 1.) * (x - 1.).powi(3) + c * (x - 1.).powi(2)
++}
++
++/// Mola amortecida: 1 em τ = 0, oscilando até 0.
++fn spring(tau: f64, freq: f64, damp: f64) -> f64 {
++    (-damp * tau).exp() * (TAU * freq * tau).cos()
++}
++
++/// Corpo e tampa: (escala x, escala y, escala z, inclinação z, inclinação x, elevação, tampa).
++fn body(t: f64) -> [f64; 7] {
++    let sy: f64;
++    let (mut roll, mut pitch, mut lift, mut lid) = (0., 0., 0., 0.);
++    if t < WOBBLE {
++        // balança cada vez mais rápido e mais forte; a tampa chacoalha
++        let u = t / WOBBLE;
++        let phase = TAU * (6. * t + 9. * t * t);
++        let amp = 0.025 + 0.075 * u * u;
++        roll = amp * phase.sin();
++        pitch = amp * 0.35 * (phase * 0.5 + 1.1).sin();
++        sy = 1. - 0.035 * u * (phase * 2.).sin().abs();
++        lid = -0.09 * u * (phase * 2.).sin().max(0.);
++    } else if t < SQUASH {
++        // amassa: guarda a energia
++        let u = smooth(WOBBLE, SQUASH, t);
++        let back = 1. - smooth(WOBBLE, WOBBLE + 0.06, t);
++        roll = 0.1 * back * ((t - WOBBLE) * 60.).sin();
++        sy = 1. - 0.3 * u;
++    } else if t < SLAM {
++        // estica para cima, alto
++        let u = (t - SQUASH) / (SLAM - SQUASH);
++        let e = 1. - (1. - u).powi(3);
++        sy = 0.7 + 0.66 * e;
++        lift = 0.1 * e;
++    } else {
++        // volta com quique de mola
++        let tau = t - SLAM;
++        sy = 1. + 0.36 * spring(tau, 3.1, 6.5);
++        lift = (0.1 - 6.75 * tau * tau).max(0.);
++    }
++    // volume quase constante: quem encolhe na altura alarga
++    let sx = 1. / sy.max(0.2).sqrt();
++    if t >= SLAM {
++        lid = lid_angle(t - SLAM);
++    }
++    [sx, sy, sx, roll, pitch, lift, lid]
++}
++
++/// A tampa acelera até o batente, bate, quica para perto de fechar e cai de novo no batente.
++fn lid_angle(tau: f64) -> f64 {
++    if tau < SWING {
++        let u = tau / SWING;
++        return LID_OPEN * u * u;
++    }
++    let s = tau - SWING;
++    LID_OPEN + 0.42 * (-5.5 * s).exp() * (TAU * 2.6 * s).sin().abs()
++}
++
++fn head(out: &mut [f64], t: f64, prev: f64, rich: bool) {
++    out[..7].copy_from_slice(&body(t));
++    let tau = t - SLAM;
++    let after = tau >= 0.;
++    // ouro aceso por dentro: vaza pela fresta enquanto a tampa chacoalha, explode no batente e assenta
++    out[7] = if after {
++        1. + 1.6 * (-3.2 * tau).exp() * smooth(0., 0.05, tau)
++    } else {
++        1. - out[6] * 6.
++    };
++    let on = if rich { 1. } else { 0. };
++    // raios: nascem com sobra, giram devagar e somem
++    out[8] = if after {
++        back_out((tau - 0.02) / 0.34)
++    } else {
++        0.
++    };
++    out[9] = if after {
++        on * smooth(0., 0.08, tau) * (1. - smooth(RAYS_FADE, RAYS_GONE, tau))
++    } else {
++        0.
++    };
++    out[10] = if after {
++        0.32 * tau + 0.9 * (1. - (-4. * tau).exp())
++    } else {
++        0.
++    };
++    // onda de luz no chão
++    if after && tau < RING_LIFE {
++        let u = tau / RING_LIFE;
++        out[11] = RING_FROM + (RING_TO - RING_FROM) * (1. - (1. - u).powi(3));
++        out[12] = (1. - u).powf(1.6) * smooth(0., 0.03, tau);
++    } else {
++        out[11] = 0.;
++        out[12] = 0.;
++    }
++    // impacto só no quadro em que a tampa bate
++    let hit = prev < SLAM + SWING && t >= SLAM + SWING;
++    out[13] = if hit { 0.32 } else { 0. };
++    out[14] = if hit { 0.24 } else { 0. };
++    out[15] = if t >= END { 1. } else { 0. };
++}
++
++/// Estrelas grandes: saltam da boca do baú, giram, caem um pouco e estouram como bolhas.
++fn stars(out: &mut [f64], t: f64, seed: f64, rich: bool) {
++    for (i, s) in out.chunks_exact_mut(STAR).enumerate() {
++        s.fill(0.);
++        let born = SLAM + 0.04 + i as f64 * 0.03;
++        let life = 0.85 + 0.45 * rand(seed, i, 0);
++        let age = t - born;
++        if !rich || age < 0. || age > life {
++            continue;
++        }
++        // leque para cima e para os lados, mais para a frente e para trás do que para dentro da tampa
++        let around = (i as f64 / STARS as f64 + 0.3 * rand(seed, i, 1)) * TAU;
++        let out_speed = 0.55 + 0.65 * rand(seed, i, 2);
++        let up = 1.6 + 0.7 * rand(seed, i, 3);
++        let (vx, vz) = (
++            around.cos() * out_speed * 1.2,
++            around.sin() * out_speed * 0.8 + 0.25,
++        );
++        let drag = (1. - (-2.2 * age).exp()) / 2.2;
++        s[0] = vx * drag;
++        s[1] = 0.42 + up * age - 0.5 * GRAVITY * age * age;
++        s[2] = vz * drag;
++        let pop = smooth(life - 0.2, life, age);
++        let size = 0.075 + 0.04 * rand(seed, i, 4);
++        s[3] = size * back_out(age / 0.16) * (1. + 0.7 * pop);
++        s[4] = (1. - pop) * smooth(0., 0.04, age);
++        s[5] = (rand(seed, i, 5) - 0.5) * 1.2 + (rand(seed, i, 6) - 0.5) * 6. * age;
++        s[6] = smooth(life - 0.3, life - 0.08, age);
++    }
++}
++
++/// Pó mágico: faíscas pequenas que sobem flutuando, balançam e piscam.
++fn dust(out: &mut [f64], t: f64, seed: f64, rich: bool) {
++    for (i, m) in out.chunks_exact_mut(MOTE).enumerate() {
++        m.fill(0.);
++        let k = i as f64 / DUST as f64;
++        // a primeira leva sai junto com o batente; as outras vão nascendo
++        let burst = i % 3 == 0 && k < 0.5;
++        let born = SLAM
++            + if burst {
++                0.03 + 0.1 * rand(seed, i, 0)
++            } else {
++                0.1 + k * DUST_SPAN + 0.2 * rand(seed, i, 0)
++            };
++        let life = 1.2 + 0.7 * rand(seed, i, 1);
++        let age = t - born;
++        if age < 0. || age > life {
++            continue;
++        }
++        let x0 = (rand(seed, i, 2) - 0.5) * 0.56;
++        let z0 = (rand(seed, i, 3) - 0.5) * 0.3;
++        let rise = if burst {
++            1.0 + 0.6 * rand(seed, i, 4)
++        } else {
++            0.35 + 0.35 * rand(seed, i, 4)
++        };
++        let slow = (1. - (-1.6 * age).exp()) / 1.6;
++        let sway = rand(seed, i, 5) * TAU;
++        m[0] = x0 * (1. + 0.9 * age) + 0.09 * (age * 2.3 + sway).sin();
++        m[1] = 0.4 + rise * if burst { slow } else { age } + 0.12 * age;
++        m[2] = z0 * (1. + 0.7 * age) + 0.07 * (age * 1.9 + sway * 1.7).cos();
++        m[3] = 0.016 + 0.022 * rand(seed, i, 6);
++        let twinkle = 0.6 + 0.4 * (age * (11. + 9. * rand(seed, i, 7)) + sway).sin();
++        let fade = smooth(0., 0.12, age) * (1. - smooth(life * 0.55, life, age));
++        m[4] = fade * twinkle * if rich { 1. } else { 0.45 };
++    }
++}
++
++/// Quadro da abertura em `t` segundos desde o início (`prev` é o tempo do quadro anterior,
++/// para o impacto da batida sair uma única vez). `rich`: há tesouro dentro (sem ele, não há
++/// raios nem estrelas). Escreve o buffer descrito no topo; devolve 1 quando acabou.
++#[no_mangle]
++pub extern "C" fn chest_frame(t: f64, prev: f64, seed: f64, rich: bool) -> usize {
++    let mut done = 0;
++    buffer(|b| {
++        if b.len() < SIZE {
++            return;
++        }
++        let (h, rest) = b.split_at_mut(HEAD);
++        let (s, d) = rest.split_at_mut(STARS * STAR);
++        head(h, t, prev, rich);
++        stars(s, t, seed, rich);
++        dust(&mut d[..DUST * MOTE], t, seed, rich);
++        done = h[15] as usize;
++    });
++    done
++}
++
++/// Tamanho do buffer de `chest_frame` e as contagens: [total, cabeça, estrelas, números por
++/// estrela, faíscas, números por faísca, ângulo da tampa aberta, duração].
++#[no_mangle]
++pub extern "C" fn chest_layout() {
++    buffer(|b| {
++        let layout = [
++            SIZE as f64,
++            HEAD as f64,
++            STARS as f64,
++            STAR as f64,
++            DUST as f64,
++            MOTE as f64,
++            LID_OPEN,
++            END,
++        ];
++        let n = layout.len().min(b.len());
++        b[..n].copy_from_slice(&layout[..n]);
++    });
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::board::reserve;
++
++    fn frame(t: f64, prev: f64, rich: bool) -> (usize, Vec<f64>) {
++        reserve(SIZE);
++        let done = chest_frame(t, prev, 0.4321, rich);
++        let mut out = vec![];
++        buffer(|b| out = b.to_vec());
++        (done, out)
++    }
++
++    #[test]
++    fn closed_at_start_open_at_end() {
++        let (_, a) = frame(0., 0., true);
++        assert!((a[1] - 1.).abs() < 1e-9 && a[6] == 0.);
++        assert_eq!(a[9], 0.);
++        let (done, z) = frame(END + 0.1, END, true);
++        assert_eq!(done, 1);
++        assert!((z[6] - LID_OPEN).abs() < 1e-3, "tampa em repouso {}", z[6]);
++        assert!((z[1] - 1.).abs() < 1e-3 && z[5] == 0.);
++        assert_eq!(z[9], 0.);
++        assert!(
++            z[HEAD..].iter().all(|v| *v == 0.),
++            "partículas apagadas no fim"
++        );
++    }
++
++    #[test]
++    fn squash_then_stretch_then_settle() {
++        let squash = frame(SQUASH - 0.001, 0., true).1;
++        assert!(squash[1] < 0.75 && squash[0] > 1.1, "amassa e alarga");
++        let tall = frame(SLAM - 0.001, 0., true).1;
++        assert!(
++            tall[1] > 1.3 && tall[0] < 0.9 && tall[5] > 0.05,
++            "estica e sobe"
++        );
++        let later = frame(SLAM + 1.5, 0., true).1;
++        assert!((later[1] - 1.).abs() < 0.01);
++        // o balanço cresce: mais inclinação no fim do passo 1 do que no começo
++        let peak = |a: f64, b: f64| {
++            (0..60)
++                .map(|i| frame(a + (b - a) * i as f64 / 60., 0., true).1[3].abs())
++                .fold(0., f64::max)
++        };
++        assert!(peak(0.3, WOBBLE) > peak(0., 0.15) * 1.5);
++    }
++
++    #[test]
++    fn lid_slams_bounces_and_rests() {
++        assert!(
++            (lid_angle(SWING) - LID_OPEN).abs() < 1e-9,
++            "chega ao batente"
++        );
++        let mut min = 0f64;
++        let mut max = LID_OPEN;
++        for i in 0..200 {
++            let a = lid_angle(SWING + i as f64 * 0.005);
++            min = min.min(a);
++            max = max.max(a);
++        }
++        assert!(min >= LID_OPEN - 1e-9, "nunca passa do batente");
++        assert!(max > LID_OPEN + 0.2, "quica de volta");
++    }
++
++    #[test]
++    fn slam_impact_fires_once() {
++        let step = 1. / 60.;
++        let mut hits = 0;
++        let mut prev = 0.;
++        let mut t = 0.;
++        while t < END {
++            t += step;
++            let (_, b) = frame(t, prev, true);
++            if b[13] > 0. {
++                hits += 1;
++                assert!(b[14] > 0.);
++            }
++            prev = t;
++        }
++        assert_eq!(hits, 1);
++    }
++
++    #[test]
++    fn light_ring_stars_and_dust() {
++        let (_, b) = frame(SLAM + 0.3, SLAM + 0.29, true);
++        assert!(b[7] > 1.2, "ouro brilha forte logo depois do batente");
++        assert!(b[8] > 0.9 && b[9] > 0.9, "raios acesos");
++        assert!(b[11] > RING_FROM && b[12] > 0., "onda espalhando");
++        let star = &b[HEAD..HEAD + STARS * STAR];
++        let lit = star.chunks_exact(STAR).filter(|s| s[4] > 0.).count();
++        assert!(lit >= STARS - 1, "estrelas no ar: {lit}");
++        assert!(star.chunks_exact(STAR).all(|s| s[4] == 0. || s[1] > 0.4));
++        let motes = &b[HEAD + STARS * STAR..];
++        assert!(motes.chunks_exact(MOTE).any(|m| m[4] > 0.));
++        // o pó continua subindo depois das estrelas
++        let (_, late) = frame(SLAM + 2.0, SLAM + 1.99, true);
++        assert!(late[HEAD..HEAD + STARS * STAR].iter().all(|v| *v == 0.));
++        assert!(
++            late[HEAD + STARS * STAR..]
++                .chunks_exact(MOTE)
++                .filter(|m| m[4] > 0.)
++                .count()
++                > 5
++        );
++        // a onda já passou
++        assert_eq!(late[12], 0.);
++    }
++
++    #[test]
++    fn empty_chest_has_no_rays_or_stars() {
++        let (_, b) = frame(SLAM + 0.3, SLAM + 0.29, false);
++        assert_eq!(b[9], 0.);
++        assert!(b[HEAD..HEAD + STARS * STAR].iter().all(|v| *v == 0.));
++        assert!(b[12] > 0., "a onda acontece mesmo vazio");
++    }
++
++    #[test]
++    fn deterministic_and_bounded_random() {
++        for i in 0..500 {
++            let r = rand(0.77, i, i % 7);
++            assert!((0. ..1.).contains(&r));
++        }
++        let a = frame(SLAM + 0.5, SLAM + 0.49, true).1;
++        let b = frame(SLAM + 0.5, SLAM + 0.49, true).1;
++        assert_eq!(a, b);
++    }
++
++    #[test]
++    fn layout_matches() {
++        reserve(8);
++        chest_layout();
++        buffer(|b| {
++            assert_eq!(b[0] as usize, SIZE);
++            assert_eq!(b[6], LID_OPEN);
++        });
++    }
++}
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index f0cff5a..0b80cca 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -3,6 +3,7 @@
+ mod actions;
+ mod board;
+ mod character;
++mod chestfx;
+ mod combat;
+ mod dice;
+ mod health;
+diff --git a/src/render/Renderer.ts b/src/render/Renderer.ts
+index ef76268..9c34e10 100644
+--- a/src/render/Renderer.ts
++++ b/src/render/Renderer.ts
+@@ -13,7 +13,8 @@ import { animateViews, type AnimatedView } from './actors';
+ import { CHANNEL, SpellFx } from './spellfx';
+ import type { GameEvent } from '../game/engine';
+ import { MAT } from './glyphs';
+-import { buildContainer, buildCreature, buildProp, lookKey, type Figure } from './builders';
++import { buildContainer, buildCreature, buildProp, lookKey, type ContainerParts, type Figure } from './builders';
++import { ChestFx } from './chestfx';
+ import { LIGHT_SOURCES } from '../game/vision';
+ 
+ // Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> acabamento (post.ts) na tela.
+@@ -103,6 +104,7 @@ export class Renderer {
+   private embers: THREE.Points | null = null;
+   private fxTime = FX_TIME;
+   private spellfx = new SpellFx(FX_TIME);
++  private chestfx = new ChestFx(FX_TIME);
+   private dustCenter = { value: new THREE.Vector3() };
+   private dustColor = { value: new THREE.Color(0.5, 0.52, 0.58) };
+   private dustAmount = { value: 0.5 };
+@@ -128,7 +130,7 @@ export class Renderer {
+   private flames: THREE.Object3D[] = [];
+   private flickerLights: { l: THREE.PointLight; base: number; seed: number }[] = [];
+   private views = new Map<string, CreatureView>();
+-  private boxes = new Map<string, { obj: THREE.Group; lid: THREE.Object3D | null; open: boolean; key: string }>();
++  private boxes = new Map<string, ContainerParts & { open: boolean; key: string }>();
+   private sceneKey = '';
+   private propsKey = '';
+   private tilesKey = '';
+@@ -223,7 +225,7 @@ export class Renderer {
+     this.moon.shadow.bias = -0.00016;
+     this.moon.shadow.normalBias = 0.018;
+     this.rim.position.set(14, 10, -12);
+-    this.scene.add(this.spellfx.group);
++    this.scene.add(this.spellfx.group, this.chestfx.group);
+     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
+     // modelos prontos chegam depois: refaz os objetos de cena com eles
+     let modelsDone: () => void = () => {};
+@@ -438,6 +440,7 @@ export class Renderer {
+     this.rt.setSize(rw,rh);
+     this.post.setSize(rw,rh);
+     this.spellfx.pixelScale = rh / 860;
++    this.chestfx.pixelHeight = rh;
+   }
+ 
+   // ------------------------------------------------------------------ sincronização com o estado
+@@ -449,6 +452,7 @@ export class Renderer {
+     this.sceneData = sc;
+     if (sceneChanged) {
+       this.spellfx.clear();
++      this.chestfx.clear();
+       this.sceneKey = sc.id;
+       this.tilesKey = '';
+       this.propsKey = '';
+@@ -624,16 +628,20 @@ export class Renderer {
+       seen.add(b.id);
+       const key = `${b.kind}|${b.x}|${b.y}`;
+       let v = this.boxes.get(b.id);
+-      if (v && v.key !== key) { this.boxGroup.remove(v.obj); v = undefined; }
++      if (v && v.key !== key) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); v = undefined; }
++      // abertura do baú (chestfx.ts): toca quando `open` passa de falso para verdadeiro
++      let was: boolean | null = v ? v.open : null;
+       if (!v) {
+         const built = buildContainer(b);
+         v = { ...built, open: b.open, key };
+         this.boxGroup.add(built.obj);
+         this.boxes.set(b.id, v);
++        was = null;
+       }
++      this.chestfx.sync(v, b, was);
+       v.open = b.open;
+     }
+-    for (const [id, v] of this.boxes) if (!seen.has(id)) { this.boxGroup.remove(v.obj); this.boxes.delete(id); }
++    for (const [id, v] of this.boxes) if (!seen.has(id)) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); this.boxes.delete(id); }
+   }
+ 
+   private removeView(v: CreatureView) {
+@@ -861,7 +869,9 @@ export class Renderer {
+       const prev = this.gl.getRenderTarget();
+       // compila para o alvo de verdade (MRT): o programa depende dele
+       this.gl.setRenderTarget(this.rt);
++      this.chestfx.warm(true);
+       const done = this.gl.compileAsync(this.scene, this.camera);
++      this.chestfx.warm(false);
+       this.gl.setRenderTarget(prev);
+       await done;
+     } catch { /* sem pré-compilação: compila no primeiro quadro */ }
+@@ -947,6 +957,7 @@ export class Renderer {
+     }
+ 
+     this.spellfx.update();
++    this.chestfx.update();
+     // criaturas
+     const r = this.canvas.getBoundingClientRect();
+     let tilesMoved = false;
+@@ -1000,6 +1011,7 @@ export class Renderer {
+     this.inputEvents.abort();
+     this.grass?.dispose();
+     this.spellfx.dispose();
++    this.chestfx.dispose();
+     this.groundU.tTiles.value.dispose();
+     this.groundU.tOverlay.value.dispose();
+     this.visTex.dispose();
+diff --git a/src/render/builders.ts b/src/render/builders.ts
+index fd9039c..fdcdd2f 100644
+--- a/src/render/builders.ts
++++ b/src/render/builders.ts
+@@ -1193,21 +1193,41 @@ export function buildProp(p: Prop, ambient: string): Built {
+   return { obj: g, lights, flames };
+ }
+ 
+-export function buildContainer(b: Container): { obj: THREE.Group; lid: THREE.Object3D | null } {
++/** Peças de um baú que a abertura anima (ver chestfx.ts). Sacos não têm tampa. */
++export interface ContainerParts {
++  obj: THREE.Group;
++  /** Tampa com o pivô na dobradiça (rotation.x negativo abre para trás). */
++  lid: THREE.Object3D | null;
++  /** Corpo inteiro (com a tampa), escalado a partir do chão para amassar e esticar. */
++  body: THREE.Object3D | null;
++  /** Tesouro aceso por dentro: aparece com a tampa aberta se houver o que pegar. */
++  gold: THREE.Object3D | null;
++  /** Material do brilho do ouro (a cor base fica em userData.base). */
++  goldMat: THREE.MeshBasicMaterial | null;
++}
++
++/** Ângulo da tampa aberta em repouso (o Rust usa o mesmo em `chestfx.rs`). */
++export const LID_OPEN = -1.9;
++
++export function buildContainer(b: Container): ContainerParts {
+   const g = new THREE.Group();
+-  let lid: THREE.Object3D | null = null;
++  let lid: THREE.Object3D | null = null, body: THREE.Group | null = null, gold: THREE.Group | null = null;
++  let goldMat: THREE.MeshBasicMaterial | null = null;
+   if (b.kind === 'chest') {
+     const wood = lit({ color: '#3d2716', mat: MAT.wood, pattern: 'planks' });
+     const iron = COMMON.iron();
+-    g.add(mesh(box(0.7, 0.38, 0.45), wood, 0, 0.19, 0));
+-    for (const x of [-0.27, 0, 0.27]) g.add(mesh(box(0.045, 0.4, 0.47), iron, x, 0.2, 0));
+-    for (const [x, z] of [[-0.34, -0.21], [0.34, -0.21], [-0.34, 0.21], [0.34, 0.21]]) g.add(mesh(box(0.05, 0.4, 0.05), iron, x, 0.2, z));
++    body = new THREE.Group();
++    body.add(mesh(box(0.7, 0.38, 0.45), wood, 0, 0.19, 0));
++    for (const x of [-0.27, 0, 0.27]) body.add(mesh(box(0.045, 0.4, 0.47), iron, x, 0.2, 0));
++    for (const [x, z] of [[-0.34, -0.21], [0.34, -0.21], [-0.34, 0.21], [0.34, 0.21]]) body.add(mesh(box(0.05, 0.4, 0.05), iron, x, 0.2, z));
+     const lidG = new THREE.Group();
+     lidG.position.set(0, 0.38, -0.225);
+     const top = mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.7, 14, 1, false, 0, Math.PI), wood, 0, 0, 0.225);
+-    top.rotation.z = Math.PI / 2;
+-    top.rotation.y = Math.PI / 2;
++    top.rotation.z = Math.PI / 2; // eixo do meio cilindro ao longo de x: a tampa curva de trás para a frente
+     lidG.add(top);
++    // fundo da tampa: sem ele, aberta, dá para ver o vazio do meio cilindro
++    const under = mesh(box(0.66, 0.012, 0.43), lit({ color: '#24160c', mat: MAT.wood, pattern: 'planks' }), 0, 0.004, 0.225);
++    lidG.add(under);
+     for (const x of [-0.27, 0.27]) {
+       const band = mesh(new THREE.TorusGeometry(0.228, 0.022, 4, 12, Math.PI), iron, x, 0, 0.225);
+       band.rotation.y = Math.PI / 2;
+@@ -1216,17 +1236,29 @@ export function buildContainer(b: Container): { obj: THREE.Group; lid: THREE.Obj
+     const lock = lit({ color: '#8a7040', mat: MAT.gold, metalness: 0.9, roughness: 0.35 });
+     lidG.add(mesh(box(0.1, 0.12, 0.04), b.locked ? iron : lock, 0, -0.01, 0.46));
+     lidG.add(mesh(new THREE.TorusGeometry(0.025, 0.007, 4, 10), lock, 0, -0.07, 0.48));
+-    g.add(lidG);
++    body.add(lidG);
+     lid = lidG;
+-    if (b.open) {
+-      lidG.rotation.x = -1.9;
+-      // brilho do tesouro
+-      if (b.items.length || b.gold) {
+-        const shine = mesh(box(0.55, 0.06, 0.32), glow('#ffcf5a', MAT.gold), 0, 0.36, 0);
+-        shine.castShadow = false;
+-        g.add(shine);
+-      }
++    // tesouro: monte de moedas aceso por dentro (o brilho é a "luz" do baú; sem PointLight nova)
++    goldMat = glow('#ffcf5a', MAT.gold);
++    goldMat.userData.base = goldMat.color.clone();
++    gold = new THREE.Group();
++    // a caixa é maciça: o tesouro fica logo acima da borda (0,38), como um monte baixo
++    const heap = mesh(mergeGeometries([
++      box(0.62, 0.02, 0.38).translate(0, 0.383, 0),
++      new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.29, 0.06, 0.17).translate(0, 0.385, 0),
++    ]), goldMat);
++    const coins: THREE.BufferGeometry[] = [];
++    for (let i = 0; i < 16; i++) {
++      const a = i * 2.39996, r = 0.06 + 0.13 * Math.sqrt((i + 0.5) / 16);
++      const c = cyl(0.034, 0.034, 0.008, 10).rotateX(0.5 * Math.sin(i * 1.7)).rotateZ(0.4 * Math.cos(i * 2.3));
++      coins.push(c.translate(Math.cos(a) * r * 1.5, 0.398 + 0.045 * (1 - r / 0.19), Math.sin(a) * r * 0.8));
+     }
++    gold.add(heap, mesh(mergeGeometries(coins), goldMat));
++    gold.traverse((o) => { o.castShadow = false; });
++    gold.visible = b.open && !!(b.items.length || b.gold);
++    body.add(gold);
++    g.add(body);
++    if (b.open) lidG.rotation.x = LID_OPEN;
+   } else {
+     // saquinho de moedas largado no canto da casa (no centro, ficaria escondido sob quem está em cima)
+     const cloth = lit({ color: '#9a7646', mat: MAT.cloth, pattern: 'noise' });
+@@ -1249,5 +1281,5 @@ export function buildContainer(b: Container): { obj: THREE.Group; lid: THREE.Obj
+   }
+   g.position.set(b.x + 0.5, 0, b.y + 0.5);
+   g.rotation.y = b.rot;
+-  return { obj: g, lid };
++  return { obj: g, lid, body, gold, goldMat };
+ }
+diff --git a/src/render/chestfx.ts b/src/render/chestfx.ts
+new file mode 100644
+index 0000000..5fa2e8c
+--- /dev/null
++++ b/src/render/chestfx.ts
+@@ -0,0 +1,349 @@
++import * as THREE from 'three';
++import type { Container } from '../game/types';
++import { core, numbers } from '../rust/core';
++import { LID_OPEN, type ContainerParts } from './builders';
++import { punch, shake } from './juice';
++
++// Abertura "suculenta" do baú, em 7 tempos: balança e amassa, estica, a tampa bate, o ouro acende
++// com raios girando, uma onda de luz corre no chão, estrelas saltam e estouram, pó mágico sobe.
++// Toda a linha do tempo, as curvas e a aleatoriedade das partículas ficam no Rust
++// (`rust/src/chestfx.rs`, `chest_frame`); aqui só o desenho (GLSL) e a aplicação do quadro.
++// Sem o núcleo (?motor=ts) a tampa só abre. Sem PointLight nova: a "luz" é o brilho do ouro (glow)
++// e os efeitos aditivos, que escrevem gInfo = 0 como os de spellfx.ts. Tudo no relógio FX_TIME.
++
++const GOLD = new THREE.Color('#ffc955');
++const WARM = new THREE.Color('#fff1c4');
++
++const FRAG_HEAD = /* glsl */ `
++  precision highp float;
++  layout(location = 0) out vec4 outColor;
++  layout(location = 1) out vec4 gInfo;
++`;
++
++/** Cone de raios saindo da boca do baú: faixas que giram devagar e somem para cima. */
++function raysMaterial() {
++  return new THREE.ShaderMaterial({
++    glslVersion: THREE.GLSL3,
++    uniforms: { uAlpha: { value: 0 }, uSpin: { value: 0 }, uColor: { value: GOLD.clone() }, uTime: { value: 0 } },
++    vertexShader: /* glsl */ `
++      out vec2 vUv; out float vFacing;
++      void main(){
++        vUv = uv;
++        vec4 mv = modelViewMatrix * vec4(position, 1.0);
++        vec3 n = normalize(normalMatrix * normal);
++        vFacing = abs(dot(n, normalize(-mv.xyz)));
++        gl_Position = projectionMatrix * mv;
++      }`,
++    fragmentShader: FRAG_HEAD + /* glsl */ `
++      in vec2 vUv; in float vFacing;
++      uniform float uAlpha, uSpin, uTime; uniform vec3 uColor;
++      void main(){
++        float a = vUv.x * 6.2831853;
++        float s1 = pow(0.5 + 0.5 * sin(a * 7.0 + uSpin), 7.0);
++        float s2 = pow(0.5 + 0.5 * sin(a * 12.0 - uSpin * 1.7 + 1.3), 12.0);
++        float s3 = pow(0.5 + 0.5 * sin(a * 4.0 + uSpin * 0.6 + 4.0), 4.0);
++        float rays = s1 * 0.9 + s2 * 0.7 + s3 * 0.35 + 0.06;
++        // pulsa de leve, como luz viva
++        rays *= 0.85 + 0.15 * sin(uTime * 5.0 + a * 3.0);
++        float h = vUv.y;
++        float fall = pow(1.0 - h, 1.7) * smoothstep(0.0, 0.06, h);
++        float edge = smoothstep(0.05, 0.6, vFacing);
++        float v = rays * fall * edge * uAlpha;
++        if (v < 0.002) discard;
++        vec3 c = mix(uColor, vec3(1.0, 0.96, 0.82), (1.0 - h) * 0.6) * 1.25;
++        outColor = vec4(c * v, v);
++        gInfo = vec4(0.0);
++      }`,
++    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
++  });
++}
++
++/** Onda de luz no chão: retângulo arredondado (a planta do baú) crescendo, borda forte e miolo suave. */
++function ringMaterial() {
++  return new THREE.ShaderMaterial({
++    glslVersion: THREE.GLSL3,
++    uniforms: { uR: { value: 0 }, uAlpha: { value: 0 }, uColor: { value: WARM.clone() } },
++    vertexShader: /* glsl */ `
++      uniform float uR; out vec2 vP;
++      void main(){
++        vec2 ext = vec2(0.35, 0.225) + uR + 0.12;
++        vP = position.xy * ext;
++        gl_Position = projectionMatrix * modelViewMatrix * vec4(vP.x, 0.0, vP.y, 1.0);
++      }`,
++    fragmentShader: FRAG_HEAD + /* glsl */ `
++      in vec2 vP; uniform float uR, uAlpha; uniform vec3 uColor;
++      float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
++      void main(){
++        float r = 0.06 + uR * 0.45;
++        float d = box(vP, vec2(0.35, 0.225) + uR, r);
++        float w = 0.025 + uR * 0.025;
++        float line = exp(-abs(d) / w);
++        float fill = (1.0 - smoothstep(-0.02, 0.0, d)) * 0.28 * smoothstep(-uR - 0.3, 0.0, d);
++        float v = (line + fill) * uAlpha;
++        if (v < 0.002) discard;
++        outColor = vec4(uColor * v * 1.6, v);
++        gInfo = vec4(0.0);
++      }`,
++    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
++  });
++}
++
++/** Estrelas (uKind 0: cinco pontas, cheias ou só o contorno) e pó mágico (uKind 1: faísca em cruz). */
++function spriteMaterial(kind: number) {
++  return new THREE.ShaderMaterial({
++    glslVersion: THREE.GLSL3,
++    uniforms: { uKind: { value: kind }, uHalfH: { value: 430 } },
++    vertexShader: /* glsl */ `
++      in float aSize; in float aAlpha; in float aSpin; in float aHollow;
++      uniform float uHalfH;
++      out float vAlpha; out float vSpin; out float vHollow;
++      void main(){
++        vec4 mv = modelViewMatrix * vec4(position, 1.0);
++        gl_Position = projectionMatrix * mv;
++        vAlpha = aAlpha; vSpin = aSpin; vHollow = aHollow;
++        gl_PointSize = aAlpha > 0.0 ? aSize * 2.6 * projectionMatrix[1][1] * uHalfH / max(0.3, -mv.z) : 0.0;
++      }`,
++    fragmentShader: FRAG_HEAD + /* glsl */ `
++      in float vAlpha; in float vSpin; in float vHollow;
++      uniform int uKind;
++      float star5(vec2 p, float r, float rf){
++        const vec2 k1 = vec2(0.809016994375, -0.587785252292);
++        const vec2 k2 = vec2(-k1.x, k1.y);
++        p.x = abs(p.x);
++        p -= 2.0 * max(dot(k1, p), 0.0) * k1;
++        p -= 2.0 * max(dot(k2, p), 0.0) * k2;
++        p.x = abs(p.x);
++        p.y -= r;
++        vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
++        float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
++        return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
++      }
++      void main(){
++        vec2 p = (gl_PointCoord - 0.5) * vec2(1.0, -1.0);
++        float v; vec3 c;
++        if (uKind == 0) {
++          float cs = cos(vSpin), sn = sin(vSpin);
++          p = mat2(cs, -sn, sn, cs) * p;
++          float d = star5(p, 0.3, 0.5) - 0.035;
++          float aa = 0.012;
++          float fill = 1.0 - smoothstep(-aa, aa, d);
++          float rim = 1.0 - smoothstep(0.016 - aa, 0.016 + aa, abs(d + 0.012));
++          float shape = mix(fill, rim, vHollow);
++          float halo = exp(-max(d, 0.0) * 22.0) * 0.22 * (1.0 - vHollow * 0.6);
++          // miolo quase branco, borda dourada
++          float core = 1.0 - smoothstep(-0.12, 0.0, d);
++          c = mix(vec3(1.0, 0.74, 0.22), vec3(1.0, 0.96, 0.78), core * (1.0 - vHollow)) * 1.5;
++          v = max(shape, halo);
++        } else {
++          float r = length(p);
++          float glowP = exp(-r * r * 90.0);
++          float cross = max(0.0, 1.0 - abs(p.x) * 26.0) * max(0.0, 1.0 - abs(p.y) * 2.4)
++                      + max(0.0, 1.0 - abs(p.y) * 26.0) * max(0.0, 1.0 - abs(p.x) * 2.4);
++          v = (glowP + cross * 0.55) * (1.0 - smoothstep(0.35, 0.5, r));
++          c = vec3(1.0, 0.86, 0.5) * 2.6;
++        }
++        v *= vAlpha;
++        if (v < 0.004) discard;
++        outColor = vec4(c * v, v);
++        gInfo = vec4(0.0);
++      }`,
++    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
++  });
++}
++
++type Sprites = THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
++interface Slot { group: THREE.Group; rays: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; ring: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; stars: Sprites; dust: Sprites }
++interface Play { parts: ContainerParts; start: number; prev: number; seed: number; rich: boolean; slot: Slot | null }
++
++function sprites(n: number, kind: number): Sprites {
++  const g = new THREE.BufferGeometry();
++  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
++  for (const name of ['aSize', 'aAlpha', 'aSpin', 'aHollow']) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
++  const pts = new THREE.Points(g, spriteMaterial(kind));
++  pts.frustumCulled = false;
++  pts.renderOrder = 4;
++  return pts;
++}
++
++/** Semente fixa por baú: todos que olham veem as mesmas estrelas. */
++function seedOf(b: Container) {
++  let h = 2166136261;
++  for (const ch of b.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
++  return ((h >>> 0) % 100000) / 100000 + 0.0137;
++}
++
++const rich = (b: Container) => !!(b.items.length || b.gold);
++
++export class ChestFx {
++  readonly group = new THREE.Group();
++  private slots: Slot[] = [];
++  private free: Slot[] = [];
++  private plays = new Map<ContainerParts, Play>();
++  private layout: { size: number; head: number; stars: number; star: number; dust: number; mote: number } | null = null;
++  private halfH = 430;
++  private raysGeom = new THREE.CylinderGeometry(0.62, 0.26, 1, 32, 1, true).translate(0, 0.5, 0);
++  private ringGeom = new THREE.PlaneGeometry(2, 2);
++
++  constructor(private time: { value: number }) {
++    for (let i = 0; i < 2; i++) this.free.push(this.makeSlot());
++  }
++
++  private makeSlot(): Slot {
++    const group = new THREE.Group();
++    const rays = new THREE.Mesh(this.raysGeom, raysMaterial());
++    rays.position.y = 0.36;
++    rays.scale.set(1, 0.95, 0.62);
++    rays.renderOrder = 3;
++    rays.frustumCulled = false;
++    const ring = new THREE.Mesh(this.ringGeom, ringMaterial());
++    ring.position.y = 0.022;
++    ring.frustumCulled = false;
++    ring.renderOrder = 2;
++    const L = this.sizes();
++    const stars = sprites(L?.stars ?? 9, 0), dust = sprites(L?.dust ?? 42, 1);
++    group.add(rays, ring, stars, dust);
++    group.visible = false;
++    this.group.add(group);
++    const slot = { group, rays, ring, stars, dust };
++    this.slots.push(slot);
++    this.setHeight(slot);
++    return slot;
++  }
++
++  private sizes() {
++    if (this.layout || !core) return this.layout;
++    numbers(8);
++    core.chest_layout();
++    const l = numbers(8);
++    this.layout = { size: l[0], head: l[1], stars: l[2], star: l[3], dust: l[4], mote: l[5] };
++    return this.layout;
++  }
++
++  /** Altura do alvo de desenho (px): o tamanho das estrelas acompanha a resolução. */
++  set pixelHeight(h: number) {
++    this.halfH = h / 2;
++    for (const s of this.slots) this.setHeight(s);
++  }
++
++  private setHeight(s: Slot) {
++    s.stars.material.uniforms.uHalfH.value = this.halfH;
++    s.dust.material.uniforms.uHalfH.value = this.halfH;
++  }
++
++  /** Deixa um conjunto visível (sem desenhar nada) para a pré-compilação dos shaders. */
++  warm(on: boolean) {
++    const s = this.free[0];
++    if (s && !this.plays.size) s.group.visible = on;
++  }
++
++  /**
++   * Acompanha o estado do baú: recém-montado fica como está; `open` passando de falso para
++   * verdadeiro toca a abertura (local, para todos que estão vendo); fechando, volta a tampa.
++   */
++  sync(parts: ContainerParts, b: Container, was: boolean | null) {
++    if (!parts.lid) return;
++    if (was === false && b.open) return this.play(parts, b);
++    const p = this.plays.get(parts);
++    if (p) { p.rich = rich(b); return; }
++    if (was !== b.open) this.rest(parts, b.open);
++    if (parts.gold) parts.gold.visible = b.open && rich(b);
++  }
++
++  private play(parts: ContainerParts, b: Container) {
++    this.stop(parts);
++    if (!core) { this.rest(parts, true); if (parts.gold) parts.gold.visible = rich(b); return; }
++    const slot = this.free.pop() ?? (this.slots.length < 4 ? this.makeSlot() : null);
++    const p: Play = { parts, start: this.time.value, prev: -1e-3, seed: seedOf(b), rich: rich(b), slot };
++    this.plays.set(parts, p);
++    this.frame(p);
++  }
++
++  /** Pose parada: corpo normal e tampa fechada ou aberta. */
++  private rest(parts: ContainerParts, open: boolean) {
++    if (parts.body) { parts.body.scale.setScalar(1); parts.body.rotation.set(0, 0, 0); parts.body.position.y = 0; }
++    if (parts.lid) parts.lid.rotation.x = open ? LID_OPEN : 0;
++    if (parts.goldMat) parts.goldMat.color.copy(parts.goldMat.userData.base as THREE.Color);
++  }
++
++  /** Interrompe a abertura (baú removido, troca de cena) e devolve os efeitos ao estoque. */
++  stop(parts: ContainerParts) {
++    const p = this.plays.get(parts);
++    if (!p) return;
++    this.plays.delete(parts);
++    this.rest(parts, true);
++    if (p.slot) { p.slot.group.visible = false; this.free.push(p.slot); }
++  }
++
++  clear() { for (const parts of [...this.plays.keys()]) this.stop(parts); }
++
++  /** Um quadro de todas as aberturas em andamento (chame uma vez por quadro). */
++  update() {
++    for (const p of [...this.plays.values()]) if (this.frame(p)) {
++      this.stop(p.parts);
++      if (p.parts.gold) p.parts.gold.visible = p.rich;
++    }
++  }
++
++  private frame(p: Play): boolean {
++    const L = this.sizes();
++    if (!core || !L) return true;
++    const t = Math.max(0, this.time.value - p.start);
++    numbers(L.size);
++    const done = core.chest_frame(t, p.prev, p.seed, p.rich);
++    const b = numbers(L.size);
++    p.prev = t;
++    const { parts, slot } = p;
++    parts.body!.scale.set(b[0], b[1], b[2]);
++    parts.body!.rotation.set(b[4], 0, b[3]);
++    parts.body!.position.y = b[5];
++    parts.lid!.rotation.x = b[6];
++    if (parts.gold) parts.gold.visible = p.rich && b[6] < -0.005;
++    if (parts.goldMat) parts.goldMat.color.copy(parts.goldMat.userData.base as THREE.Color).multiplyScalar(b[7]);
++    const seen = parts.obj.visible && !!parts.obj.parent;
++    if (b[13] > 0 && seen) { punch(b[13]); shake(b[14]); }
++    if (!slot) return !!done;
++    slot.group.visible = seen;
++    slot.group.position.copy(parts.obj.position);
++    slot.group.rotation.y = parts.obj.rotation.y;
++    const ru = slot.rays.material.uniforms;
++    slot.rays.visible = b[9] > 0.001;
++    slot.rays.scale.set(0.85 + 0.15 * b[8], 0.95 * b[8], 0.62 * (0.85 + 0.15 * b[8]));
++    ru.uAlpha.value = b[9];
++    ru.uSpin.value = b[10];
++    ru.uTime.value = this.time.value;
++    slot.ring.visible = b[12] > 0.001;
++    slot.ring.material.uniforms.uR.value = b[11];
++    slot.ring.material.uniforms.uAlpha.value = b[12];
++    this.fill(slot.stars, b, L.head, L.stars, L.star, true);
++    this.fill(slot.dust, b, L.head + L.stars * L.star, L.dust, L.mote, false);
++    return !!done;
++  }
++
++  private fill(pts: Sprites, b: Float64Array, at: number, n: number, stride: number, star: boolean) {
++    const g = pts.geometry;
++    const pos = g.attributes.position.array as Float32Array;
++    const size = g.attributes.aSize.array as Float32Array, alpha = g.attributes.aAlpha.array as Float32Array;
++    const spin = g.attributes.aSpin.array as Float32Array, hollow = g.attributes.aHollow.array as Float32Array;
++    let any = false;
++    for (let i = 0; i < n; i++) {
++      const o = at + i * stride;
++      pos[i * 3] = b[o]; pos[i * 3 + 1] = b[o + 1]; pos[i * 3 + 2] = b[o + 2];
++      size[i] = b[o + 3]; alpha[i] = b[o + 4];
++      if (star) { spin[i] = b[o + 5]; hollow[i] = b[o + 6]; }
++      any ||= alpha[i] > 0;
++    }
++    pts.visible = any;
++    for (const k of ['position', 'aSize', 'aAlpha', 'aSpin', 'aHollow']) g.attributes[k].needsUpdate = true;
++  }
++
++  dispose() {
++    this.clear();
++    for (const s of this.slots) for (const o of [s.rays, s.ring, s.stars, s.dust]) {
++      o.material.dispose();
++      if (o instanceof THREE.Points) o.geometry.dispose();
++    }
++    this.raysGeom.dispose();
++    this.ringGeom.dispose();
++    this.group.removeFromParent();
++  }
++}
+diff --git a/src/rust/core.ts b/src/rust/core.ts
+index 8e0915d..ae854a3 100644
+--- a/src/rust/core.ts
++++ b/src/rust/core.ts
+@@ -18,6 +18,8 @@ interface Core {
+   flicker(t: number, flames: number): void;
+   pose(dt: number, t: number, distance: number, attack: number, cast: number, hit: number, legs: number, human: boolean): void;
+   camera(az: number, pitch: number, distance: number, x: number, z: number): void;
++  chest_frame(t: number, prev: number, seed: number, rich: boolean): number;
++  chest_layout(): void;
+   juice_shake(amount: number): void;
+   juice_stop(ms: number): void;
+   juice_punch(amount: number): void;

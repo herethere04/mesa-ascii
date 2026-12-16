@@ -7,8 +7,7 @@ import { attackOptions } from '../game/engine';
 import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
 import { ABILITY_LABEL } from '../game/templates';
-import { attuneBlock, attuneProgress, attuneState, MAGIC_SLOTS, magicActive, MAX_ATTUNED } from '../game/sintonia';
-import { useTick } from './hooks';
+import { attuneBlock, attuneState, MAGIC_SLOTS, magicActive, MAX_ATTUNED } from '../game/sintonia';
 import { portrait } from '../render/portrait';
 import { lookKey } from '../render/builders';
 import { Coin, ItemIcon } from './icones';
@@ -82,8 +81,6 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   // item recém-guardado: a grade abre na aba dele e o destaca por um instante
   const [fresh, setFresh] = useState<string | null>(null);
 
-  // a barra da sintonização anda com o relógio
-  useTick(!!c.attuning);
   const kg = carriedKg(c);
   const cap = capacity(c);
   const load = loadOf(c, rules.encumbrance ?? 'basic');
@@ -433,35 +430,29 @@ const PROP: Record<string, string> = {
   finesse: 'acuidade', light: 'leve', heavy: 'pesada', twoHanded: 'duas mãos', ranged: 'à distância', thrown: 'arremesso', reach: 'alcance', versatile: 'versátil',
 };
 
-/** Marquinha no ícone: ✦ sintonizado, anel de progresso sintonizando, ◦ adormecido. */
+/** Marquinha no ícone: ✦ sintonizado, ⌛ aguardando descanso, ◦ adormecido. */
 function AttuneMark({ c, it }: { c: Creature; it: ItemInstance }) {
   const st = attuneState(c, it);
   if (st === 'none') return null;
   if (st === 'attuned') return <span className="w3-att on" title="Sintonizado: poderes ativos">✦</span>;
   if (st === 'idle') return <span className="w3-att off" title="Exige sintonização: poderes adormecidos">◦</span>;
-  const p = attuneProgress(c)!;
   return (
-    <span className={`w3-att ring ${st}`} style={{ ['--p' as string]: `${(st === 'ending' ? 1 - p.frac : p.frac) * 360}deg` }}
-      title={`${st === 'ending' ? 'Desfazendo a sintonização' : 'Sintonizando'}: faltam ${p.minutes} min`}>
-      <b>{p.minutes}</b>
-    </span>
+    <span className={`w3-att wait ${st}`} title={`${st === 'ending' ? 'Desfazendo a sintonização' : 'Sintonizando'}: conclui no próximo descanso curto ou longo`}>⌛</span>
   );
 }
 
-/** Contador de sintonia (3 losangos) e a barra do descanso em andamento. */
+/** Contador de sintonia (3 losangos) e o item que espera o descanso. */
 function AttuneBar({ c }: { c: Creature }) {
   const n = c.attuned?.length ?? 0;
-  const p = attuneProgress(c);
   const d = c.attuning ? item([...c.inventory, ...Object.values(c.equipment)].find((x) => x?.uid === c.attuning!.uid)) : undefined;
   return (
-    <div className="w3-attbar" title={`Sintonia: ${n} de ${MAX_ATTUNED} itens mágicos. Sintonizar é um descanso curto (1 hora) com o item; o combate interrompe.`}>
+    <div className="w3-attbar" title={`Sintonia: ${n} de ${MAX_ATTUNED} itens mágicos. Sintonizar é um descanso curto com o item: conclui quando o mestre der um descanso curto ou longo.`}>
       <span className="w3-attpips">{Array.from({ length: MAX_ATTUNED }, (_, i) => <i key={i} className={i < n ? 'on' : ''}>◆</i>)}</span>
       <span className="w3-attl">Sintonia {n}/{MAX_ATTUNED}</span>
-      {p && d && (
+      {d && (
         <div className="w3-attload">
           <span className="w3-attname">{c.attuning!.end ? 'Desfazendo' : 'Sintonizando'}: {d.name}</span>
-          <span className="w3-attprog"><i style={{ width: `${p.frac * 100}%` }} /></span>
-          <span className="w3-atttime">faltam {p.minutes} min</span>
+          <span className="w3-atttime">⌛ aguardando descanso curto ou longo</span>
         </div>
       )}
     </div>
@@ -493,20 +484,18 @@ function MagicProps({ c, d, it }: { c: Creature; d: ItemDef; it: ItemInstance })
 /** Regras de sintonização do item e o estado para este personagem. */
 function AttuneInfo({ c, d, it }: { c: Creature; d: ItemDef; it: ItemInstance }) {
   const st = attuneState(c, it);
-  const p = attuneProgress(c);
   return (
     <div className={`w3-attinfo ${st}`}>
       <div className="w3-atth">Exige sintonização{typeof d.attune === 'string' ? ` ${d.attune}` : ''}</div>
       {st === 'attuned' && <div className="w3-attst on">✦ Sintonizado com {c.name}: poderes ativos</div>}
-      {(st === 'attuning' || st === 'ending') && p && (
+      {(st === 'attuning' || st === 'ending') && (
         <div className="w3-attst run">
-          {st === 'ending' ? 'Desfazendo a sintonização' : 'Sintonizando'}… faltam {p.minutes} min
-          <span className="w3-attprog"><i style={{ width: `${p.frac * 100}%` }} /></span>
+          ⌛ {st === 'ending' ? 'Desfazendo a sintonização' : 'Sintonizando'}: conclui no próximo descanso curto ou longo que o mestre der
         </div>
       )}
       {st === 'idle' && <div className="w3-attst off">Não sintonizado: funciona só como item comum.</div>}
       <ul className="w3-attrules">
-        <li>Sintonizar é um descanso curto (1 hora) em contato com o item; o combate interrompe e tem de recomeçar.</li>
+        <li>Sintonizar é um descanso curto (1 hora) em contato com o item: conclui quando o mestre der um descanso curto ou longo. O combate interrompe e tem de recomeçar.</li>
         <li>No máximo {MAX_ATTUNED} itens sintonizados ({c.attuned?.length ?? 0} agora) e só uma cópia de cada.</li>
         <li>Acaba se o item sair das mãos do portador ou se ele morrer; desfazer de propósito é outro descanso curto.</li>
       </ul>

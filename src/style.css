@@ -1177,19 +1177,15 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .w3-att { position: absolute; left: 3px; top: 1px; font-size: 13px; line-height: 1; pointer-events: auto; z-index: 1; }
 .w3-att.on { color: #f2c25a; text-shadow: 0 0 6px rgba(242, 194, 90, 0.9); }
 .w3-att.off { color: #9a917c; }
-.w3-att.ring { left: 2px; top: 2px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-  background: conic-gradient(#e0b84e var(--p), rgba(255, 255, 255, 0.12) 0); box-shadow: 0 0 8px rgba(224, 184, 78, 0.5); }
-.w3-att.ring::before { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #120f0a; }
-.w3-att.ring b { position: relative; font-size: 9px; font-weight: normal; color: #f3e6cc; }
-.w3-att.ring.ending { background: conic-gradient(#8a7ad0 var(--p), rgba(255, 255, 255, 0.12) 0); }
+.w3-att.wait { color: #e0b84e; font-size: 12px; text-shadow: 0 0 6px rgba(224, 184, 78, 0.7); animation: att-wait 1.6s ease-in-out infinite; }
+.w3-att.wait.ending { color: #a99ae0; text-shadow: 0 0 6px rgba(138, 122, 208, 0.7); }
+@keyframes att-wait { 50% { opacity: 0.45; } }
 .w3-slot.asleep .w3-img, .w3-slot.asleep .w3-glyph { filter: grayscale(0.85) brightness(0.65) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8)); }
 .w3-attbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12px; color: #a69d87; padding-top: 2px; }
 .w3-attpips { display: inline-flex; gap: 3px; } .w3-attpips i { font-style: normal; color: #3e382e; font-size: 12px; }
 .w3-attpips i.on { color: #f2c25a; text-shadow: 0 0 6px rgba(242, 194, 90, 0.7); }
 .w3-attload { flex-basis: 100%; display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
 .w3-attname { color: #efe8d6; font-size: 11.5px; line-height: 1.2; }
-.w3-attprog { display: block; height: 5px; background: rgba(255, 255, 255, 0.08); border: 1px solid #3a3226; overflow: hidden; }
-.w3-attprog i { display: block; height: 100%; background: linear-gradient(90deg, #8a6a2a, #f2c25a); box-shadow: 0 0 8px rgba(242, 194, 90, 0.6); transition: width 0.45s linear; }
 .w3-atttime { color: #e0b84e; font-size: 11px; }
 .w3-magic { margin: 4px 0; }
 .w3-magic .w3-prop { color: #9ec2ff; }
