@@ -127,7 +127,7 @@ export function LootModal() {
         <div className="dim small">{actor.name} está saqueando{far ? ' (longe demais!)' : ''}</div>
         {gold > 0 && (
           <div className="item">
-            <span className="ic gold"><Coin /></span><span className="nm">{gold} peças de ouro</span>
+            <span className="ic gold"><Coin /></span><span className="nm">{gold.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} po em moedas</span>
             <span className="acts"><button onClick={() => send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: 'gold' })}>pegar</button></span>
           </div>
         )}

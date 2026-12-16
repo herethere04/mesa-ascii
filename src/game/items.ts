@@ -59,6 +59,13 @@ export const ITEMS: Record<string, ItemDef> = Object.fromEntries(
     W({ id: 'potion_heal', name: 'Poção de Cura', type: 'potion', icon: '!', weight: 0.5, value: 50, heal: '2d4+2', desc: 'Líquido vermelho que brilha. Recupera 2d4+2 PV.' }),
     W({ id: 'potion_greater', name: 'Poção de Cura Maior', type: 'potion', icon: '!', weight: 0.5, value: 150, heal: '4d4+4', desc: 'Recupera 4d4+4 PV.' }),
 
+    // ---------- moedas padrão (50 moedas pesam 1 lb; dadas pelo mestre, entram na bolsa em po) ----------
+    W({ id: 'copper_coin', name: 'Peça de Cobre', coin: 'pc', type: 'treasure', icon: '$', weight: 0.02, value: 0.01, desc: 'A moeda mais miúda: paga um pão, uma vela ou uma caneca de cerveja aguada. 100 pc valem 1 po.', look: { material: 'gold', color: '#b87333' } }),
+    W({ id: 'silver_coin', name: 'Peça de Prata', coin: 'pp', type: 'treasure', icon: '$', weight: 0.02, value: 0.1, desc: 'Moeda do povo comum: um dia de trabalho braçal rende 1 pp. 10 pp valem 1 po.', look: { material: 'steel', color: '#c0c0c8' } }),
+    W({ id: 'electrum_coin', name: 'Peça de Electro', coin: 'pe', type: 'treasure', icon: '$', weight: 0.02, value: 0.5, desc: 'Liga de ouro e prata, rara e antiga, vinda de tesouros e reinos esquecidos. 2 pe valem 1 po.', look: { material: 'gold', color: '#d8cf8a' } }),
+    W({ id: 'gold_coin', name: 'Peça de Ouro', coin: 'po', type: 'treasure', icon: '$', weight: 0.02, value: 1, desc: 'A moeda de referência dos preços: armas, armaduras e serviços são cobrados em po.', look: { material: 'gold', color: '#d4a640' } }),
+    W({ id: 'platinum_coin', name: 'Peça de Platina', coin: 'pl', type: 'treasure', icon: '$', weight: 0.02, value: 10, desc: 'Moeda de nobres e grandes negócios, pouco vista nas mãos de aventureiros. 1 pl vale 10 po.', look: { material: 'steel', color: '#dfe6ef' } }),
+
     // ---------- tesouro e diversos ----------
     W({ id: 'coin_purse', name: 'Bolsa de Moedas', type: 'treasure', icon: '$', weight: 1, value: 15, desc: 'Uma bolsinha tilintando. Cerca de 15 po.' }),
     W({ id: 'ruby', name: 'Rubi', type: 'treasure', icon: '*', weight: 0, value: 100, desc: 'Pedra vermelha lapidada.' }),

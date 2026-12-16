@@ -185,6 +185,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-09 | Névoa mortal marcada pelo mestre por criatura (não é área no mapa) | A névoa cerca o domínio inteiro; quem decide quem está nela é o mestre. |
 | 2026-12-09 | Regras da campanha (magia do domínio, Toque da Morte banido, estresse, névoa) como regras da sala, ligadas por padrão | Seguem o md da mesa, mas podem ser desligadas em outras campanhas. |
 | 2026-12-09 | Dados de Ravenloft em resumo próprio e sem nomes próprios da aventura | Material com direitos autorais e repositório público. |
+| 2026-12-16 | Moedas dadas pelo mestre viram po na bolsa, sem guardar cada tipo de moeda | O jogo já guarda o dinheiro só em po; separar por moeda mudaria a ficha e os saves. |
+| 2026-12-16 | Ordem do glossário por força fica na interface (TS) | É só a ordem da lista, não muda nenhuma regra. |
 | 2026-12-16 | Regras, cálculos e decisões novas sempre em Rust; TS só interface, render, rede e a ponte do WASM | Pedido do dono, depois da migração do núcleo para Rust. |
 | 2026-12-16 | Item que o mestre guarda num baú não aparece no registro | O conteúdo do baú é surpresa para os jogadores. |
 | 2026-12-10 | Inventário no estilo The Witcher 3, em grade com tamanho por tipo de item | Pedido do dono; o tamanho padrão por tipo dispensa configurar item a item. |
@@ -646,6 +648,19 @@ transmite o novo `GameState` → todos re-renderizam.
   preparados com a tela ociosa, para a imagem aparecer sem atraso no primeiro clique.
 - `CLAUDE.md`: regra nova, tudo do jogo é feito em Rust; TypeScript fica só para interface, desenho, rede e a ponte do WASM.
 
+### 2026-12-16: glossário em ficha grande, armas à distância e moedas padrão
+
+- Glossário de itens: a ficha do item tem o ícone grande no topo e, embaixo, a descrição completa (dano, bônus para
+  acertar, alcance, propriedades, CA, cura, resistências, prata, poder, peso e valor). Os botões de dar e guardar ficam
+  fixos embaixo.
+- "Armas" virou "Armas corpo a corpo" e "Armas à distância" (as de propriedade à distância; as de arremesso ficam em
+  corpo a corpo). Cada categoria é agrupada por raridade, com título por grupo, e vai do mais fraco ao mais forte
+  (dano médio, CA ou cura). A linha da lista mostra o dado, a CA ou a cura.
+- Moedas padrão nos Tesouros: pc, pp, pe, po e pl, com ícones tirados da moeda de ouro. O mestre dá ou guarda até 9999;
+  o valor convertido entra na bolsa em po (do personagem ou do baú). A conversão, o limite e o texto do registro
+  ("recebeu 35 pp (3,5 po)") são decididos no Rust (`gear.rs`), com teste e paridade no `tests/gear.mjs`.
+- A bolsa pode ter centavos e aparece com vírgula no inventário, na barra de ações e no saque.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -674,6 +689,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
 - [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).
 - [ ] Conferir num PC de verdade se a moldura e o retrato do HUD aparecem sem atraso no primeiro clique.
+- [ ] Se o dono quiser: bolsa com cada tipo de moeda separado (pc, pp, pe, po, pl), como na ficha do livro.
 - [ ] Gerar os vídeos de `DADOS_ANIMACAO.md` e ligar no palco dos dados (converter para WebM com transparência).
 - [ ] Conferir num PC real o ritmo dos dados e do golpe (tempos em `present.ts`).
 - [ ] Conferir num PC real a câmera do jogador (troca de eixo no arrasto) e o Raio de Fogo.

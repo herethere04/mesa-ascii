@@ -4,7 +4,7 @@ import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
 import { applyCampaign } from '../rust/campaign';
 import { advantage, outcome, core, numbers } from '../rust/core';
-import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
+import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemDef, ItemInstance, LogEntry, Rules, Slot } from './types';
 import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid } from './items';
 import { dualWielder, weaponProficient } from './armas';
@@ -522,6 +522,16 @@ function removeFromInventory(c: Creature, uid: string): ItemInstance | null {
 
 /** Tipos que empilham numa casa só do inventário. */
 const STACKABLE: string[] = ['food', 'potion', 'ammo', 'treasure', 'misc'];
+
+/** Caminho em TS (?motor=ts) das moedas padrão; a decisão de verdade está em `rust/src/actions/gear.rs`. */
+function coinsToPurse(d: ItemDef, q: number, purse: number): { error?: string; purse?: number; got?: string } | null {
+  if (!d.coin) return null;
+  if (!Number.isInteger(q) || q < 1 || q > 9999) return { error: 'Quantidade inválida (1 a 9999).' };
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const num = (x: number) => x.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+  const po = r2(q * d.value);
+  return { purse: r2(purse + po), got: d.coin === 'po' ? `${num(po)} po` : `${num(q)} ${d.coin} (${num(po)} po)` };
+}
 
 function addToInventory(c: Creature, it: ItemInstance) {
   const def = ITEMS[it.itemId];
@@ -1986,6 +1996,13 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     case 'dm.giveItem': {
       const c = s.creatures[intent.id];
       if (!c || !ITEMS[intent.itemId]) return fail('?');
+      const coin = coinsToPurse(ITEMS[intent.itemId], intent.qty ?? 1, c.gold);
+      if (coin) {
+        if (coin.error) return fail(coin.error);
+        c.gold = coin.purse!;
+        log(s, 'system', `${c.name} recebeu ${coin.got}.`);
+        return { ok: true, events };
+      }
       const q = intent.qty ?? 1;
       if (!Number.isInteger(q) || q < 1 || q > 99) return fail('Quantidade inválida (1 a 99).');
       const stack = STACKABLE.includes(ITEMS[intent.itemId].type);
@@ -2028,6 +2045,12 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     case 'dm.addItemToContainer': {
       const b = s.containers[intent.container];
       if (!b || !ITEMS[intent.itemId]) return fail('?');
+      const coin = coinsToPurse(ITEMS[intent.itemId], intent.qty ?? 1, b.gold);
+      if (coin) {
+        if (coin.error) return fail(coin.error);
+        b.gold = coin.purse!;
+        return { ok: true, events };
+      }
       const q = intent.qty ?? 1;
       if (!Number.isInteger(q) || q < 1 || q > 99) return fail('Quantidade inválida (1 a 99).');
       const stack = STACKABLE.includes(ITEMS[intent.itemId].type);

@@ -62,6 +62,8 @@ export interface ItemDef {
   power?: string;
   /** Prateada: vence a resistência de licantropos e afins. */
   silvered?: boolean;
+  /** Moeda padrão (sigla: pc, pp, pe, po, pl); `value` é quanto uma vale em po. Dada pelo mestre, vai para a bolsa. */
+  coin?: string;
   /** PV temporários ao derrubar alguém (Lança Sanguinária). */
   killTempHp?: string;
   // consumíveis

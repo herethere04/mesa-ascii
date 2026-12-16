@@ -167,6 +167,18 @@ fn loot(v: &V, dm: bool, open: bool) -> V {
     result
 }
 
+/** Valor em po de `qty` moedas que valem `each` po cada, arredondado ao centésimo (1 pc). */
+fn coins_to_po(qty: f64, each: f64) -> f64 {
+    (qty * each * 100.).round() / 100.
+}
+
+/** Número no jeito brasileiro: 0,5 · 12 · 1,25. */
+fn num(x: f64) -> String {
+    let s = format!("{:.2}", x);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    s.replace('.', ",")
+}
+
 fn decide(v: &V, dm: bool) -> V {
     let kind = text(&v["intent"]["t"]);
     let name = text(&v["name"]);
@@ -180,6 +192,26 @@ fn decide(v: &V, dm: bool) -> V {
         }
         if v["exists"] != true || d.is_null() {
             return fail("?");
+        }
+        // moedas padrão: viram po na bolsa (do personagem ou do baú), até 9999 de uma vez
+        if let Some(abbr) = d["coin"].as_str() {
+            let qty = v["intent"]["qty"].as_f64().unwrap_or(1.);
+            if qty.fract() != 0. || !(1. ..=9999.).contains(&qty) {
+                return fail("Quantidade inválida (1 a 9999).");
+            }
+            let po = coins_to_po(qty, d["value"].as_f64().unwrap_or_default());
+            // bolsa nova já somada e arredondada, para não acumular erro de vírgula
+            let purse = coins_to_po(v["purse"].as_f64().unwrap_or_default() + po, 1.);
+            let got = if abbr == "po" {
+                format!("{} po", num(po))
+            } else {
+                format!("{} {abbr} ({} po)", num(qty), num(po))
+            };
+            return match kind {
+                "dm.addItemToContainer" => object! {give:"box", coins:po, purse:purse},
+                "dm.giveItem" => object! {give:"actor", coins:po, purse:purse, message:format!("{name} recebeu {got}.")},
+                _ => fail("Ação inválida."),
+            };
         }
         // quantidade: empilháveis viram uma pilha; os outros, cópias separadas
         let qty = v["intent"]["qty"].as_f64().unwrap_or(1.);
@@ -353,6 +385,26 @@ mod tests {
         let bad = object! {intent:object!{t:"dm.giveItem",qty:0},exists:true,def:object!{name:"X",type:"misc"}};
         assert_eq!(decide(&bad, true)["error"], "Quantidade inválida (1 a 99).");
         assert_eq!(decide(&potion, false)["error"], "Só o mestre pode fazer isso.");
+    }
+    #[test]
+    fn dm_gives_coins_into_the_purse() {
+        let sp = object! {intent:object!{t:"dm.giveItem",qty:35},exists:true,name:"Ana",purse:0.2,
+        def:object!{name:"Peça de Prata",type:"treasure",coin:"pp",value:0.1}};
+        let out = decide(&sp, true);
+        assert_eq!(out["give"], "actor");
+        assert_eq!(out["coins"], 3.5);
+        assert_eq!(out["message"], "Ana recebeu 35 pp (3,5 po).");
+        assert_eq!(out["purse"], 3.7);
+        let gp = object! {intent:object!{t:"dm.addItemToContainer",qty:250},exists:true,
+        def:object!{name:"Peça de Ouro",type:"treasure",coin:"po",value:1}};
+        let out = decide(&gp, true);
+        assert_eq!(out["coins"], 250.);
+        assert!(!out.has_key("message"));
+        let cp = object! {intent:object!{t:"dm.giveItem",qty:7},exists:true,name:"Ana",
+        def:object!{name:"Peça de Cobre",type:"treasure",coin:"pc",value:0.01}};
+        assert_eq!(decide(&cp, true)["coins"], 0.07);
+        let big = object! {intent:object!{t:"dm.giveItem",qty:10000},exists:true,def:object!{coin:"po",value:1}};
+        assert_eq!(decide(&big, true)["error"], "Quantidade inválida (1 a 9999).");
     }
     #[test]
     fn only_one_copy() {

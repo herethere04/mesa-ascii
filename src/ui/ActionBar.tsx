@@ -567,7 +567,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
         {rest.length > 0 && <div className="ab-lvl">Outros</div>}
         {rest.map((it) => <div key={it.uid} className="ab-note"><Ic d={ITEMS[it.itemId]} /> {ITEMS[it.itemId]?.name}{it.qty > 1 ? ` x${it.qty}` : ''}</div>)}
         {c.inventory.length === 0 && <div className="dim">Mochila vazia.</div>}
-        <div className="dim small">{c.gold} po <Coin /> · ficha completa no botão “ficha [I]”</div>
+        <div className="dim small">{(c.gold ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} po <Coin /> · ficha completa no botão “ficha [I]”</div>
       </div>
     );
   }

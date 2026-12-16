@@ -353,7 +353,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         <span className={`w3-load ${load}`} title={`Capacidade: ${cap.factors.join(' · ')} = ${fmtKg(cap.max)}\nErguer, empurrar ou arrastar: até ${fmtKg(cap.drag)}${rules.encumbrance === 'variant' ? `\nSobrecarregado acima de ${fmtKg(cap.light)}; sobrecarga pesada acima de ${fmtKg(cap.heavy)}` : ''}\nMoedas: 100 ≈ 1 kg`}>
           {fmtKg(kg)} / {fmtKg(cap.max)} ⚖
         </span>
-        <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{c.gold} po <Coin /></span>
+        <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{(c.gold ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} po <Coin /></span>
         <div className="w3-loadline">
           <span className="w3-loadbar"><i className={load} style={{ width: `${Math.min(100, (kg / cap.max) * 100)}%` }} /></span>
           <span className={`w3-loadtxt ${load}`}>{LOAD_LABEL[load]}</span>

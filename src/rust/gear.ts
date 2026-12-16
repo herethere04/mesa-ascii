@@ -26,6 +26,10 @@ interface Plan {
   heal?: string;
   drop?: boolean;
   give?: 'box' | 'actor';
+  /** Moedas padrão dadas ou guardadas pelo mestre: quanto entra na bolsa, em po. */
+  coins?: number;
+  /** Bolsa do personagem ou do baú já com as moedas somadas (po). */
+  purse?: number;
   /** Dar/guardar: quantas instâncias e a quantidade de cada (pilha ou cópias). */
   copies?: number;
   each?: number;
@@ -77,7 +81,7 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
     action: cb?.actionUsed, bonus: cb?.bonusUsed,
     potion: s.rules.potion, foodHeals: s.rules.foodHeals,
     found: !!it, def: d && { name:d.name, type:d.type, slot:d.slot, heal:d.heal,
-      shield:d.armor?.kind === 'shield', two:d.props?.includes('twoHanded'), attune:!!d.attune },
+      shield:d.armor?.kind === 'shield', two:d.props?.includes('twoHanded'), attune:!!d.attune, coin:d.coin, value:d.value },
     empty: !eq?.mainHand && !eq?.offHand, ring1: !!eq?.ring1, ring2: !!eq?.ring2,
     shield: item(eq?.offHand)?.armor?.kind === 'shield', two: item(eq?.mainHand)?.props?.includes('twoHanded'),
     torch: !!c?.light && !!LIGHT_SOURCES[c.light]?.item,
@@ -87,6 +91,7 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
     source: source && { name:source.name, x:source.x, y:source.y, kind:box?.kind, locked:box?.locked,
       open:box?.open, gold:source.gold, corpse:!!corpse, dead:corpse?.dead, uids:items.map(i => i.uid) },
     lootable:s.rules.corpsesLootable,
+    purse: intent.t === 'dm.addItemToContainer' ? box?.gold : c?.gold,
     key: !!box?.locked && c?.inventory.some(i => i.itemId === 'key_rusty' || i.itemId === 'thieves_tools'),
   };
   const plan = request<Plan>(JSON.stringify(input), e => e.gear(ctx.isDm));
@@ -95,13 +100,15 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
   if (plan.event) events.push(plan.event);
   const ok = {ok:true,events};
   if (plan.give === 'box' && box && intent.t === 'dm.addItemToContainer') {
+    if (plan.purse != null) { box.gold = plan.purse; return ok; }
     for (let k = 0; k < (plan.copies ?? 1); k++) box.items.push(inst(intent.itemId, plan.each ?? 1));
     return ok;
   }
   if (!c) return {ok:false, error:'Inválido.', events:[]};
   if (plan.cost === 'action' && cb) { cb.actionUsed = true; cb.attacksLeft = 0; }
   if (plan.cost === 'bonus' && cb) cb.bonusUsed = true;
-  if (plan.give === 'actor' && intent.t === 'dm.giveItem')
+  if (plan.give === 'actor' && intent.t === 'dm.giveItem' && plan.purse != null) c.gold = plan.purse;
+  else if (plan.give === 'actor' && intent.t === 'dm.giveItem')
     for (let k = 0; k < (plan.copies ?? 1); k++) fx.addToInventory(c,inst(intent.itemId,plan.each ?? 1));
   if (plan.open && box) box.open = true;
   if (plan.take && source) {

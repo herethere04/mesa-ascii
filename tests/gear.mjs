@@ -94,6 +94,14 @@ export function checkGear(engine,instance,arena) {
       }
       assert.equal(game.creatures[id].inventory.at(-1).qty,4);
       assert.equal(game.containers.box.items.at(-1).itemId,'boots');
+      const gold=game.creatures[id].gold, boxGold=game.containers.box.gold, logs=game.log.length;
+      assert.equal(engine.applyIntent(game,{t:'dm.giveItem',id,itemId:'silver_coin',qty:35},dm).ok,true);
+      assert.equal(engine.applyIntent(game,{t:'dm.addItemToContainer',container:'box',itemId:'copper_coin',qty:7},dm).ok,true);
+      assert.equal(engine.applyIntent(game,{t:'dm.giveItem',id,itemId:'gold_coin',qty:10000},dm).error,'Quantidade inválida (1 a 9999).');
+      assert.equal(game.creatures[id].gold,Math.round((gold+3.5)*100)/100);
+      assert.equal(game.containers.box.gold,Math.round((boxGold+0.07)*100)/100);
+      assert.equal(game.log.at(-1).text,game.creatures[id].name+' recebeu 35 pp (3,5 po).');
+      assert.equal(game.log.length,logs+1);
     }
     console.log(count+' ações com inventário, equipamento, sintonia, poções, saque e eventos idênticos OK');
   } finally { Date.now=now; crypto.getRandomValues=rng; engine.connect(instance); }
