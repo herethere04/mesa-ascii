@@ -187,6 +187,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-09 | Dados de Ravenloft em resumo próprio e sem nomes próprios da aventura | Material com direitos autorais e repositório público. |
 | 2026-12-16 | Moedas dadas pelo mestre viram po na bolsa, sem guardar cada tipo de moeda | O jogo já guarda o dinheiro só em po; separar por moeda mudaria a ficha e os saves. |
 | 2026-12-16 | Ordem do glossário por força fica na interface (TS) | É só a ordem da lista, não muda nenhuma regra. |
+| 2026-12-16 | Um renderizador (contexto WebGL) só para o menu e a mesa; shaders guardados entre cenas | Compilar tudo duas vezes travava o navegador na primeira visita (compilação de shader no Chrome/Windows). |
+| 2026-12-16 | Quem abre um baú fechado espera a animação (`chestfx::REVEAL`, 3,4 s) antes da janela de saque | Pedido do dono: a pessoa fica parada vendo o baú abrir e só depois aparecem as opções. |
 | 2026-12-16 | Sintonização só conclui no descanso curto ou longo do mestre (sem relógio) | O relógio de 1 s = 1 min fazia "uma hora" passar em 60 s reais; o dono escolheu só com descanso. |
 | 2026-12-16 | Efeitos visuais (impacto, golpe, baú, magias, relevo) com linha do tempo e cálculos em Rust; TS só desenha | Regra "tudo em Rust"; o TS copia matrizes, cores e posições do buffer. |
 | 2026-12-16 | Golpe animado por quadros-chave com cinemática inversa no Rust; o rastro é a ponta real da arma | Pedido do dono: o braço tem de seguir o corte; a pausa e o tremor caem quando a lâmina passa no alvo. |
@@ -692,6 +694,19 @@ transmite o novo `GameState` → todos re-renderizam.
 - Testado com renderização por software (sem placa de vídeo): com o ajuste automático fica tão leve quanto antes do
   relevo.
 
+### 2026-12-16: carregamento sem travar, vida no clique direito e baú que segura o jogador
+
+- Carregamento: o menu e a mesa usam o mesmo renderizador, então shaders, texturas e relevo preparados no menu servem
+  para a mesa (abrir a mesa com o menu pronto compila 0 shaders; antes 84). O preparo é feito em pedaços (até 3
+  shaders por vez) e as texturas e alturas do relevo são geradas num Web Worker (`texWorker.ts`, com o WASM do Rust).
+  Tela de carregamento com barra e etapas ("baixando texturas", "esculpindo o relevo", "acendendo as tochas · N
+  shaders", "montando o mapa"); no menu, um indicador discreto no canto. Código dividido em pedaços (JS inicial de
+  2,2 MB para 1,16 MB) e a mesa baixa em segundo plano.
+- Clique direito do mestre numa criatura: ❤ PV no topo com −5, −1, +1, +5 e "cheio" (a caixa não fecha ao clicar).
+  A caixa nunca sai da tela: encosta na borda e rola por dentro (antes as opções de vida ficavam fora da tela).
+- Abrir um baú fechado trava quem abriu (cliques e atalhos) até a animação terminar; só então aparece o saque. O
+  tempo vem do Rust (`chestfx::REVEAL`) no evento `openLoot.wait`, com teste.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -711,7 +726,6 @@ transmite o novo `GameState` → todos re-renderizam.
       Sombrios na mesa; exaustão 4 (PV máx. pela metade) e 6 (morte).
 - [ ] Classe personalizável (um jogador pensou em homebrew).
 - [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
-- [ ] Dividir o bundle (Three.js em chunk separado) para o site carregar mais rápido.
 - [ ] Ficha pronta do mago sem roupa no torso (aparece na foto do inventário): vestir um manto?
 - [ ] Conferir a visão no escuro num corredor sem nenhuma tocha.
 - [ ] Mais modelos prontos CC0 (barris, caixotes, baú, estátua gótica, fogueira de pedra) com o mesmo
@@ -734,6 +748,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Golpe: mão esquerda nas armas de duas mãos às vezes entra no tronco; clarão vermelho esconde o começo da reação.
 - [ ] Som nos efeitos (golpe, impacto, baú, magias).
 - [ ] Porta com gatilho de proximidade ("aperte E"), do vídeo guardado para depois.
+- [ ] Conferir num PC com Chrome/Windows se o primeiro carregamento ainda trava; voltar a uma cena já vista ainda compila ~12 shaders.
+- [ ] Testar `?motor=ts` com o renderizador compartilhado entre menu e mesa.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
 - [ ] Testar as animações das magias numa placa de vídeo de verdade (os testes usam renderização por software).
 - [ ] Dano extra automático de Bruxaria, Marca do Caçador, Favor Divino e das destruições no acerto; escolher o

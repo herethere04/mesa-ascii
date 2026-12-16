@@ -46,6 +46,8 @@ export interface UiState {
   panel: 'none' | 'sheet' | 'rules' | 'combatStart' | 'scenes' | 'menu';
   sheetId: string | null;
   lootId: string | null;
+  /** Instante (performance.now) em que a janela de saque aparece; antes disso quem abriu espera a animação. */
+  lootAt: number;
   stealTargetId: string | null;
   contextMenu: { x: number; y: number; cell: { x: number; y: number } } | null;
   combatPreselect: string[];
@@ -89,6 +91,7 @@ export const ui = createStore<UiState>({
   panel: 'none',
   sheetId: null,
   lootId: null,
+  lootAt: 0,
   stealTargetId: null,
   contextMenu: null,
   combatPreselect: [],

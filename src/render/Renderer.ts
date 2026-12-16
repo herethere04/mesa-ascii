@@ -21,6 +21,7 @@ import { MAT } from './glyphs';
 import { buildContainer, buildCreature, buildProp, lookKey, type ContainerParts, type Figure } from './builders';
 import { ChestFx } from './chestfx';
 import { LIGHT_SOURCES } from '../game/vision';
+import { loading } from './loading';
 
 // Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> acabamento (post.ts) na tela.
 
@@ -105,6 +106,32 @@ function reflectionSky() {
   return sky;
 }
 
+/** Programa do three (WebGLProgram) visto pelo preparo: estado da compilação e contagem de uso. */
+interface WarmProgram { usedTimes: number; isReady(): boolean }
+/** Programas novos compilando ao mesmo tempo no preparo. */
+const WARM_BATCH = 3;
+/** Objetos por desenho de aquecimento. */
+const WARM_DRAW = 6;
+/** Máximo de programas presos (variantes de luz/relevo acumulam; acima disso o three volta a apagar). */
+const PIN_MAX = 220;
+
+/** Cede a vez ao navegador (um quadro, ou um instante se a aba estiver oculta e o rAF parado). */
+const breathe = () => new Promise<void>((ok) => {
+  const t = setTimeout(ok, 60);
+  requestAnimationFrame(() => { clearTimeout(t); setTimeout(ok, 0); });
+});
+
+let shared: Renderer | null = null;
+/**
+ * O renderizador da página: um só contexto WebGL para o menu e a mesa. Cria na primeira vez;
+ * depois só muda de tela (solte com `detach` ao sair). Assim nada é compilado duas vezes.
+ */
+export function takeRenderer(container: HTMLElement): Renderer {
+  if (shared && !shared.isDisposed) shared.attach(container);
+  else shared = new Renderer(container);
+  return shared;
+}
+
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
   private gl: THREE.WebGLRenderer;
@@ -147,6 +174,29 @@ export class Renderer {
   assetsReady: Promise<void> = Promise.resolve();
   /** Pré-compilações em andamento (ver `warm`): os quadros esperam. */
   private warming = 0;
+  /** Preparo em andamento e se a cena mudou durante ele (recomeça a lista). */
+  private warmJob: Promise<void> | null = null;
+  private warmAgain = false;
+  /** Alvo minúsculo com as mesmas saídas do alvo da cena: o desenho de aquecimento. */
+  private warmRT: THREE.WebGLRenderTarget | null = null;
+  /** Programas presos (não são apagados quando o último material sai): trocar de cena não recompila. */
+  private pinned = new Set<WarmProgram>();
+  /** Preso a uma tela (menu ou mesa): solto, não desenha nem lê o teclado. */
+  private attached = true;
+  /** Quadros segurados pela tela (cena coberta pelo véu ou ainda invisível): a GPU fica livre para o preparo. */
+  private held = false;
+  /** Quadros desenhados (medições e testes). */
+  frames = 0;
+  /** Segura (true) ou libera os quadros: enquanto a cena está coberta, desenhar só atrasa o carregamento. */
+  hold(on: boolean) { this.held = on; }
+  private frameWaiters: (() => void)[] = [];
+  /** Chama `cb` depois do próximo quadro desenhado (ou em `maxMs`, se nenhum vier: aba oculta). */
+  afterFrame(cb: () => void, maxMs = 1500) {
+    let done = false;
+    const go = () => { if (!done) { done = true; cb(); } };
+    this.frameWaiters.push(go);
+    setTimeout(go, maxMs);
+  }
   lockInput(on: boolean) { this.inputLocked = on; if (on) this.keys.clear(); }
   private groundU: GroundUniforms;
   private tex: TexSet;
@@ -271,6 +321,58 @@ export class Renderer {
     this.gl.setAnimationLoop((now) => this.frame(now));
   }
 
+  // ------------------------------------------------------------------ troca de tela
+
+  get isDisposed() { return this.disposed; }
+
+  /**
+   * Leva o canvas (e os rótulos) para outra tela. É o mesmo contexto WebGL: shaders, texturas
+   * enviadas e alturas do relevo preparados no menu servem para a mesa (e vice-versa).
+   */
+  attach(container: HTMLElement) {
+    if (this.disposed) return;
+    this.resetSession();
+    if (this.container !== container || this.canvas.parentElement !== container) {
+      this.observer.disconnect();
+      this.container = container;
+      container.append(this.canvas, this.labelLayer, this.floatLayer);
+      this.observer.observe(container);
+    }
+    this.attached = true;
+    this.lastFrame = 0;
+    this.resize();
+    this.gl.setAnimationLoop((now) => this.frame(now));
+  }
+
+  /** Solta a tela atual: para de desenhar e esquece a partida; continua vivo para a próxima tela. */
+  detach() {
+    if (this.disposed) return;
+    this.attached = false;
+    this.gl.setAnimationLoop(null);
+    this.resetSession();
+  }
+
+  /** Volta ao estado sem partida: ganchos do controlador, câmera, névoa de guerra e marcas no chão. */
+  private resetSession() {
+    this.held = false;
+    this.onPointer = () => {};
+    this.leftPans = () => true;
+    this.onTilesMoved = () => {};
+    this.followId = null;
+    this.view = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false };
+    this.lockInput(false);
+    this.drag = null;
+    this.seenIds = null;
+    this.visGrid = null;
+    this.visionKey = '';
+    this.explored.clear();
+    this.post.u.uVisMode.value = 0;
+    for (const [, b] of this.boxes) b.obj.visible = true;
+    this.floatLayer.replaceChildren();
+    this.floatCount.clear();
+    this.setOverlay();
+  }
+
   // ------------------------------------------------------------------ entrada
 
   private bindInput() {
@@ -337,7 +439,7 @@ export class Renderer {
     }, { passive: false });
     const {signal} = this.inputEvents;
     window.addEventListener('keydown', (e) => {
-      if (this.inputLocked || (e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
+      if (this.inputLocked || !this.attached || (e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
       this.keys.add(e.key.toLowerCase());
     }, {signal});
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()), {signal});
@@ -1035,30 +1137,177 @@ export class Renderer {
   }
 
   /**
-   * Compila os shaders da cena antes de desenhar, em paralelo onde o navegador permite
-   * (KHR_parallel_shader_compile). Enquanto isso os quadros param: desenhar antes travaria a página
-   * esperando cada shader. Chame com a tela coberta pelo véu de carregamento.
+   * Prepara os shaders da cena antes de mostrá-la, em pedaços: compila objeto por objeto, no máximo
+   * WARM_BATCH programas por vez (em paralelo onde o navegador permite, KHR_parallel_shader_compile),
+   * cedendo a vez à página entre um lote e outro, para a GPU (e o navegador inteiro) não travar num
+   * bloco só. Depois desenha uma vez, num alvo minúsculo com as mesmas saídas da cena (MRT), cada
+   * objeto que trouxe um programa novo: alguns navegadores só terminam o shader no primeiro desenho.
+   * Os programas ficam presos (`pinned`): trocar de cena ou de tela não recompila.
+   * Enquanto isso os quadros param. Chamadas durante um preparo recomeçam a lista (a cena mudou)
+   * e resolvem juntas no fim. O progresso vai para `loading` (telas de carregamento).
    */
-  async warm(): Promise<void> {
-    if (this.disposed) return;
+  warm(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    if (this.warmJob) { this.warmAgain = true; return this.warmJob; }
     this.warming++;
-    try {
-      const prev = this.gl.getRenderTarget();
+    loading.set({ warming: true, shaders: [0, 0], programs: 0 });
+    this.warmJob = (async () => {
+      try {
+        do { this.warmAgain = false; await this.warmPass(); } while (this.warmAgain && !this.disposed);
+      } catch (e) {
+        console.warn('preparo dos shaders falhou (compila no primeiro quadro)', e);
+      } finally {
+        this.warming--;
+        this.warmJob = null;
+        loading.set({ warming: false });
+      }
+    })();
+    return this.warmJob;
+  }
+
+  private inScene(o: THREE.Object3D) {
+    let a: THREE.Object3D | null = o;
+    while (a && a !== this.scene) a = a.parent;
+    return a === this.scene;
+  }
+
+  private async warmPass() {
+    const gl = this.gl;
+    const stale = () => this.warmAgain || this.disposed;
+    // um objeto por combinação de material e tipo de objeto (o programa depende dos dois)
+    const list: THREE.Object3D[] = [];
+    const keys = new Set<string>();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      const drawable = m.isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite;
+      if (!drawable || !m.material) return;
+      const g = m.geometry as THREE.BufferGeometry | undefined;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      const key = mats.map((x) => x.uuid).join(',') + o.type + ((o as THREE.InstancedMesh).instanceColor ? '|c' : '')
+        + (g?.attributes.tangent ? '|t' : '') + (g?.attributes.color ? '|v' : '') + (g?.morphAttributes.position?.length ?? '');
+      if (keys.has(key)) return;
+      keys.add(key);
+      list.push(o);
+    });
+    const programs = gl.info.programs as unknown as WarmProgram[] | null;
+    if (!programs) return;
+    const known = new Set<WarmProgram>(programs);
+    const fresh = new Map<THREE.Object3D, true>();
+    let pending: WarmProgram[] = [];
+    let compiled = 0;
+    const total = list.length + 1;
+    let done = 0;
+    const report = () => loading.set((s) => ({ shaders: [done, total], programs: s.programs + compiled }));
+    const collect = (o: THREE.Object3D | null) => {
+      for (const p of programs) if (!known.has(p)) { known.add(p); pending.push(p); compiled++; if (o) fresh.set(o, true); }
+    };
+    // espera o lote compilar (sem bloquear: o navegador consulta o estado em paralelo)
+    const flush = async () => {
+      while (pending.some((p) => !p.isReady())) { await breathe(); if (stale()) return; }
+      pending = [];
+    };
+    const prev = gl.getRenderTarget();
+    let t0 = performance.now();
+    for (const o of list) {
+      if (stale()) return;
+      done++;
+      if (!this.inScene(o)) continue;
       // compila para o alvo de verdade (MRT): o programa depende dele
-      this.gl.setRenderTarget(this.rt);
+      gl.setRenderTarget(this.rt);
       this.chestfx.warm(true);
-      const done = this.gl.compileAsync(this.scene, this.camera);
+      gl.compile(o, this.camera, this.scene);
       this.chestfx.warm(false);
-      this.gl.setRenderTarget(prev);
-      await done;
-    } catch { /* sem pré-compilação: compila no primeiro quadro */ }
-    finally { this.warming--; }
+      gl.setRenderTarget(prev);
+      collect(o);
+      if (pending.length >= WARM_BATCH) { report(); compiled = 0; await flush(); t0 = performance.now(); }
+      else if (performance.now() - t0 > 12) { report(); compiled = 0; await breathe(); t0 = performance.now(); }
+    }
+    // passadas do acabamento (post.ts)
+    const before = known.size;
+    this.post.compile();
+    collect(null);
+    const postFresh = known.size > before;
+    done++;
+    report(); compiled = 0;
+    await flush();
+    if (stale()) return;
+
+    // desenho de aquecimento: só os objetos que trouxeram programas novos, poucos por vez
+    const objs = [...fresh.keys()];
+    if (objs.length || postFresh) loading.set({ shaders: [0, objs.length + 1] });
+    if (objs.length) await this.drawWarm(objs, stale);
+    if (stale()) return;
+    if (postFresh) this.post.render(this.elapsedScene, this.moon.shadow, this.camera.projectionMatrix.elements[5]);
+    gl.setRenderTarget(prev);
+    loading.set({ shaders: [1, 1] });
+    this.pin();
+  }
+
+  private programCount = 0;
+  /** Prende os programas vivos (até PIN_MAX): o último material saindo não apaga o programa. */
+  private pin() {
+    const programs = this.gl.info.programs as unknown as WarmProgram[] | null;
+    if (!programs) return;
+    for (const p of programs) {
+      if (this.pinned.size >= PIN_MAX) break;
+      if (!this.pinned.has(p)) { this.pinned.add(p); p.usedTimes++; }
+    }
+  }
+
+  /** Desenha cada objeto da lista uma vez num alvo 4×4 (camada 31 só para isso), com as luzes da cena. */
+  private async drawWarm(objs: THREE.Object3D[], stale: () => boolean) {
+    const gl = this.gl;
+    const L = 31;
+    const rt = (this.warmRT ??= new THREE.WebGLRenderTarget(4, 4, { count: 2, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(4, 4) }));
+    const lights: [THREE.Object3D, number][] = [];
+    this.scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push([o, o.layers.mask]); });
+    const camMask = this.camera.layers.mask;
+    const prev = gl.getRenderTarget();
+    let done = 0;
+    try {
+      for (let i = 0; i < objs.length; i += WARM_DRAW) {
+        if (stale()) return;
+        const undo: (() => void)[] = [];
+        for (const o of objs.slice(i, i + WARM_DRAW)) {
+          if (!this.inScene(o)) continue;
+          // o objeto e o que vem junto nele (a compilação dele também passou pelos filhos)
+          o.traverse((c) => {
+            const mask = c.layers.mask, culled = c.frustumCulled, vis = c.visible;
+            c.layers.enable(L);
+            c.frustumCulled = false;
+            c.visible = true;
+            undo.push(() => { c.layers.mask = mask; c.frustumCulled = culled; c.visible = vis; });
+          });
+          for (let a: THREE.Object3D | null = o.parent; a && a !== this.scene; a = a.parent) {
+            if (a.visible) continue;
+            const hidden = a;
+            hidden.visible = true;
+            undo.push(() => { hidden.visible = false; });
+          }
+        }
+        for (const [l] of lights) l.layers.enable(L);
+        this.camera.layers.set(L);
+        gl.setRenderTarget(rt);
+        gl.render(this.scene, this.camera);
+        this.camera.layers.mask = camMask;
+        for (const [l, m] of lights) l.layers.mask = m;
+        for (let k = undo.length - 1; k >= 0; k--) undo[k]();
+        done = Math.min(objs.length, i + WARM_DRAW);
+        loading.set({ shaders: [done, objs.length + 1] });
+        await breathe();
+      }
+    } finally {
+      this.camera.layers.mask = camMask;
+      for (const [l, m] of lights) l.layers.mask = m;
+      gl.setRenderTarget(prev);
+    }
   }
 
   private frame(now: number) {
     const delta = this.lastFrame ? Math.max(0, (now - this.lastFrame) / 1000) : 0;
     this.lastFrame = now;
-    if (this.disposed || this.warming || document.hidden) return;
+    if (this.disposed || this.warming || this.held || document.hidden) return;
+    this.frames++;
     this.adapt(delta);
     // impacto (Rust): a pausa no golpe desacelera o tempo da cena por um instante; a câmera segue no tempo real
     const real = Math.min(0.08, delta);
@@ -1188,6 +1437,10 @@ export class Renderer {
     this.gl.render(this.scene, this.camera);
     this.post.setFires(this.flickerLights,this.target);
     this.post.render(t, this.moon.shadow, this.camera.projectionMatrix.elements[5]);
+    // programas que só apareceram em quadros (objetos novos durante o jogo): presos também
+    const progs = this.gl.info.programs;
+    if (progs && progs.length !== this.programCount) { this.programCount = progs.length; this.pin(); }
+    if (this.frameWaiters.length) { const w = this.frameWaiters; this.frameWaiters = []; setTimeout(() => w.forEach((f) => f()), 0); }
   }
 
   dispose() {
@@ -1209,6 +1462,7 @@ export class Renderer {
     this.moon.shadow.dispose();
     this.post.dispose();
     this.rt.dispose();
+    this.warmRT?.dispose();
     this.gl.dispose();
     this.canvas.remove();
     this.labelLayer.remove();

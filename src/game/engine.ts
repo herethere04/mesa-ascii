@@ -61,7 +61,8 @@ export type GameEvent =
   | { k: 'attack'; id: string; target: string }
   /** Magia conjurada: a tela toca a animação (origem = conjurador; alvos; ponto mirado; teleporte de `from` para `to`). */
   | { k: 'spell'; id: string; spell: string; level: number; targets: string[]; at?: { x: number; y: number }; src?: { x: number; y: number }; dst?: { x: number; y: number }; hit?: boolean }
-  | { k: 'openLoot'; to: string; container: string }
+  /** `wait`: segundos até mostrar o saque (a abertura do baú fechado toca antes; quem abriu espera). */
+  | { k: 'openLoot'; to: string; container: string; wait?: number }
   | { k: 'combatPrompt'; to: 'dm'; ids: string[] };
 
 export interface DieFace { sides: number; value: number; dropped?: boolean }
@@ -1167,12 +1168,15 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (tx === undefined || ty === undefined) return fail('Não há nada aqui.');
       if (corpse && (!corpse.dead || !s.rules.corpsesLootable)) return fail('Não dá para saquear isso.');
       if (!ctx.isDm && dist(c.x, c.y, tx, ty) > 1) return fail('Chegue mais perto.');
+      let wait = 0;
       if (box) {
         if (box.locked && !c.inventory.some((i) => i.itemId === 'key_rusty' || i.itemId === 'thieves_tools')) return fail('Está trancado.');
         if (!box.open) log(s, 'system', `${c.name} abriu ${box.name}.`);
+        // mesmo tempo de chestfx::REVEAL no Rust
+        if (!box.open && box.kind === 'chest') wait = 3.4;
         box.open = true;
       }
-      events.push({ k: 'openLoot', to: ctx.isDm ? 'dm' : ctx.playerKey, container: intent.container });
+      events.push({ k: 'openLoot', to: ctx.isDm ? 'dm' : ctx.playerKey, container: intent.container, wait });
       return { ok: true, events };
     }
 

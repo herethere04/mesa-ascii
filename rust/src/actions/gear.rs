@@ -143,8 +143,10 @@ fn loot(v: &V, dm: bool, open: bool) -> V {
             result["message"] = format!("{} abriu {}.", text(&v["name"]), text(&b["name"])).into();
         }
         let to = if dm { "dm" } else { text(&v["player"]) };
+        // baú fechado: a tela toca a abertura e só depois mostra o saque (quem abriu espera)
+        let wait = if b["corpse"] != true && b["open"] != true && b["kind"] == "chest" { crate::chestfx::REVEAL } else { 0. };
         result["open"] = true.into();
-        result["event"] = object! {k:"openLoot",to:to,container:v["intent"]["container"].clone()};
+        result["event"] = object! {k:"openLoot",to:to,container:v["intent"]["container"].clone(),wait:wait};
         return result;
     }
     let wanted = text(&v["intent"]["itemUid"]);
@@ -385,6 +387,15 @@ mod tests {
         let bad = object! {intent:object!{t:"dm.giveItem",qty:0},exists:true,def:object!{name:"X",type:"misc"}};
         assert_eq!(decide(&bad, true)["error"], "Quantidade inválida (1 a 99).");
         assert_eq!(decide(&potion, false)["error"], "Só o mestre pode fazer isso.");
+    }
+    #[test]
+    fn closed_chest_waits_for_the_animation() {
+        let chest = |open: bool| object! {intent:object!{t:"openContainer",container:"b1"},exists:true,owned:true,name:"Ana",player:"p1",x:1,y:1,
+        source:object!{name:"Baú",x:1,y:2,kind:"chest",open:open,corpse:false,uids:json::array![]}};
+        let out = decide(&chest(false), false);
+        assert_eq!(out["event"]["wait"], crate::chestfx::REVEAL);
+        assert_eq!(out["message"], "Ana abriu Baú.");
+        assert_eq!(decide(&chest(true), false)["event"]["wait"], 0.);
     }
     #[test]
     fn dm_gives_coins_into_the_purse() {

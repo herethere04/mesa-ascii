@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, trySave, send } from '../net/session';
@@ -703,6 +703,19 @@ export function ContextMenu() {
   const cm = useStore(ui, (s) => s.contextMenu);
   const selectedId = useStore(ui, (s) => s.selectedId);
   const isDm = useIsDm();
+  const box_ = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // a caixa abre onde clicou, mas nunca sai da tela: encosta na borda e, se for mais alta que a tela, rola por dentro
+  useLayoutEffect(() => {
+    const el = box_.current;
+    if (!el || !cm) { setPos(null); return; }
+    // mede solta no canto (encostada na borda a caixa encolhe e a medida sai errada)
+    el.style.left = '0px'; el.style.top = '0px';
+    const m = 8, w = el.offsetWidth, h = el.offsetHeight;
+    const left = Math.max(m, Math.min(cm.x + 6, innerWidth - w - m));
+    const top = cm.y + 6 + h > innerHeight - m ? Math.max(m, Math.min(cm.y - h - 6, innerHeight - h - m)) : cm.y + 6;
+    setPos({ left, top });
+  }, [cm]);
   if (!g || !cm) return null;
   const t = creatureAt(g, cm.cell.x, cm.cell.y);
   const box = containerAt(g, cm.cell.x, cm.cell.y);
@@ -741,8 +754,6 @@ export function ContextMenu() {
   if (t && isDm) {
     if (!t.dead && sel?.id !== t.id) items.push(['> Selecionar / controlar', () => ui.set({ selectedId: t.id })]);
     if (g.combat && !g.combat.order.some((o) => o.creatureId === t.id) && !t.dead) items.push(['+ Colocar no combate', () => send({ t: 'dm.addToCombat', id: t.id })]);
-    items.push(['− 5 PV', () => send({ t: 'dm.heal', id: t.id, amount: -5 }), 'small']);
-    items.push(['+ 5 PV', () => send({ t: 'dm.heal', id: t.id, amount: 5 }), 'small']);
     items.push([t.hostile ? '☮ Tornar neutro' : '! Tornar hostil', () => send({ t: 'dm.updateCreature', id: t.id, patch: { hostile: !t.hostile } })]);
     items.push(['x Remover criatura', () => { if (confirm(`Remover ${t.name}?`)) send({ t: 'dm.removeCreature', id: t.id }); }, 'danger']);
   }
@@ -752,9 +763,17 @@ export function ContextMenu() {
     else return null;
   }
   return (
-    <div className="ctxmenu" style={{ left: cm.x, top: cm.y }} onMouseLeave={close}>
+    <div ref={box_} className="ctxmenu" style={pos ?? { left: 0, top: 0, visibility: 'hidden' }} onMouseLeave={close}>
       {t && <div className="ctitle">{t.name}{t.dead ? ' (morto)' : ''} <span className="dim">{t.className}</span></div>}
       {!t && box && <div className="ctitle">{box.name}</div>}
+      {t && isDm && (
+        // vida no topo, sempre à vista (antes ficava no fim da lista e saía da tela)
+        <div className="ctx-hp">
+          <span className="ctx-hpv">❤ {t.hp}/{t.maxHp}</span>
+          {[-5, -1, 1, 5].map((n) => <button key={n} className={n < 0 ? 'minus' : 'plus'} onClick={() => send({ t: 'dm.heal', id: t.id, amount: n })}>{n > 0 ? `+${n}` : `−${-n}`}</button>)}
+          <button className="plus" disabled={t.hp >= t.maxHp} onClick={() => send({ t: 'dm.heal', id: t.id, amount: t.maxHp })} title="curar tudo">cheio</button>
+        </div>
+      )}
       {items.map(([label, fn, cls, blocked], i) => <button key={i} disabled={blocked} className={cls ?? ''} onClick={() => { fn(); close(); }}>{label}</button>)}
     </div>
   );

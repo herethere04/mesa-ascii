@@ -249,7 +249,14 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 .decision { background: rgba(40, 10, 8, 0.92); border: 1px solid var(--red); padding: 8px 10px; animation: pop 0.25s; }
 .decision .dt { color: #ffb0a0; margin-bottom: 4px; }
 
-.ctxmenu { position: fixed; z-index: 20; background: var(--panel2); border: 1px solid var(--line2); display: flex; flex-direction: column; min-width: 230px; padding: 3px; transform: translate(6px, 6px); }
+.ctxmenu { position: fixed; z-index: 20; background: var(--panel2); border: 1px solid var(--line2); display: flex; flex-direction: column; min-width: 230px; max-width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: 3px; }
+.ctxmenu .ctx-hp { display: flex; align-items: center; gap: 3px; padding: 4px 4px 6px; margin-bottom: 3px; border-bottom: 1px solid var(--line); }
+.ctxmenu .ctx-hp .ctx-hpv { flex: 1; color: #e07a6a; font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 6px; }
+.ctxmenu .ctx-hp button { flex: none; text-align: center; padding: 3px 7px; border: 1px solid var(--line2); font-variant-numeric: tabular-nums; }
+.ctxmenu .ctx-hp button.minus { color: #e07a6a; }
+.ctxmenu .ctx-hp button.plus { color: #8fd18a; }
+/* abrindo um baú: segura cliques (andar, agir, HUD) até a animação terminar */
+.loot-wait { position: fixed; inset: 0; z-index: 30; cursor: wait; background: transparent; }
 .ctxmenu .ctitle { padding: 4px 6px; color: var(--gold); border-bottom: 1px solid var(--line); margin-bottom: 3px; }
 .ctxmenu button { border: none; text-align: left; padding: 4px 8px; }
 .ctxmenu button:disabled { color: var(--dim); cursor: not-allowed; }
@@ -998,10 +1005,28 @@ button.wide { width: 100%; margin-top: 6px; }
 .ic-glyph { display: inline-block; min-width: 1.2em; text-align: center; }
 /* véu enquanto texturas e modelos carregam (some com um esmaecer) */
 .loading-veil { position: absolute; inset: 0; z-index: 3; background: #050404; display: grid; place-items: center; pointer-events: none; transition: opacity 0.2s ease; }
-.loading-veil span { color: #8c7a5a; font-family: var(--serif, serif); letter-spacing: 0.2em; text-transform: uppercase; font-size: 13px; animation: veilpulse 1.6s ease-in-out infinite; }
 .loading-veil.done { opacity: 0; transition-duration: 0.9s; }
-.loading-veil.done span { animation: none; }
 @keyframes veilpulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+/* progresso do preparo da cena (véu da mesa e indicador do menu) */
+.loading-veil { background: radial-gradient(ellipse at 50% 46%, #120c0a 0%, #050404 62%); }
+.load-box { display: grid; justify-items: center; gap: 12px; width: min(380px, 80vw); text-align: center; }
+.load-title { color: #b8945a; font-family: var(--serif); font-size: 15px; letter-spacing: 0.32em; text-transform: uppercase; text-shadow: 0 0 14px rgba(201, 163, 90, 0.25); }
+.load-bar { position: relative; width: 100%; height: 3px; background: #1a1210; box-shadow: inset 0 0 0 1px #261b16; overflow: hidden; }
+.load-bar i {
+  position: absolute; inset: 0 auto 0 0; display: block; background: linear-gradient(90deg, #5a0f0c, var(--blood) 55%, #c9773a 92%, #f0c070);
+  box-shadow: 0 0 8px rgba(214, 120, 50, 0.6); transition: width 0.35s ease-out;
+}
+.load-bar i::after { content: ""; position: absolute; right: -2px; top: -3px; width: 6px; height: 9px; background: radial-gradient(circle, rgba(255, 214, 140, 0.95), rgba(255, 140, 60, 0) 70%); animation: veilpulse 1.2s ease-in-out infinite; }
+.load-step { color: #9c8761; font-family: var(--serif); font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase; animation: veilpulse 1.8s ease-in-out infinite; }
+.load-detail { color: #5c5040; font-size: 10.5px; letter-spacing: 0.08em; min-height: 1.4em; }
+.load-mini {
+  position: absolute; right: 22px; bottom: 18px; z-index: 2; width: 230px; display: grid; gap: 6px; justify-items: end;
+  pointer-events: none; opacity: 0; transition: opacity 0.6s ease;
+}
+.load-mini.on { opacity: 0.85; }
+.load-mini .load-bar { height: 2px; }
+.load-mini span { color: #7a6a50; font-family: var(--serif); font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; }
 
 /* ---------------------------------------------------------------- inventário: botão de fechar */
 .w3-x { position: absolute; top: 10px; right: 12px; width: 30px; height: 30px; padding: 0; border: 1px solid var(--w3-line2); border-radius: 50%; background: rgba(0, 0, 0, 0.45); z-index: 2; }

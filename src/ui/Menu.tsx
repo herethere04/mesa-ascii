@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { app, useStore } from '../store';
-import { Renderer } from '../render/Renderer';
+import type { Renderer } from '../render/Renderer';
+import { loadGameScreen, loadRenderer } from './lazy';
+import { LoadProgress } from './Loading';
 import { newDemoCampaign } from '../game/demo';
 import type { GameState } from '../game/types';
 import { MenuDm } from './MenuDm';
@@ -17,32 +19,37 @@ export function Menu() {
   const [view, setView] = useState<View>(() => (sessionStorage.getItem('mesa-menu-view') as View) || 'home');
 
   // cena de fundo girando devagar
-  // o menu aparece na hora; a cena é montada depois e surge aos poucos quando os shaders e texturas ficam prontos
+  // o menu aparece na hora; a cena é montada depois e surge aos poucos quando os shaders e texturas ficam prontos.
+  // O renderizador é o mesmo da mesa (takeRenderer): o que ele prepara aqui a mesa já encontra pronto.
   const [bgOn, setBgOn] = useState(false);
+  /** Último lugar pedido para o fundo (o mestre pode escolher antes de o renderizador existir). */
+  const wanted = useRef<{ g: GameState | null; sceneId?: string }>({ g: null });
   useEffect(() => {
     const el = bg.current;
     if (!el) return;
     let r: Renderer | null = null;
     let t = 0;
     let dead = false;
-    afterPaint(() => {
+    // o 3D vem num pedaço separado: começa a baixar já, monta depois de o menu aparecer
+    const mod = loadRenderer();
+    afterPaint(() => mod.then(({ takeRenderer }) => {
       if (dead) return;
-      const rr = new Renderer(el);
+      const rr = takeRenderer(el);
+      // fundo ainda invisível: sem quadros até tudo ficar pronto (a GPU e a página ficam para o preparo)
+      rr.hold(true);
       r = rr;
       rend.current = rr;
       demo.current = newDemoCampaign();
-      rr.sync(demo.current);
-      rr.focus(14, 15, true);
+      show(rr, wanted.current.g, wanted.current.sceneId);
       t = window.setInterval(() => rr.rotate(0.0025), 16);
-      rr.warm().then(() => rr.assetsReady).then(() => rr.warm()).then(() => { if (!dead) setBgOn(true); });
-    });
-    return () => { dead = true; clearInterval(t); r?.dispose(); rend.current = null; };
+      rr.warm().then(() => rr.assetsReady).then(() => rr.warm()).then(() => { if (!dead) { rr.hold(false); rr.afterFrame(() => { if (!dead) setBgOn(true); }); } });
+      // a tela da mesa também já vem, em segundo plano: abrir a mesa não espera a rede
+      void loadGameScreen().catch(() => {});
+    }).catch((e) => console.warn('o fundo 3D não carregou', e)));
+    return () => { dead = true; clearInterval(t); r?.detach(); rend.current = null; };
   }, []);
 
-  /** Mostra no fundo um lugar de uma campanha (ou a demonstração, se nada for escolhido). */
-  const preview = useCallback((g: GameState | null, sceneId?: string) => {
-    const r = rend.current;
-    if (!r) return;
+  const show = (r: Renderer, g: GameState | null, sceneId?: string) => {
     const base = g ?? demo.current;
     if (!base) return;
     const sid = sceneId && base.scenes[sceneId] ? sceneId : base.activeSceneId;
@@ -50,6 +57,16 @@ export function Menu() {
     const sc = base.scenes[sid];
     if (g) r.focus(sc.spawn.x, sc.spawn.y, true);
     else r.focus(14, 15, true);
+  };
+
+  /** Mostra no fundo um lugar de uma campanha (ou a demonstração, se nada for escolhido). */
+  const preview = useCallback((g: GameState | null, sceneId?: string) => {
+    wanted.current = { g, sceneId };
+    const r = rend.current;
+    if (!r) return;
+    show(r, g, sceneId);
+    // prepara os shaders do lugar já no menu, em pedaços: ao abrir a mesa ele está pronto
+    void r.warm();
   }, []);
 
   const go = (v: View) => {
@@ -62,6 +79,7 @@ export function Menu() {
   return (
     <div className="menu">
       <div className={'menu-bg' + (bgOn ? ' on' : '')} ref={bg} />
+      <LoadProgress compact hidden={bgOn} />
       <div className={'menu-panel' + (view === 'dm' ? ' wide' : '')}>
         <h1 className="logo">Mesa <span>Sombria</span></h1>
         <div className="subtitle">“Acendam as tochas. A noite é longa e os dados não perdoam.”</div>

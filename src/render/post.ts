@@ -445,6 +445,21 @@ export class PostFX {
     }
   }
 
+  /** Compila as passadas do acabamento, cada uma para o alvo em que desenha (o programa depende dele). */
+  compile() {
+    const prev = this.gl.getRenderTarget();
+    const passes: [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] = [
+      [this.atmosphere, this.lightField], [this.bright, this.bloomA], [this.blur, this.bloomB], [this.comp, this.ldr], [this.fxaa, null],
+    ];
+    for (const [m, t] of passes) {
+      this.quad.material = m;
+      this.gl.setRenderTarget(t);
+      this.gl.compile(this.scene, this.cam);
+    }
+    this.quad.material = this.comp;
+    this.gl.setRenderTarget(prev);
+  }
+
   render(time: number, shadow: THREE.DirectionalLightShadow, focal: number) {
     this.u.uTime.value = time;
     const atm = this.atmosphere.uniforms;

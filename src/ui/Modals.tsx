@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ui, useStore } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { send } from '../net/session';
@@ -110,8 +110,18 @@ export function LootModal() {
   const lootId = useStore(ui, (s) => s.lootId);
   const selectedId = useStore(ui, (s) => s.selectedId);
   const [hover, setHover] = useState<ItemDef | null>(null);
+  const lootAt = useStore(ui, (s) => s.lootAt);
+  const [, wake] = useState(0);
+  // baú fechado: espera a abertura terminar (tempo vindo do Rust); até lá quem abriu fica parado
+  const waiting = !!lootId && performance.now() < lootAt;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => wake((n) => n + 1), Math.max(0, lootAt - performance.now()) + 16);
+    return () => clearTimeout(t);
+  }, [waiting, lootAt]);
   const close = () => ui.set({ lootId: null });
   if (!g || !lootId) return null;
+  if (waiting) return <div className="loot-wait" onContextMenu={(e) => e.preventDefault()} />;
   const box = g.containers[lootId];
   const corpse = g.creatures[lootId];
   const actor = selectedId ? g.creatures[selectedId] : null;

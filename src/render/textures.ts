@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { core } from '../rust/core';
 import { reliefReady } from './relief';
+import { loading as progress } from './loading';
+import type { TexJob, TexReply, TexRequest } from './texWorker';
 
 // Texturas reais (Poly Haven, CC0) dos pisos e paredes, em duas pilhas de camadas:
 //  - cor (1024 px, sRGB)
@@ -42,7 +44,53 @@ async function readPixels(url: string, size: number): Promise<Uint8ClampedArray>
   const ctx = cv.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(bmp, 0, 0, size, size);
   bmp.close?.();
-  return ctx.getImageData(0, 0, size, size).data;
+  const data = ctx.getImageData(0, 0, size, size).data;
+  bump('tex');
+  return data;
+}
+
+/** Soma um passo numa etapa da tela de carregamento. */
+function bump(k: 'tex' | 'relief') {
+  progress.set((s) => ({ [k]: [s[k][0] + 1, s[k][1]] as [number, number] }));
+}
+
+/**
+ * Camadas decodificadas e com altura, preparadas num Worker (texWorker.ts): a thread principal
+ * fica livre para o menu responder. Devolve false se o Worker não existir ou falhar (aí a
+ * carga cai no caminho antigo, nesta thread).
+ */
+function viaWorker(color: Uint8Array, normal: Uint8Array, C: number, N: number): Promise<boolean> {
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return Promise.resolve(false);
+  const jobs: TexJob[] = [];
+  for (const [i, name] of LAYERS.entries()) {
+    const cu = urlOf(`${name}_c`), nu = urlOf(`${name}_n`);
+    if (!cu || !nu) return Promise.reject(new Error(`textura ausente: ${name}`));
+    // o Worker roda em outro endereço base: manda a URL completa
+    jobs.push({ i, color: new URL(cu, location.href).href, normal: new URL(nu, location.href).href });
+  }
+  return new Promise<boolean>((ok) => {
+    let w: Worker;
+    try {
+      w = new Worker(new URL('./texWorker.ts', import.meta.url), { type: 'module' });
+    } catch { ok(false); return; }
+    let left = LAYERS.length;
+    const fail = () => { w.terminate(); ok(false); };
+    w.onerror = fail;
+    w.onmessageerror = fail;
+    w.onmessage = (e: MessageEvent<TexReply>) => {
+      const m = e.data;
+      if (m.k === 'img') { bump('tex'); return; }
+      if (m.k === 'error') { console.warn('worker das texturas falhou', m.message); fail(); return; }
+      const nl = new Uint8Array(m.normal);
+      if (!m.heights) heightLayer(m.i, nl, new Uint8Array(m.color), N, C);
+      normal.set(nl, m.i * N * N * 4);
+      color.set(new Uint8Array(m.color), m.i * C * C * 4);
+      if (core) bump('relief');
+      if (--left === 0) { w.terminate(); ok(true); }
+    };
+    const req: TexRequest = { jobs, C, N, rust: !!core };
+    w.postMessage(req);
+  });
 }
 
 async function build(gl: THREE.WebGLRenderer, set: TexSet) {
@@ -50,14 +98,18 @@ async function build(gl: THREE.WebGLRenderer, set: TexSet) {
   const C = 1024, N = 512;
   const color = new Uint8Array(C * C * 4 * n);
   const normal = new Uint8Array(N * N * 4 * n);
-  await Promise.all(LAYERS.map(async (name, i) => {
-    const cu = urlOf(`${name}_c`), nu = urlOf(`${name}_n`);
-    if (!cu || !nu) throw new Error(`textura ausente: ${name}`);
-    const [c, nr] = await Promise.all([readPixels(cu, C), readPixels(nu, N)]);
-    color.set(c, i * C * C * 4);
-    normal.set(nr, i * N * N * 4);
-  }));
-  await heightMaps(normal, color, n, N, C);
+  progress.set({ tex: [0, 2 * n], relief: [0, core ? n : 0] });
+  if (!(await viaWorker(color, normal, C, N))) {
+    progress.set({ tex: [0, 2 * n], relief: [0, core ? n : 0] });
+    await Promise.all(LAYERS.map(async (name, i) => {
+      const cu = urlOf(`${name}_c`), nu = urlOf(`${name}_n`);
+      if (!cu || !nu) throw new Error(`textura ausente: ${name}`);
+      const [c, nr] = await Promise.all([readPixels(cu, C), readPixels(nu, N)]);
+      color.set(c, i * C * C * 4);
+      normal.set(nr, i * N * N * 4);
+    }));
+    await heightMaps(normal, color, n, N, C);
+  }
   const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
   const make = (data: Uint8Array, size: number, srgb: boolean) => {
     const t = new THREE.DataArrayTexture(data, size, size, n);
@@ -74,29 +126,37 @@ async function build(gl: THREE.WebGLRenderer, set: TexSet) {
   set.normal.value.dispose();
   set.color.value = make(color, C, true);
   set.normal.value = make(normal, N, false);
+  // envia já para a GPU (a cena ainda pode estar coberta): sem isso o envio cai no primeiro quadro
+  gl.initTexture(set.color.value);
+  gl.initTexture(set.normal.value);
   set.ready.value = 1;
   if (core) reliefReady();
 }
 
+/** Altura de uma camada no alfa do mapa de normais (Rust); sem o núcleo, só inverte o verde. */
+function heightLayer(i: number, nl: Uint8Array, cl: Uint8Array, N: number, C: number) {
+  const nb = N * N * 4, cb = C * C * 4;
+  if (!core) {
+    for (let k = 1; k < nb; k += 4) nl[k] = 255 - nl[k];
+    return;
+  }
+  const ptr = core.relief_bytes(nb + cb);
+  const mem = new Uint8Array(core.memory.buffer, ptr, nb + cb);
+  mem.set(nl, 0);
+  mem.set(cl, nb);
+  core.relief_height(i, N, C);
+  nl.set(new Uint8Array(core.memory.buffer, core.relief_bytes(nb + cb), nb));
+}
+
 /**
- * Altura de cada camada no alfa do mapa de normais (Rust). Uma camada por vez, com uma
- * pausa entre elas para não travar a tela. Sem o núcleo, só passa as normais da convenção
- * GL da imagem para a das coordenadas (as linhas descem: inverte o verde).
+ * Altura de cada camada no alfa do mapa de normais (Rust), nesta thread (caminho sem Worker).
+ * Uma camada por vez, com uma pausa entre elas para não travar a tela.
  */
 async function heightMaps(normal: Uint8Array, color: Uint8Array, n: number, N: number, C: number) {
   const nb = N * N * 4, cb = C * C * 4;
   for (let i = 0; i < n; i++) {
-    const nl = normal.subarray(i * nb, (i + 1) * nb);
-    if (!core) {
-      for (let k = 1; k < nb; k += 4) nl[k] = 255 - nl[k];
-      continue;
-    }
-    const ptr = core.relief_bytes(nb + cb);
-    const mem = new Uint8Array(core.memory.buffer, ptr, nb + cb);
-    mem.set(nl, 0);
-    mem.set(color.subarray(i * cb, (i + 1) * cb), nb);
-    core.relief_height(i, N, C);
-    nl.set(new Uint8Array(core.memory.buffer, core.relief_bytes(nb + cb), nb));
+    heightLayer(i, normal.subarray(i * nb, (i + 1) * nb), color.subarray(i * cb, (i + 1) * cb), N, C);
+    if (core) bump('relief');
     await new Promise((ok) => setTimeout(ok, 0));
   }
 }

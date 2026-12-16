@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { app, shownEvents, shownGame, stage, ui, useStore } from '../store';
-import { Renderer } from '../render/Renderer';
+import { takeRenderer, type Renderer } from '../render/Renderer';
+import { LoadProgress } from './Loading';
 import { afterPaint } from './hooks';
 import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
 import { DiceStage, TurnBanner } from './DiceStage';
@@ -32,10 +33,20 @@ export function GameScreen() {
   }, []);
 
   function start(el: HTMLDivElement) {
-    const r = new Renderer(el);
+    // o mesmo renderizador do menu: o que ele já preparou (shaders, texturas, relevo) vale aqui
+    const r = takeRenderer(el);
+    // coberta pelo véu: sem quadros até a cena estar pronta (desenhar antes só atrasa o preparo)
+    r.hold(true);
     rRef.current = r;
     (window as unknown as { __r: Renderer }).__r = r;
-    const lift = () => { if (rRef.current === r) setTimeout(() => setVeil((v) => ({ ...v, on: false })), 250); };
+    let shown = false;
+    const lift = () => {
+      if (rRef.current !== r) return;
+      if (switching) return;
+      r.hold(false);
+      // o véu sai quando o primeiro quadro da cena pronta já está na tela
+      r.afterFrame(() => { if (rRef.current === r && !switching) { shown = true; setVeil((v) => ({ ...v, on: false })); warm(); } });
+    };
     r.onPointer = (p, kind) => handlePointer(r, p, kind);
     r.leftPans = () => ui.get().tool !== 'paint';
     // a visão acompanha a figura andando quadrado a quadrado (não pula para o destino no clique)
@@ -51,6 +62,7 @@ export function GameScreen() {
       if (builtScene !== null && g.activeSceneId !== builtScene) {
         switching = true;
         setVeil({ on: true, text: 'preparando o mapa…' });
+        setTimeout(() => { if (switching && rRef.current === r) r.hold(true); }, 200);
         setTimeout(() => afterPaint(() => {
           if (rRef.current !== r) return;
           switching = false;
@@ -85,21 +97,22 @@ export function GameScreen() {
       else if (e.k === 'heal') r.heal(e.id, e.amount);
       else if (e.k === 'attack') fxClock.impact = r.lunge(e.id, e.target, fxClock.next);
       else if (e.k === 'spell') fxClock.impact = r.spellFx(e);
-      else if (e.k === 'openLoot') ui.set({ lootId: e.container });
+      else if (e.k === 'openLoot') ui.set({ lootId: e.container, lootAt: performance.now() + (e.wait ?? 0) * 1000 });
       else if (e.k === 'combatPrompt' && app.get().role === 'dm') ui.set({ panel: 'combatStart', combatPreselect: e.ids });
       else if (e.k === 'turn') onTurn(r, e.id, e.name, e.round);
     });
     let lastScene = app.get().game?.activeSceneId;
-    // fotos do HUD feitas com a tela ociosa (o primeiro clique numa criatura não espera o retrato)
+    // fotos do HUD feitas com a tela ociosa (o primeiro clique numa criatura não espera o retrato);
+    // só depois do véu: o retrato usa outro contexto WebGL e compilaria junto com a cena
     let warmT = 0;
     const warm = () => {
+      if (!shown) return;
       clearTimeout(warmT);
       warmT = window.setTimeout(() => {
         const gg = app.get().game;
         if (gg) warmPortraits(Object.values(gg.creatures).filter((c) => c.sceneId === gg.activeSceneId && !c.dead));
       }, 1200);
     };
-    warm();
     const un4 = app.subscribe(() => {
       warm();
       const gg = shownGame();
@@ -118,6 +131,8 @@ export function GameScreen() {
       const k = e.key.toLowerCase();
       const u = ui.get();
       if (u.panel === 'sheet' && k !== 'escape' && k !== 'i' && k !== 'c') return;
+      // abrindo um baú: nada de atalhos até a animação terminar e o saque aparecer
+      if (u.lootId && performance.now() < u.lootAt) return;
       // Esc cancela o salto escolhido antes de tudo
       if (k === 'escape' && u.leap) { ui.set({ leap: null }); return; }
       // Esc com nada aberto: o mestre tira a seleção
@@ -137,13 +152,13 @@ export function GameScreen() {
     };
     window.addEventListener('keydown', onKey);
     setReady(true);
-    return () => { clearTimeout(warmT); un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
+    return () => { clearTimeout(warmT); un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.detach(); rRef.current = null; };
   }
 
   return (
     <div className="game">
       <div className="viewport" ref={host} />
-      <div className={`loading-veil ${veil.on ? '' : 'done'}`}><span>{veil.text}</span></div>
+      <div className={`loading-veil ${veil.on ? '' : 'done'}`}>{veil.on && <LoadProgress title={veil.text} />}</div>
       {ready && rRef.current && (
         <>
           <TopBar renderer={rRef.current} />

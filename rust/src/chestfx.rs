@@ -42,6 +42,9 @@ pub const END: f64 = SLAM + 4.0;
 /// Raios: crescem, ficam e somem devagar.
 const RAYS_FADE: f64 = 2.4;
 const RAYS_GONE: f64 = 3.4;
+/// Quando a janela de saque aparece depois de abrir um baú fechado (s): a tampa já bateu, o
+/// cadeado caiu e os raios sumiram. Até lá quem abriu fica parado vendo a animação.
+pub const REVEAL: f64 = RAYS_GONE;
 /// Onda de luz no chão.
 const RING_LIFE: f64 = 0.6;
 const RING_FROM: f64 = 0.38;
