@@ -1,4 +1,6 @@
-import { dispatch, validSave, core, numbers, accepts, recipient } from '../rust/core';
+import { saveGame } from './saves';
+import { makeDelta, planUpdate, receiveDelta, type Delta } from './replication';
+import { dispatch, core, numbers, accepts, recipient } from '../rust/core';
 import type { GameState, Intent } from '../game/types';
 import { applyIntent, type GameEvent } from '../game/engine';
 import { createPc } from '../game/templates';
@@ -14,35 +16,24 @@ import { makeLocalTransport, makePeerTransport, type Msg, type Transport } from 
 
 let transport: Transport | null = null;
 const peerToKey = new Map<string, string>();
+const incremental = new Set<string>();
+let needSnapshot = false;
+
+function closeSession() {
+  clearTimeout(saveTimer);
+  clearTimeout(joinTimer);
+  clearInterval(attuneClock);
+  peerToKey.clear();
+  incremental.clear();
+  needSnapshot = false;
+  const previous = transport;
+  transport = null;
+  previous?.close();
+}
 
 // ------------------------------------------------------------------ saves
 
-export interface SaveMeta { id: string; name: string; updatedAt: number }
-const SAVE_INDEX = 'mesa-saves';
-
-export function listSaves(): SaveMeta[] {
-  try { return JSON.parse(localStorage.getItem(SAVE_INDEX) ?? '[]'); } catch { return []; }
-}
-
-export function saveGame(s: GameState) {
-  s.campaign.updatedAt = Date.now();
-  const raw = JSON.stringify(s);
-  if (!validSave(raw)) throw new Error('Campanha inconsistente. O salvamento anterior foi preservado.');
-  localStorage.setItem('mesa-save-' + s.campaign.id, raw);
-  const idx = listSaves().filter((m) => m.id !== s.campaign.id);
-  idx.unshift({ id: s.campaign.id, name: s.campaign.name, updatedAt: s.campaign.updatedAt });
-  localStorage.setItem(SAVE_INDEX, JSON.stringify(idx));
-}
-
-export function loadSave(id: string): GameState | null {
-  const raw = localStorage.getItem('mesa-save-' + id);
-  return raw ? (JSON.parse(raw) as GameState) : null;
-}
-
-export function deleteSave(id: string) {
-  localStorage.removeItem('mesa-save-' + id);
-  localStorage.setItem(SAVE_INDEX, JSON.stringify(listSaves().filter((m) => m.id !== id)));
-}
+export { listSaves, loadSave, saveGame, deleteSave, type SaveMeta } from './saves';
 
 export function exportSave(s: GameState) {
   const blob = new Blob([JSON.stringify(s, null, 1)], { type: 'application/json' });
@@ -54,11 +45,22 @@ export function exportSave(s: GameState) {
 }
 
 let saveTimer: number | undefined;
+let joinTimer: number | undefined;
+export function trySave(game: GameState) {
+  try {
+    saveGame(game);
+    return true;
+  } catch {
+    events.emit({ k: 'toast', to: 'dm', tone: 'bad', text: 'Não foi possível salvar a campanha. Exporte uma cópia antes de sair.' });
+    return false;
+  }
+}
+
 function autosave() {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     const g = app.get().game;
-    if (g && app.get().role === 'dm') saveGame(g);
+    if (g && app.get().role === 'dm') trySave(g);
   }, 800);
 }
 
@@ -80,10 +82,11 @@ function sendEvents(evs: GameEvent[]): GameEvent[] {
   return local;
 }
 
-function broadcastState() {
+function broadcastState(delta?: Delta) {
   const g = app.get().game;
   if (!g || !transport) return;
-  transport.send({ type: 'state', state: g });
+  needSnapshot = false;
+  if (peerToKey.size) transport.send(delta ?? { type: 'state', state: g });
 }
 
 /** Ações que rolam dados na tela: a tela segura o estado de antes até o dado parar. */
@@ -95,24 +98,37 @@ function hostApply(intent: Intent, isDm: boolean, playerKey: string): { ok: bool
   if (!intent || typeof intent.t !== 'string') return { ok: false, error: 'Ação inválida.' };
   const mode = dispatch(intent.t, isDm);
   if (mode === 0) return { ok: false, error: intent.t.startsWith('dm.') && !isDm ? 'Só o mestre pode fazer isso.' : 'Ação inválida.' };
-  const before = (mode === undefined ? STAGED.has(intent.t) : mode === 2) ? structuredClone(g) : null;
-  const r = applyIntent(g, intent, { isDm, playerKey });
+  // Uma aba antiga ainda precisa do estado inteiro. Só usa o protocolo
+  // incremental se todos os jogadores da sala anunciaram suporte.
+  const compact = !needSnapshot && peerToKey.size > 0 && peerToKey.size === incremental.size;
+  let plan = compact ? planUpdate(intent, g) : 0;
+  const start = g.nextLogId;
+  const mayRoll = mode === undefined ? STAGED.has(intent.t) : mode === 2;
+  // Fora de combate não há ataques de oportunidade nem dados ao andar.
+  const before = mayRoll && (intent.t !== 'move' || g.combat) ? structuredClone(g) : null;
+  // Uma sintonização interrompida também altera a ficha. Nesse caso a
+  // mensagem reduzida da ação isolada deixaria a cópia do jogador incompleta.
+  const r = applyIntent(g, intent, { isDm, playerKey }, () => { plan = 0; });
   if (r.ok) {
     g.rev = core ? core.revision(g.rev) : g.rev + 1;
+    const delta = makeDelta(g, intent, plan, start);
     const staged = r.events.some((e) => e.k === 'dice');
     // com dados: os jogadores recebem os eventos ANTES do estado (para segurarem a tela)
     let local: GameEvent[];
     if (staged) {
       local = sendEvents(r.events);
-      broadcastState();
+      broadcastState(delta);
     } else {
-      broadcastState();
+      broadcastState(delta);
       local = sendEvents(r.events);
     }
     if (before && local.some((e) => e.k === 'dice')) freezeAt(before);
     app.set({ game: g });
     local.forEach(present);
     autosave();
+  } else {
+    // Algumas recusas, como o bloqueio do domínio, escrevem no registro.
+    needSnapshot = true;
   }
   return r;
 }
@@ -148,7 +164,13 @@ function freeSpot(g: GameState): { x: number; y: number } {
 function onHostMessage(msg: Msg, from: string) {
   const g = app.get().game;
   if (!g) return;
+  if (msg.type === 'sync' && peerToKey.has(from)) {
+    transport?.send({ type: 'state', state: g }, from);
+    return;
+  }
   if (msg.type === 'hello') {
+    if (msg.delta === 1) incremental.add(from);
+    else incremental.delete(from);
     const key = String(msg.playerKey);
     const name = String(msg.name || 'Aventureiro').slice(0, 32);
     peerToKey.set(from, key);
@@ -189,26 +211,30 @@ function onHostMessage(msg: Msg, from: string) {
 export async function hostGame(state: GameState, room: string, online: boolean) {
   app.set({ connecting: true, error: null });
   try {
-    transport?.close();
-    peerToKey.clear();
+    closeSession();
     transport = online ? await makePeerTransport(room, true) : await makeLocalTransport(room, true);
-    transport.onMessage(onHostMessage);
-    transport.onPeerLeave((peer) => {
+    const channel = transport;
+    channel.onMessage((msg, from) => {
+      if (channel === transport) onHostMessage(msg, from);
+    });
+    channel.onPeerLeave((peer) => {
+      if (channel !== transport) return;
       const key = peerToKey.get(peer);
       peerToKey.delete(peer);
+      incremental.delete(peer);
       const g = app.get().game;
       if (g && key && g.players[key] && !Array.from(peerToKey.values()).includes(key)) {
         g.players[key].online = false;
         g.rev = core ? core.revision(g.rev) : g.rev + 1;
         app.set({ game: g });
         broadcastState();
+        autosave();
       }
     });
     migrateState(state);
     for (const p of Object.values(state.players)) p.online = false;
     app.set({ game: state, role: 'dm', roomCode: room, online, screen: 'game', connecting: false });
-    saveGame(state);
-    clearInterval(attuneClock);
+    trySave(state);
     attuneClock = window.setInterval(attuneTick, 1000);
   } catch (e) {
     app.set({ connecting: false, error: (e as Error).message });
@@ -224,16 +250,28 @@ export async function joinGame(room: string, name: string, charName: string, cla
   const base = localStorage.getItem('mesa-player-key') ?? 'pk';
   app.set({ playerKey: `${base}:${charName.trim().toLowerCase()}` });
   try {
-    transport?.close();
-    peerToKey.clear();
+    closeSession();
     transport = online ? await makePeerTransport(room, false) : await makeLocalTransport(room, false);
+    const channel = transport;
     let welcomed = false;
+    let syncing = false;
     transport.onMessage((msg) => {
-      if (msg.type === 'welcome' || msg.type === 'state') {
+      if (transport !== channel) return;
+      if (msg.type === 'delta') {
+        const current = app.get().game;
+        if (!welcomed || !current || syncing) return;
+        const next = receiveDelta(current, msg as Delta);
+        if (next === 'sync') {
+          syncing = true;
+          channel.send({ type: 'sync' });
+        } else if (next !== 'ignore') app.set({ game: next });
+      } else if (msg.type === 'welcome' || msg.type === 'state') {
         const incoming = msg.state as GameState;
         if (!incoming || !accepts(welcomed, msg.type === 'welcome', app.get().game?.rev ?? -1, incoming.rev)) return;
         app.set({ game: incoming, ...(msg.type === 'welcome' ? { screen: 'game' as const, connecting: false } : {}) });
+        clearTimeout(joinTimer);
         welcomed = true;
+        syncing = false;
       } else if (msg.type === 'event') {
         present(msg.event as GameEvent);
       } else if (msg.type === 'error') {
@@ -241,12 +279,13 @@ export async function joinGame(room: string, name: string, charName: string, cla
       }
     });
     transport.onPeerLeave(() => {
+      if (channel !== transport) return;
       events.emit({ k: 'toast', to: 'all', text: 'O mestre saiu da mesa.', tone: 'bad' });
     });
     app.set({ role: 'player', roomCode: room, online });
-    transport.send({ type: 'hello', playerKey: app.get().playerKey, name, charName, classId, sheet });
-    setTimeout(() => {
-      if (!welcomed) app.set({ connecting: false, error: 'O mestre não respondeu. Confira o código da sala e se o mestre está com a mesa aberta.' });
+    transport.send({ type: 'hello', delta: core?.delta_mode ? 1 : 0, playerKey: app.get().playerKey, name, charName, classId, sheet });
+    joinTimer = window.setTimeout(() => {
+      if (channel === transport && !welcomed) app.set({ connecting: false, error: 'O mestre não respondeu. Confira o código da sala e se o mestre está com a mesa aberta.' });
     }, online ? 12000 : 2500);
   } catch (e) {
     app.set({ connecting: false, error: (e as Error).message });
@@ -267,11 +306,10 @@ export function send(intent: Intent) {
 
 export function leaveGame() {
   const g = app.get().game;
-  if (g && app.get().role === 'dm') saveGame(g);
-  transport?.close();
-  transport = null;
-  peerToKey.clear();
-  clearInterval(attuneClock);
+  if (g && app.get().role === 'dm' && !trySave(g)) {
+    if (!window.confirm('Falha ao salvar. Cancele para exportar uma cópia ou confirme para sair sem salvar as mudanças.')) return;
+  }
+  closeSession();
   resetStage();
   app.set({ screen: 'menu', game: null, role: null });
   ui.set({ selectedId: null, panel: 'none', sheetId: null, lootId: null });

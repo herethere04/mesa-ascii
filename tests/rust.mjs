@@ -66,6 +66,8 @@ function animate(legs) {
 }
 for (const legs of [2, 4, 8]) compare(() => animate(legs), 'animação ' + legs);
 console.log('360 quadros de humanoide, lobo e aranha OK');
+(await import('./actors.mjs')).checkActors(engine, instance);
+(await import('./actors.mjs')).checkModels(engine, instance, demo);
 
 function arena() {
   const s = structuredClone(demo);
@@ -218,6 +220,11 @@ for (const wasm of [undefined, instance]) {
   }
 }
 console.log('Sala local, permissões, reconexão, revisão, gravação e restauração OK');
+await (await import('./partida.mjs')).checkCampaign(engine, instance, demo);
+(await import('./gear.mjs')).checkGear(engine, instance, arena);
+(await import('./campaign.mjs')).checkRules(engine, instance, arena);
+(await import('./ability.mjs')).checkAbility(engine, instance, arena);
+(await import('./combat.mjs')).checkCombat(engine, instance, arena);
 
 const editor = structuredClone(demo);
 const pcId = Object.keys(editor.creatures)[0];

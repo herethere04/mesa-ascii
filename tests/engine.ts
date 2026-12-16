@@ -1,16 +1,26 @@
+import './storage';
 export * from '../src/rust/core';
 export * from '../src/game/grid';
 export * from '../src/game/vision';
 export { newDemoCampaign } from '../src/game/demo';
 export { applyIntent, attackInfo } from '../src/game/engine';
+export { animateViews } from '../src/render/actors';
+export { buildCreature } from '../src/render/builders';
+export { Vector3 } from 'three';
 export { animateFigure } from '../src/render/motion';
 
 export { speedOf } from '../src/game/engine';
+export * from '../src/net/replication';
+export { listSaves, deleteSave, joinGame, send } from '../src/net/session';
+export { migrateSheet } from '../src/game/dnd/ficha';
+export { tarokkaReading } from '../src/game/dnd/ravenloft';
+export { migrateState } from '../src/game/migrar';
 export { app } from '../src/store';
 export { hostGame, leaveGame, loadSave, saveGame } from '../src/net/session';
 export { makeLocalTransport } from '../src/net/transport';
 export { roll, d20 } from '../src/game/dice';
 export { carriedKg, capacity, loadOf } from '../src/game/carga';
 export { leapCells, threatened, checkmateVictims } from '../src/game/tabuleiro';
+export { areaVictims } from '../src/game/magia';
 export * from '../src/game/magia';
 export { SPELLS } from '../src/game/dnd/dados';

@@ -1,3 +1,4 @@
+import { core } from '../rust/core';
 import type { Ability, Creature, ItemDef, ItemInstance, Slot } from './types';
 import { ITEMS } from './items';
 
@@ -61,16 +62,22 @@ const CLASS_WORDS: RegExp[] = [
 /** Por que a criatura não pode começar a sintonizar com este item (ou null se pode). */
 export function attuneBlock(c: Creature, it: ItemInstance): string | null {
   const d = ITEMS[it.itemId];
-  if (!d?.attune) return `${d?.name ?? 'Este item'} não exige sintonização.`;
-  if (isAttuned(c, it.uid)) return `${c.name} já está sintonizado com ${d.name}.`;
-  if (c.attuning) return `${c.name} já está se sintonizando com outro item (um item por descanso).`;
-  if ((c.attuned?.length ?? 0) >= MAX_ATTUNED) return `${c.name} já tem ${MAX_ATTUNED} itens sintonizados: desfaça uma sintonização antes.`;
-  if (carried(c).some((x) => x.uid !== it.uid && x.itemId === it.itemId && isAttuned(c, x.uid))) return `Não dá para se sintonizar com duas cópias de ${d.name}.`;
-  // pré-requisito de classe ("por um clérigo ou paladino bom"); a tendência fica a cargo do mestre
-  if (typeof d.attune === 'string') {
-    const wanted = CLASS_WORDS.filter((re) => re.test(d.attune as string));
-    if (wanted.length && !wanted.some((re) => re.test(c.className ?? ''))) return `${d.name} só se sintoniza ${d.attune}.`;
-  }
+  const count = c.attuned?.length ?? 0;
+  const required = !!d?.attune, bound = isAttuned(c,it.uid), busy = !!c.attuning;
+  const duplicate = !!count && required && !bound && carried(c).some(x =>
+    x.uid !== it.uid && x.itemId === it.itemId && isAttuned(c,x.uid));
+  // Os nomes localizados das classes continuam no catálogo da ficha.
+  const wanted = typeof d?.attune === 'string' ? CLASS_WORDS.filter(re => re.test(d.attune as string)) : [];
+  const allowed = !wanted.length || wanted.some(re => re.test(c.className ?? ''));
+  const reason = core?.attune_reason
+    ? core.attune_reason(required,bound,busy,count,MAX_ATTUNED,duplicate,allowed)
+    : !required ? 1 : bound ? 2 : busy ? 3 : count >= MAX_ATTUNED ? 4 : duplicate ? 5 : !allowed ? 6 : 0;
+  if (reason === 1) return `${d?.name ?? 'Este item'} não exige sintonização.`;
+  if (reason === 2) return `${c.name} já está sintonizado com ${d.name}.`;
+  if (reason === 3) return `${c.name} já está se sintonizando com outro item (um item por descanso).`;
+  if (reason === 4) return `${c.name} já tem ${MAX_ATTUNED} itens sintonizados: desfaça uma sintonização antes.`;
+  if (reason === 5) return `Não dá para se sintonizar com duas cópias de ${d.name}.`;
+  if (reason === 6) return `${d.name} só se sintoniza ${d.attune}.`;
   return null;
 }
 

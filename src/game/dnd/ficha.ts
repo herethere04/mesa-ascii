@@ -1,3 +1,4 @@
+import { core, request } from '../../rust/core';
 import type { Abilities, Ability, Creature, ItemInstance, Skill, Slot } from '../types';
 import { ITEMS, inst, newUid } from '../items';
 import { MARTIAL_RANGED, MARTIAL_WEAPONS, SIMPLE_RANGED, SIMPLE_WEAPONS } from '../armas';
@@ -108,7 +109,15 @@ export const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function migrateSheet(raw: any): CharacterSheet | undefined {
   if (!raw || typeof raw !== 'object' || !raw.base) return undefined;
-  if (raw.version === 1) {
+  if (raw.version === 1 && core?.persistence) {
+    const { classId, level, subclass, choices, cantrips, spells } = raw;
+    const patch = request<Partial<CharacterSheet>>(JSON.stringify({
+      op: 'sheet', classId: String(classId), level, subclass, choices, cantrips, spells,
+    }), engine => engine.persistence());
+    raw = { ...raw, ...patch };
+    if (subclass === undefined) raw.classes[0].subclass = undefined;
+    delete raw.subclass;
+  } else if (raw.version === 1) {
     const cid = String(raw.classId);
     const prefix = (rec: Record<string, string[]> = {}) => Object.fromEntries(Object.entries(rec).map(([k, v]) => [`${cid}:${k}`, v]));
     raw = {

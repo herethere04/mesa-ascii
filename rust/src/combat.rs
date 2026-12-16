@@ -1,234 +1,319 @@
+//! Regras de combate. Os índices retornados preservam os objetos da partida
+//! e os dados de interface que não participam dos cálculos.
 use crate::board::buffer;
 
-// Cada entrada traz iniciativa, Destreza, sorteio de desempate e estado.
-// A saída contém uma permutação dos índices e conserva os objetos originais.
-#[no_mangle]
-pub extern "C" fn initiative(dex: bool, current: i32) -> usize {
-    let mut turn = 0;
-    buffer(|data| {
-        let n = data.len() / 5;
-        let (rows, out) = data.split_at_mut(4 * n);
-        let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by(|&a, &b| {
-            let compare = |k: usize| rows[b * 4 + k].total_cmp(&rows[a * 4 + k]);
-            compare(0)
-                .then_with(|| {
-                    if dex {
-                        compare(1)
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                })
-                .then_with(|| compare(2))
-        });
-        turn = order
-            .iter()
-            .position(|&idx| {
-                if current < 0 {
-                    rows[4 * idx + 3] == 0.
-                } else {
-                    idx as i32 == current
-                }
-            })
-            .unwrap_or(0);
-        for (slot, idx) in out.iter_mut().zip(order) {
-            *slot = idx as f64;
-        }
-    });
-    turn
-}
+// Por candidato: modelo de NPC (zero para rolagem individual), Destreza
+// efetiva, Destreza base, desempate, iniciativa, face, inconsciente, índice.
+// O último bloco contém as amostras aleatórias, uma por rolagem independente.
+const INIT: usize = 8;
 
-// Estado por participante: 0 removido, 1 inconsciente, 2 apto.
-// Os três últimos campos guardam índice, rodada e índice original da nova vez.
-#[no_mangle]
-pub extern "C" fn advance_turn(current: i32, round: u32) -> usize {
+fn groups(data: &mut [f64], shared: bool) -> usize {
+    let mut slots = if shared {
+        vec![None; data.len() / INIT + 1]
+    } else {
+        Vec::new()
+    };
     let mut count = 0;
-    buffer(|data| {
-        let n = (data.len() - 3) / 2;
-        let (states, rest) = data.split_at_mut(n);
-        let (order, out) = rest.split_at_mut(n);
-        let mut cursor = 0;
-        for (i, &state) in states.iter().enumerate() {
-            if state == 0. {
+    for row in data.chunks_exact_mut(INIT) {
+        let key = row[0] as usize;
+        if key != 0 && key < slots.len() {
+            if let Some(index) = slots[key] {
+                row[0] = index;
                 continue;
             }
-            order[count] = i as f64;
-            count += 1;
-            if (i as i32) <= current {
-                cursor = count;
-            }
+            slots[key] = Some(count as f64);
         }
-        if count == 0 {
-            return;
-        }
-        let mut next_round = round;
-        for step in 0..count {
-            if cursor == count {
-                cursor = 0;
-                next_round += 1;
-            }
-            if states[order[cursor] as usize] == 2. || step + 1 == count {
-                break;
-            }
-            cursor += 1;
-        }
-        out[0] = cursor as f64;
-        out[1] = next_round as f64;
-        out[2] = order[cursor];
+        row[0] = count as f64;
+        count += 1;
+    }
+    count
+}
+
+#[no_mangle]
+pub extern "C" fn initiative_groups(shared: bool) -> usize {
+    let mut count = 0;
+    buffer(|data| {
+        let n = data.len() / (INIT + 1);
+        count = groups(&mut data[..n * INIT], shared);
     });
     count
 }
 
-// -1 indica que o contador não se aplica nesta passagem de turno.
-// Os prazos são verificados na mesma ordem que as regras da mesa.
-#[no_mangle]
-pub extern "C" fn expire_effects() {
-    buffer(|data| {
-        for row in data.chunks_exact_mut(3) {
-            let mut expired = row[2] != 0.;
-            for counter in &mut row[..2] {
-                if *counter >= 0. {
-                    *counter -= 1.;
-                    if *counter <= 0. {
-                        expired = true;
-                        break;
-                    }
-                }
-            }
-            row[2] = expired as u8 as f64;
+fn rank(data: &mut [f64], dex: bool, current: i32) -> usize {
+    let n = data.len() / (INIT + 1);
+    let (rows, entropy) = data.split_at_mut(n * INIT);
+    let mut order = Vec::with_capacity(n);
+    for (i, row) in rows.chunks_exact_mut(INIT).enumerate() {
+        if current < 0 || i == n - 1 {
+            let random = entropy.get(row[0] as usize).copied().unwrap_or_default();
+            row[5] = (random as u32 % 20 + 1) as f64;
+            row[4] = row[5] + ((row[1] - 10.) / 2.).floor();
         }
-    });
-}
-
-#[no_mangle]
-pub extern "C" fn spend_action(turn: bool, bonus: bool, used: bool, bonus_used: bool) -> u32 {
-    if !turn {
-        1
-    } else if !bonus && used {
-        2
-    } else if bonus && bonus_used {
-        3
-    } else {
-        0
+        order.push(i);
     }
+    // O índice original resolve empates completos sem precisar de ordenação
+    // estável ou de uma nova rolagem durante o comparador.
+    order.sort_unstable_by(|&i, &j| {
+        let a = &rows[i * INIT..];
+        let b = &rows[j * INIT..];
+        b[4].total_cmp(&a[4])
+            .then_with(|| {
+                if dex {
+                    b[2].total_cmp(&a[2])
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| b[3].total_cmp(&a[3]))
+            .then(i.cmp(&j))
+    });
+    let mut first = None;
+    for (pos, i) in order.into_iter().enumerate() {
+        rows[pos * INIT + 7] = i as f64;
+        if (current < 0 && rows[i * INIT + 6] == 0.) || current == i as i32 {
+            first.get_or_insert(pos);
+        }
+    }
+    first.unwrap_or(0)
 }
 
 #[no_mangle]
-pub extern "C" fn cast_cost(
-    time: u32,
-    turn: bool,
-    leveled: bool,
-    used: bool,
+pub extern "C" fn initiative(dex: bool, current: i32) -> usize {
+    let mut first = 0;
+    buffer(|data| first = rank(data, dex, current));
+    first
+}
+
+// Cabeçalho de saída: tamanho, posição, rodada e índice de quem terminou.
+// Cada par contém uma marca (1 encerra, 2 já agiu) e o estado (0 fora, 1 ativo,
+// 2 inconsciente). O início de cada par recebe o índice de origem.
+// Resultado: 0 sem mudança, 1 só remoção, 2 próximo turno, 3 fim.
+fn step(data: &mut [f64], turn: usize, round: f64, remove: i32) -> u32 {
+    if data.len() < 4 {
+        return 0;
+    }
+    let (out, order) = data.split_at_mut(4);
+    let count = order.len() / 2;
+    let leaving = remove >= 0;
+    if leaving && remove as usize >= count {
+        return 0;
+    }
+    let advance = !leaving || remove as usize == turn;
+    // Ao retirar o atual, a versão de referência avança a partir do anterior.
+    let ended = if leaving && advance {
+        turn.checked_sub(1)
+    } else {
+        Some(turn)
+    };
+    let previous = ended.and_then(|i| order.get(2 * i)).copied();
+    let mut len = 0;
+    let mut current = None;
+    let mut before = 0;
+    for i in 0..count {
+        if remove == i as i32 || (advance && order[2 * i + 1] == 0.) {
+            continue;
+        }
+        if previous == Some(order[2 * i]) {
+            current.get_or_insert(len);
+        }
+        if ended.is_some_and(|e| i <= e) || order[2 * i] == 2. {
+            before += 1;
+        }
+        order[2 * len] = i as f64;
+        order[2 * len + 1] = order[2 * i + 1];
+        len += 1;
+    }
+    out[0] = len as f64;
+    if len == 0 {
+        return 3;
+    }
+    if !advance {
+        out[1] = turn.saturating_sub(usize::from((remove as usize) < turn)) as f64;
+        return 1;
+    }
+    let mut next = current.map_or(before, |pos| pos + 1);
+    let mut new_round = round;
+    for attempts in 1..=len {
+        if next >= len {
+            next = 0;
+            new_round += 1.;
+        }
+        if order[2 * next + 1] == 1. || attempts == len {
+            break;
+        }
+        next += 1;
+    }
+    out[1] = next as f64;
+    out[2] = new_round;
+    out[3] = ended.map_or(-1., |i| i as f64);
+    2
+}
+
+#[no_mangle]
+pub extern "C" fn combat_turn(turn: usize, round: f64, remove: i32) -> u32 {
+    let mut result = 0;
+    buffer(|data| result = step(data, turn, round, remove));
+    result
+}
+
+// Sem duração usa NaN. Um efeito pode ter mais de um relógio. Cada um
+// só avança se o anterior não tiver encerrado o efeito.
+fn tick(e: &mut [f64]) {
+    let flags = e[0] as u8;
+    if flags & 1 != 0 {
+        e[1] -= 1.;
+    }
+    let mut expired = flags & 1 != 0 && e[1] <= 0.;
+    if !expired && flags & 2 != 0 {
+        e[2] -= 1.;
+        expired = e[2] <= 0.;
+    }
+    e[0] = u8::from(expired || flags & 4 != 0) as f64;
+}
+
+#[no_mangle]
+pub extern "C" fn effect_timers() {
+    buffer(|data| data.chunks_exact_mut(3).for_each(tick));
+}
+
+#[no_mangle]
+pub extern "C" fn spend_turn(
+    enlisted: bool,
+    active: bool,
+    bonus: bool,
+    action_used: bool,
     bonus_used: bool,
-    cast_level: bool,
-    cast_bonus: bool,
-) -> u32 {
-    match time {
-        3 => 1,
-        _ if !turn && time != 2 => 2,
-        1 if cast_level => 3,
-        0 if leveled && cast_bonus => 4,
-        1 if cast_bonus => 5,
-        0 if used => 6,
-        1 if bonus_used => 7,
-        _ => 0,
+) -> i32 {
+    match (enlisted, active, bonus, action_used, bonus_used) {
+        (false, ..) => 0,
+        (_, false, ..) => -1,
+        (_, _, true, _, true) => -2,
+        (_, _, false, true, _) => -2,
+        (_, _, true, ..) => 2,
+        _ => 1,
     }
-}
-#[no_mangle]
-pub extern "C" fn attack_cost(off: bool, light: bool, bonus: bool, action: bool, left: u32) -> u32 {
-    if off && !light {
-        1
-    } else if off && bonus {
-        2
-    } else if !off && action && left == 0 {
-        3
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn attacks_left(started: bool, left: u32, per_action: u32) -> u32 {
-    (if started { left } else { per_action }).saturating_sub(1)
-}
-
-#[no_mangle]
-pub extern "C" fn mitigate(
-    amount: f64,
-    immune: bool,
-    resistant: bool,
-    vulnerable: bool,
-    other: bool,
-) -> f64 {
-    if immune {
-        0.
-    } else if resistant {
-        (amount / 2.).floor()
-    } else if vulnerable {
-        amount * 2.
-    } else if other {
-        (amount / 2.).floor()
-    } else {
-        amount
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn injury(hp: f64, temp: f64, amount: f64, lethal: bool, concentrating: bool) {
-    buffer(|out| {
-        let soaked = if temp > 0. && amount > 0. {
-            temp.min(amount)
-        } else {
-            0.
-        };
-        let damage = amount - soaked;
-        let health = (hp - damage).max(0.);
-        out[0] = soaked;
-        out[1] = damage;
-        out[2] = health;
-        out[3] = if !concentrating || damage <= 0. {
-            0.
-        } else if health == 0. {
-            -1.
-        } else {
-            (damage / 2.).floor().max(10.)
-        };
-        out[4] = if health > 0. {
-            0.
-        } else if lethal {
-            2.
-        } else {
-            1.
-        };
-    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::reserve;
     #[test]
-    fn initiative_survives_removal() {
-        reserve(11);
-        buffer(|b| b[..4].copy_from_slice(&[2., 0., 0., 1.]));
-        assert_eq!(advance_turn(1, 2), 2);
-        buffer(|b| assert_eq!(&b[8..], &[0., 3., 0.]));
-        assert_eq!(advance_turn(-1, 2), 2);
-        buffer(|b| assert_eq!(&b[8..], &[0., 2., 0.]));
+    fn grouped_rolls_and_ties() {
+        let mut data = [0.; 27];
+        data[0] = 1.;
+        data[8] = 1.;
+        data[1] = 12.;
+        data[9] = 12.;
+        data[17] = 10.;
+        data[2] = 10.;
+        data[10] = 11.;
+        data[18] = 12.;
+        data[24] = 7.;
+        data[25] = 8.;
+        assert_eq!(groups(&mut data[..24], true), 2);
+        assert_eq!(rank(&mut data, true, -1), 0);
+        assert_eq!([data[7], data[15], data[23]], [2., 1., 0.]);
+        assert_eq!(data[5], data[13]);
     }
     #[test]
-    fn concentration_after_absorption() {
-        reserve(5);
-        injury(42., 8., 33., false, true);
-        buffer(|b| assert_eq!(b, &[8., 25., 17., 12., 0.]));
-        injury(5., 2., 7., true, true);
-        buffer(|b| assert_eq!(b, &[2., 5., 0., -1., 2.]));
-        assert_eq!(mitigate(15., false, true, true, false), 7.);
+    fn skips_unconscious_and_wraps() {
+        let mut data = [0., 0., 0., 0., 1., 2., 2., 1., 3., 0.];
+        assert_eq!(step(&mut data, 1, 3., -1), 2);
+        assert_eq!(data[..4], [2., 1., 4., 1.]);
     }
     #[test]
-    fn bonus_spell_rules() {
-        assert_eq!(cast_cost(0, true, true, false, true, false, true), 4);
-        assert_eq!(cast_cost(0, true, false, false, true, false, true), 0);
-        assert_eq!(cast_cost(2, false, true, true, true, true, true), 0);
+    fn effect_expiry_order() {
+        let mut e = [7., 1., 3.];
+        tick(&mut e);
+        assert_eq!(e, [1., 0., 3.]);
+        let mut e = [3., 2., 3.];
+        tick(&mut e);
+        assert_eq!(e, [0., 1., 2.]);
     }
+}
+
+// A validação precede a linha de visão. Os códigos positivos reservam
+// uma ação ou ação bônus, cobrada pelo anfitrião apenas após validar o alvo.
+#[no_mangle]
+pub extern "C" fn attack_turn(
+    enlisted: bool,
+    active: bool,
+    offhand: bool,
+    ready: bool,
+    light: bool,
+    bonus_used: bool,
+    used: bool,
+    left: f64,
+) -> i32 {
+    if enlisted && !active {
+        return -1;
+    }
+    if offhand && !ready {
+        return -2;
+    }
+    if !active {
+        return 0;
+    }
+    if offhand {
+        if !light {
+            return -3;
+        }
+        if bonus_used {
+            return -4;
+        }
+        return 2;
+    }
+    if used && left == 0. {
+        return -5;
+    }
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn attack_range(
+    distance: f64,
+    limit: f64,
+    ranged: bool,
+    shadow: bool,
+    used: f64,
+    prof: f64,
+) -> i32 {
+    if distance <= limit {
+        0
+    } else if !ranged && shadow && distance <= limit + 2. && used < prof {
+        1
+    } else {
+        -1
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn remaining_attacks(used: bool, left: f64, per_action: f64) -> f64 {
+    if used {
+        (left - 1.).max(0.)
+    } else {
+        per_action - 1.
+    }
+}
+
+#[test]
+fn extra_attack_and_bonus() {
+    assert_eq!(
+        attack_turn(true, true, false, false, false, false, true, 0.),
+        -5
+    );
+    assert_eq!(
+        attack_turn(true, true, false, false, false, false, true, 1.),
+        1
+    );
+    assert_eq!(
+        attack_turn(true, true, true, true, false, false, true, 0.),
+        -3
+    );
+    assert_eq!(
+        attack_turn(true, true, true, true, true, false, true, 0.),
+        2
+    );
+    assert_eq!(attack_range(3., 1., false, true, 1., 2.), 1);
+    assert_eq!(attack_range(3., 1., false, true, 2., 2.), -1);
 }

@@ -5,6 +5,8 @@ mod board;
 mod character;
 mod combat;
 mod dice;
+mod health;
 mod magic;
 mod motion;
 mod session;
+mod spells;

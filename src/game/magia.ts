@@ -91,19 +91,32 @@ export function spellArea(sp: SpellDef): Area | null {
 
 /** Criaturas pegas pela área, mirando no quadrado (tx, ty). */
 export function areaVictims(s: GameState, caster: Creature, area: Area, tx: number, ty: number): Creature[] {
-  const all = Object.values(s.creatures).filter((o) => o.sceneId === caster.sceneId && !o.dead);
-  if (core) {
-    const data = numbers(3 * all.length);
-    all.forEach((o, i) => {
-      data[3 * i] = o.x;
-      data[3 * i + 1] = o.y;
-      data[3 * i + 2] = Number(o.id === caster.id);
-    });
-    core.spell_area(['sphere', 'cube', 'cone', 'line'].indexOf(area.shape), area.size, area.fromSelf, caster.x, caster.y, tx, ty);
-    return all.filter((_, i) => data[3 * i + 2] !== 0);
-  }
+  // Preserve o arredondamento de Math.hypot na direção do lançamento.
+  // Uma diferença mínima muda a inclusão de casas perpendiculares ao eixo.
   const dx = tx - caster.x, dy = ty - caster.y;
   const len = Math.hypot(dx, dy) || 1;
+  if (core?.spell_area) {
+    const all = Object.values(s.creatures);
+    const positions = numbers(all.length * 3);
+    let count = 0;
+    for (const c of all) {
+      if (c.dead || c.sceneId !== caster.sceneId) continue;
+      all[count] = c;
+      positions[count*3] = c.x;
+      positions[count*3+1] = c.y;
+      positions[count*3+2] = Number(c.id === caster.id);
+      count++;
+    }
+    // Reduz a vista para os participantes desta cena. A saída contém apenas índices.
+    if (count !== all.length) numbers(count * 3);
+    const shape = { sphere:0, cube:1, cone:2, line:3 }[area.shape];
+    const hits = core.spell_area(shape,area.size,area.fromSelf,caster.x,caster.y,tx,ty,len);
+    const indices = numbers(count * 3);
+    for (let i = 0; i < hits; i++) all[i] = all[indices[i]];
+    all.length = hits;
+    return all;
+  }
+  const all = Object.values(s.creatures).filter((o) => o.sceneId === caster.sceneId && !o.dead);
   const ux = dx / len, uy = dy / len;
   return all.filter((o) => {
     if (area.fromSelf && o.id === caster.id) return false;

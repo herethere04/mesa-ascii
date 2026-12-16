@@ -15,7 +15,7 @@ const AMBIENT: Record<SceneData['ambient'], string> = { night: 'Noite', dusk: 'C
 const DM_CTX = { isDm: true, playerKey: 'dm' };
 
 export function MenuDm({ onBack, preview }: { onBack: () => void; preview: (g: GameState | null, sceneId?: string) => void }) {
-  const [saves, setSaves] = useState(listSaves());
+  const [saves, setSaves] = useState(listSaves);
   const [game, setGame] = useState<GameState | null>(null);
   const [place, setPlace] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -77,11 +77,10 @@ export function MenuDm({ onBack, preview }: { onBack: () => void; preview: (g: G
       {saves.length === 0 && !creating && <div className="hint">Nenhuma campanha ainda. Crie a primeira abaixo.</div>}
       <div className="list tall">
         {saves.map((s) => {
-          const g = loadSave(s.id);
-          const n = g ? Object.keys(g.scenes).length : 0;
+          const n = s.scenes ?? Object.keys(loadSave(s.id)?.scenes ?? {}).length;
           return (
             <div key={s.id} className="save-row">
-              <button onClick={() => { const st = loadSave(s.id); if (st) open(st); }}>
+              <button onClick={() => { const st = loadSave(s.id); if (st) open(st); else app.set({ error: 'Não foi possível abrir esta campanha. O arquivo original foi preservado.' }); }}>
                 <span className="gold">&gt; {s.name}</span>{' '}
                 <span className="dim">{n} {n === 1 ? 'lugar' : 'lugares'} · {new Date(s.updatedAt).toLocaleString('pt-BR')}</span>
               </button>

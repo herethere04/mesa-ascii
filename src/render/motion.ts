@@ -30,24 +30,7 @@ export function animateFigure(fig: Figure, m: Motion, dt: number, t: number, dis
     data[0] = m.weight; data[1] = m.phase; data[2] = m.lean; data[3] = m.seed;
     core.pose(dt, t, distance, attack, cast, hit, fig.legs.length, human);
     const out = numbers(size);
-    m.weight = out[0]; m.phase = out[1];
-    fig.body.scale.y = out[4];
-    if (!human) {
-      fig.legs.forEach((leg, i) => { leg.rotation.x = out[10 + i]; });
-      return out[5];
-    }
-    fig.body.rotation.y = out[2]; fig.body.rotation.x = out[3];
-    if (fig.head) fig.head.rotation.y = out[6];
-    if (fig.cape) { fig.cape.rotation.x = out[7]; fig.cape.rotation.z = out[8]; }
-    for (let i = 0; i < 2; i++) {
-      const j = 10 + 5 * i;
-      fig.legs[i].rotation.x = out[j];
-      fig.knees[i].rotation.x = out[j + 1];
-      fig.arms[i].rotation.x = out[j + 2];
-      fig.elbows[i].rotation.x = out[j + 3];
-      fig.arms[i].rotation.y = out[j + 4];
-    }
-    return out[5];
+    return applyPose(fig, m, out, 0);
   }
   const walk = distance > 0;
   m.weight += ((walk ? 1 : 0) - m.weight) * (1 - Math.exp(-dt * (walk ? 17 : 12)));
@@ -100,4 +83,26 @@ export function animateFigure(fig: Figure, m: Motion, dt: number, t: number, dis
     fig.cape.rotation.z = -turn*0.1 + 0.022*Math.sin(t*2+m.seed*8);
   }
   return w * Math.max(0, sample(clips.jog,phase,8)-0.74) * 0.29;
+}
+
+export function applyPose(fig: Figure, m: Motion, out: Float64Array, base: number) {
+  const human = fig.knees.length === 2;
+  m.weight = out[base]; m.phase = out[base + 1];
+  fig.body.scale.y = out[base + 4];
+  if (!human) {
+    for (let i = 0; i < fig.legs.length; i++) fig.legs[i].rotation.x = out[base + 10 + i];
+    return out[base + 5];
+  }
+  fig.body.rotation.y = out[base + 2]; fig.body.rotation.x = out[base + 3];
+  if (fig.head) fig.head.rotation.y = out[base + 6];
+  if (fig.cape) { fig.cape.rotation.x = out[base + 7]; fig.cape.rotation.z = out[base + 8]; }
+  for (let i = 0; i < 2; i++) {
+    const j = 10 + 5 * i;
+    fig.legs[i].rotation.x = out[base + j];
+    fig.knees[i].rotation.x = out[base + j + 1];
+    fig.arms[i].rotation.x = out[base + j + 2];
+    fig.elbows[i].rotation.x = out[base + j + 3];
+    fig.arms[i].rotation.y = out[base + j + 4];
+  }
+  return out[base + 5];
 }

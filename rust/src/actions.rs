@@ -1,3 +1,6 @@
+mod ability;
+mod campaign;
+mod gear;
 use crate::session::transform;
 use json::{object, JsonValue as V};
 

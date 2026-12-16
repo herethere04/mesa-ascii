@@ -18,6 +18,20 @@ pub extern "C" fn pose(
     legs: usize,
     human: bool,
 ) {
+    buffer(|out| sample_pose(out, dt, t, distance, attack, cast, hit, legs, human));
+}
+
+fn sample_pose(
+    out: &mut [f64],
+    dt: f64,
+    t: f64,
+    distance: f64,
+    attack: f64,
+    cast: f64,
+    hit: f64,
+    legs: usize,
+    human: bool,
+) {
     let curves = CLIPS.get_or_init(|| {
         let src = json::parse(include_str!("../../src/render/fx/motion.json")).unwrap();
         ["jog", "hit", "cast", "swing", "idle"].map(|key| {
@@ -33,91 +47,89 @@ pub extern "C" fn pose(
         let i = (x as usize).min(track.len() - 2);
         mix(track[i][c], track[i + 1][c], x - i as f64)
     };
-    buffer(|out| {
-        let walk = distance > 0.;
-        let w = mix(
-            out[0],
-            if walk { 1. } else { 0. },
-            1. - (-dt * if walk { 17. } else { 12. }).exp(),
-        );
-        let phase = (out[1] + distance / 2.12) % 1.;
-        let lean = out[2];
-        let seed = out[3];
-        let idle = (t * 0.33 + seed) % 1.;
-        let breath = (idle * 6.283185).sin();
-        out[0] = w;
-        out[1] = phase;
-        if !human {
-            for i in 0..legs {
-                let offset = if legs == 4 {
-                    if i == 0 || i == 3 {
-                        0.
-                    } else {
-                        std::f64::consts::PI
-                    }
+    let walk = distance > 0.;
+    let w = mix(
+        out[0],
+        if walk { 1. } else { 0. },
+        1. - (-dt * if walk { 17. } else { 12. }).exp(),
+    );
+    let phase = (out[1] + distance / 2.12) % 1.;
+    let lean = out[2];
+    let seed = out[3];
+    let idle = (t * 0.33 + seed) % 1.;
+    let breath = (idle * 6.283185).sin();
+    out[0] = w;
+    out[1] = phase;
+    if !human {
+        for i in 0..legs {
+            let offset = if legs == 4 {
+                if i == 0 || i == 3 {
+                    0.
                 } else {
-                    i as f64 * 2.48
-                };
-                out[10 + i] = (phase * 6.283185 + offset).sin() * w * 0.37;
-            }
-            out[4] = 1. + breath * 0.009;
-            out[5] = w * (phase * 12.566).sin().abs() * 0.037;
-            return;
-        }
-        let swing = 1. - attack;
-        let slash = (std::f64::consts::PI * swing).sin();
-        let charge = ((0.65 - cast) / 0.32).clamp(0., 1.);
-        let magic = (cast * 4.5).min(1.);
-        let recoil = sample(1, 1. - hit, 10) - curves[1][0][10];
-        let turn = sample(0, phase, 9) * w;
-        out[2] = turn * 0.26 + sample(3, swing, 9) * slash * 0.44
-            - magic * (sample(2, charge, 9) - 0.32) * 0.39;
-        out[3] = lean - 0.66 * recoil * hit + 0.045 * w + slash * 0.09;
-        out[4] = 1. + 0.006 * breath * (1. - w);
-        out[5] = w * (sample(0, phase, 8) - 0.74).max(0.) * 0.29;
-        out[6] = (1. - w) * 0.13 * (t * 0.6 + seed * 6.).sin() - out[2] * 0.58;
-        out[7] = 0.055 + 0.035 * breath + w * (0.32 + 0.047 * (phase * 12.566).sin());
-        out[8] = -turn * 0.1 + 0.022 * (t * 2. + seed * 8.).sin();
-        for i in 0..2 {
-            let c = i * 4;
-            let at = 10 + i * 5;
-            out[at] = mix(-0.04, sample(0, phase, c) * 0.72, w);
-            out[at + 1] = mix(0.08, sample(0, phase, c + 1) * 0.72, w);
-            let rest = (sample(4, idle, c + 2) - 0.28) * 0.6;
-            let mut arm = mix(rest, (sample(0, phase, c + 2) - 0.48) * 0.69, w);
-            let mut elbow = mix(
-                sample(4, idle, c + 3) * 0.59,
-                sample(0, phase, c + 3) * 0.52,
-                w,
-            );
-            arm += (sample(1, 1. - hit, c + 2) - curves[1][0][c + 2]) * hit;
-            if magic > 0. {
-                arm = mix(
-                    arm,
-                    sample(2, charge, 2) * if i == 1 { 0.92 } else { 0.47 },
-                    magic,
-                );
-                elbow = mix(elbow, -0.28, magic);
-            } else if attack > 0. {
-                arm -= slash
-                    * if i == 1 {
-                        1.32 + 0.58 * (swing * std::f64::consts::PI).cos()
-                    } else {
-                        0.36
-                    };
-                if i == 1 {
-                    elbow = mix(elbow, sample(3, swing, 7).min(-0.08), slash)
+                    std::f64::consts::PI
                 }
-            }
-            out[at + 2] = arm;
-            out[at + 3] = elbow;
-            out[at + 4] = if i == 1 {
-                slash * (0.83 - 1.55 * swing)
             } else {
-                0.
+                i as f64 * 2.48
             };
+            out[10 + i] = (phase * 6.283185 + offset).sin() * w * 0.37;
         }
-    })
+        out[4] = 1. + breath * 0.009;
+        out[5] = w * (phase * 12.566).sin().abs() * 0.037;
+        return;
+    }
+    let swing = 1. - attack;
+    let slash = (std::f64::consts::PI * swing).sin();
+    let charge = ((0.65 - cast) / 0.32).clamp(0., 1.);
+    let magic = (cast * 4.5).min(1.);
+    let recoil = sample(1, 1. - hit, 10) - curves[1][0][10];
+    let turn = sample(0, phase, 9) * w;
+    out[2] = turn * 0.26 + sample(3, swing, 9) * slash * 0.44
+        - magic * (sample(2, charge, 9) - 0.32) * 0.39;
+    out[3] = lean - 0.66 * recoil * hit + 0.045 * w + slash * 0.09;
+    out[4] = 1. + 0.006 * breath * (1. - w);
+    out[5] = w * (sample(0, phase, 8) - 0.74).max(0.) * 0.29;
+    out[6] = (1. - w) * 0.13 * (t * 0.6 + seed * 6.).sin() - out[2] * 0.58;
+    out[7] = 0.055 + 0.035 * breath + w * (0.32 + 0.047 * (phase * 12.566).sin());
+    out[8] = -turn * 0.1 + 0.022 * (t * 2. + seed * 8.).sin();
+    for i in 0..2 {
+        let c = i * 4;
+        let at = 10 + i * 5;
+        out[at] = mix(-0.04, sample(0, phase, c) * 0.72, w);
+        out[at + 1] = mix(0.08, sample(0, phase, c + 1) * 0.72, w);
+        let rest = (sample(4, idle, c + 2) - 0.28) * 0.6;
+        let mut arm = mix(rest, (sample(0, phase, c + 2) - 0.48) * 0.69, w);
+        let mut elbow = mix(
+            sample(4, idle, c + 3) * 0.59,
+            sample(0, phase, c + 3) * 0.52,
+            w,
+        );
+        arm += (sample(1, 1. - hit, c + 2) - curves[1][0][c + 2]) * hit;
+        if magic > 0. {
+            arm = mix(
+                arm,
+                sample(2, charge, 2) * if i == 1 { 0.92 } else { 0.47 },
+                magic,
+            );
+            elbow = mix(elbow, -0.28, magic);
+        } else if attack > 0. {
+            arm -= slash
+                * if i == 1 {
+                    1.32 + 0.58 * (swing * std::f64::consts::PI).cos()
+                } else {
+                    0.36
+                };
+            if i == 1 {
+                elbow = mix(elbow, sample(3, swing, 7).min(-0.08), slash)
+            }
+        }
+        out[at + 2] = arm;
+        out[at + 3] = elbow;
+        out[at + 4] = if i == 1 {
+            slash * (0.83 - 1.55 * swing)
+        } else {
+            0.
+        };
+    }
 }
 
 #[no_mangle]
@@ -183,39 +195,103 @@ pub extern "C" fn overlay(n: usize, limit: f64, hover: i32, target: i32) {
 }
 
 #[no_mangle]
-pub extern "C" fn advance(dt: f64, mut facing: f64, cur: f64) -> usize {
+pub extern "C" fn advance(dt: f64, facing: f64, cur: f64) -> usize {
     let mut done = 0;
     buffer(|b| {
         let (state, queue) = b.split_at_mut(6);
-        let mut step = dt * 4.2;
-        let mut distance = 0.;
-        for goal in queue.chunks_exact(3) {
-            if step <= 0. {
-                break;
-            }
-            let dx = goal[0] - state[0];
-            let dz = goal[2] - state[2];
-            let d = dx.hypot(dz);
-            if d > 1e-5 {
-                facing = dx.atan2(dz);
-            }
-            if d <= step {
-                state[..3].copy_from_slice(goal);
-                done += 1;
-            } else {
-                for i in 0..3 {
-                    state[i] += (goal[i] - state[i]) * (step / d);
-                }
-            }
-            distance += step.min(d);
-            step -= d;
-        }
-        let diff = facing - cur;
-        state[3] = facing;
-        state[4] = cur + diff.sin().atan2(diff.cos()) * (1. - (-dt * 14.).exp());
-        state[5] = distance;
+        done = walk(state, queue, dt, facing, cur);
     });
     done
+}
+
+fn walk(state: &mut [f64], queue: &[f64], dt: f64, mut facing: f64, cur: f64) -> usize {
+    let mut done = 0;
+    let mut step = dt * 4.2;
+    let mut distance = 0.;
+    for goal in queue.chunks_exact(3) {
+        if step <= 0. {
+            break;
+        }
+        let dx = goal[0] - state[0];
+        let dz = goal[2] - state[2];
+        let d = dx.hypot(dz);
+        if d > 1e-5 {
+            facing = dx.atan2(dz);
+        }
+        if d <= step {
+            state[..3].copy_from_slice(goal);
+            done += 1;
+        } else {
+            for i in 0..3 {
+                state[i] += (goal[i] - state[i]) * (step / d);
+            }
+        }
+        distance += step.min(d);
+        step -= d;
+    }
+    let diff = facing - cur;
+    state[3] = facing;
+    state[4] = if diff == 0. {
+        cur
+    } else {
+        cur + diff.sin().atan2(diff.cos()) * (1. - (-dt * 14.).exp())
+    };
+    state[5] = distance;
+    done
+}
+
+// As filas de pontos ficam após os registros de tamanho fixo. Um único
+// empréstimo do buffer por quadro, sem alocar um vetor por criatura.
+const STRIDE: usize = 38;
+
+#[no_mangle]
+pub extern "C" fn animate_scene(count: usize, dt: f64, t: f64) {
+    buffer(|data| {
+        let (rows, mut tail) = data.split_at_mut(count * STRIDE);
+        for row in rows.chunks_exact_mut(STRIDE) {
+            let (path, rest) = tail.split_at_mut(row[6] as usize * 3);
+            tail = rest;
+            let (state, pose) = row.split_at_mut(16);
+            let (facing, cur) = (state[3], state[4]);
+            state[7] = walk(state, path, dt, facing, cur) as f64;
+            let (attack, cast, shake) = (state[8], state[9], state[10]);
+            let legs = state[14] as usize;
+            if state[13] == 0. {
+                sample_pose(
+                    pose,
+                    dt,
+                    t,
+                    state[5],
+                    attack,
+                    cast,
+                    shake,
+                    legs,
+                    state[15] != 0.,
+                );
+            } else {
+                pose[5] = 0.;
+            }
+            let offset = (attack * std::f64::consts::PI).sin() * 0.35;
+            let recoil = if shake > 0. {
+                (t * 60.).sin() * 0.05 * shake
+            } else {
+                0.
+            };
+            pose[20] = state[0] + state[4].sin() * offset + recoil;
+            pose[21] = state[2] + state[4].cos() * offset;
+            if state[11].is_finite() {
+                state[11] -= dt;
+                if state[11] <= 0. {
+                    state[8] = 1.;
+                    state[11] = f64::NAN;
+                }
+            }
+            state[8] = (state[8] - dt * 2.6).max(0.);
+            state[9] = (cast - dt).max(0.);
+            state[10] = (shake - dt * 3.).max(0.);
+            state[12] = (state[12] - dt * 4.).max(0.);
+        }
+    })
 }
 
 #[no_mangle]

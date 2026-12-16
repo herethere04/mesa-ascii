@@ -1,3 +1,5 @@
+mod persistence;
+mod replication;
 use json::JsonValue as Value;
 use std::cell::RefCell;
 
@@ -18,11 +20,19 @@ fn valid_state(s: &Value) -> bool {
     let Some(id) = s["activeSceneId"].as_str() else {
         return false;
     };
+    let counter = |key: &str| s[key].as_u64().is_some_and(|n| n <= 9_007_199_254_740_991);
     let scenes = &s["scenes"];
     s["version"] == 1
         && s["campaign"]["id"].is_string()
         && s["campaign"]["name"].is_string()
+        && counter("rev")
+        && counter("nextLogId")
+        && s["players"].is_object()
+        && s["rules"].is_object()
         && s["creatures"].is_object()
+        && s["creatures"]
+            .entries()
+            .all(|(_, c)| c["equipment"].is_object() && c["inventory"].is_array())
         && s["containers"].is_object()
         && s["log"].is_array()
         && scenes.has_key(id)

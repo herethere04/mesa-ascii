@@ -8,7 +8,7 @@ import { buildGrass } from './grass';
 import { loadModels } from './models';
 import { buildDust, buildEmbers, FX_TIME } from './particles';
 import fieldUrl from './fx/field.png';
-import { animateFigure, type Motion } from './motion';
+import { animateViews, type AnimatedView } from './actors';
 import { CHANNEL, SpellFx } from './spellfx';
 import type { GameEvent } from '../game/engine';
 import { MAT } from './glyphs';
@@ -25,30 +25,15 @@ const FOLLOW_PITCH_MIN = 0.32, FOLLOW_PITCH_MAX = 1.5;
 const FOLLOW_MIN = 6;
 const FOLLOW_MAX = 24;
 
-interface CreatureView {
+interface CreatureView extends AnimatedView {
   id: string;
   key: string;
-  fig: Figure;
-  pos: THREE.Vector3;
-  queue: THREE.Vector3[];
   last: { x: number; y: number; sceneId: string };
   label: HTMLDivElement;
   hpBar: HTMLDivElement;
   carry: THREE.PointLight | null;
-  motion: Motion;
-  facing: number;
-  lunge: number;
-  /** Gesto de conjurar (s restantes) e avanço marcado para daqui a `lungeIn` s. */
-  cast?: number;
-  lungeIn?: number;
-  flash: number;
-  shake: number;
-  /** Quadrado onde a figura está agora (durante a animação de andar). */
   tile: { x: number; y: number };
-  /** Mostrada para quem joga (fora da visão: só as malhas somem; as luzes ficam). */
   shown: boolean;
-  /** Teleporte em andamento: some depois da canalização e reaparece em `to` no instante `at` (relógio dos efeitos). */
-  tele?: { hideAt: number; at: number; to: THREE.Vector3 };
 }
 
 export interface PointerInfo {
@@ -732,7 +717,7 @@ export class Renderer {
     label.append(nm, hp);
     this.labelLayer.appendChild(label);
     return {
-      id: c.id, key, fig, pos: new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5), queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
+      id: c.id, key, fig, distance: 0, teleporting: false, updateFlash: false, pos: new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5), queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
       label, hpBar: hp, carry, motion: { phase:0,weight:0,travel:0.8,lean:fig.body.rotation.x,seed:Math.random() }, facing: c.facing, lunge: 0, flash: 0, shake: 0,
       tile: { x: c.x, y: c.y }, shown: true,
     };
@@ -957,58 +942,10 @@ export class Renderer {
     // criaturas
     const r = this.canvas.getBoundingClientRect();
     let tilesMoved = false;
+    animateViews(this.views, dt, t);
     for (const v of this.views.values()) {
-      const fig = v.fig;
-      let distance = 0;
-      // Teleporte sem alterar a escala original nem remover luzes da cena.
-      let teleporting = false;
-      if (v.tele) {
-        if (t >= v.tele.at) v.pos.copy(v.tele.to);
-        teleporting = t >= v.tele.hideAt && t < v.tele.at + 0.12;
-        if (t >= v.tele.at + 0.12) v.tele = undefined;
-      }
-      // O restante do passo passa para o próximo segmento, inclusive nas diagonais.
-      if (core) {
-        const data = numbers(6 + 3 * v.queue.length);
-        v.pos.toArray(data, 0);
-        v.queue.forEach((pt, i) => pt.toArray(data, 6 + i*3));
-        const done = core.advance(dt, v.facing, fig.root.rotation.y);
-        if (done) v.queue.splice(0, done);
-        v.pos.fromArray(data);
-        v.facing = data[3];
-        fig.root.rotation.y = data[4];
-        distance = data[5];
-      } else {
-        let step=dt*4.2;
-        while (v.queue.length && step>0) {
-          const goal=v.queue[0], dx=goal.x-v.pos.x, dz=goal.z-v.pos.z;
-          const d=Math.hypot(dx,dz), moved=Math.min(d,step);
-          if (d>1e-5) v.facing=Math.atan2(dx,dz);
-          if (d<=step) {v.pos.copy(goal);v.queue.shift();}
-          else v.pos.lerp(goal,moved/d);
-          distance+=moved;
-          step-=moved;
-        }
-        // rotação suave
-        let cur = fig.root.rotation.y;
-        let diff = v.facing - cur;
-        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        cur += diff * (1 - Math.exp(-dt * 14));
-        fig.root.rotation.y = cur;
-      }
-      const lift=animateFigure(fig,v.motion,dt,t,distance,v.lunge,v.cast??0,v.shake);
-
-      const cur = fig.root.rotation.y;
-      const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;
-      const shake = v.shake > 0 ? Math.sin(t * 60) * 0.05 * v.shake : 0;
-      fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, lift * fig.root.scale.x, v.pos.z + Math.cos(cur) * lungeOff);
-
-      if (v.lungeIn !== undefined && (v.lungeIn -= dt) <= 0) { v.lunge = 1; v.lungeIn = undefined; }
-      if (v.cast) v.cast = Math.max(0, v.cast - dt);
-      v.lunge = Math.max(0, v.lunge - dt * 2.6);
-      v.shake = Math.max(0, v.shake - dt * 3);
-      if (v.flash > 0) {
-        v.flash = Math.max(0, v.flash - dt * 4);
+      const { fig, distance, teleporting } = v;
+      if (v.updateFlash) {
         for (const m of fig.materials) {
           const mm = m as THREE.MeshStandardMaterial;
           if (mm.emissive) mm.emissive.copy(mm.userData.baseEmissive ?? this.black).lerp(this.flashColor, v.flash);

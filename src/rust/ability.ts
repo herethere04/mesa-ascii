@@ -1,0 +1,107 @@
+import type { Creature, Effect, GameState, Intent, LogEntry, Rules } from '../game/types';
+import type { Ctx, GameEvent, Result } from '../game/engine';
+import { d20, roll } from '../game/dice';
+import { classLevel } from '../game/magia';
+import { saveBonus, skillBonus } from '../game/templates';
+import { core, request } from './core';
+
+interface Effects {
+  log(s: GameState, kind: LogEntry['kind'], text: string, extra?: Partial<LogEntry>): void;
+  speedOf(c: Creature, rules?: Partial<Rules>): number;
+  addEffect(c: Creature, e: Effect): void;
+  giftNat1(s: GameState, c: Creature, events: GameEvent[]): void;
+  stressPen(s: GameState, c: Creature): number;
+}
+interface Plan {
+  error?: string;
+  cost?: 'bonus' | 'action';
+  expr?: string;
+  d20?: boolean;
+  dash?: number;
+  disengage?: boolean;
+  hp?: number;
+  dread?: number;
+  temp?: number;
+  effect?: Effect;
+  event?: Extract<GameEvent, {k:'dice'}>;
+  message?: string;
+  secret?: string;
+  copy?: string;
+  summary?: string;
+  gift?: boolean;
+}
+
+function decide(input: object, ctx: Ctx) {
+  return request<Plan>(JSON.stringify(input), e => e.ability(ctx.isDm));
+}
+
+export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): Result | undefined {
+  if (!core?.ability || (intent.t !== 'act' && intent.t !== 'dm.fear')) return;
+  const events: GameEvent[] = [];
+  if (intent.t === 'dm.fear') {
+    const dc = intent.dc ?? 15;
+    const parts: string[] = [];
+    // Um 1 natural pode disparar um Dom Sombrio antes de rolar para o próximo alvo.
+    for (const id of intent.ids) {
+      const c = s.creatures[id];
+      if (!c || c.dead) continue;
+      const immune = c.effects?.some(e => e.dread);
+      const p = decide({act:'fear', id:c.id, name:c.name, dc, immune, to:c.ownerKey || 'dm',
+        wis:immune ? undefined : saveBonus(c,'wis'), stress:fx.stressPen(s,c),
+        face:immune ? undefined : d20().value},ctx);
+      if (p.error) return {ok:false,error:p.error,events:[]};
+      if (p.effect) fx.addEffect(c,p.effect);
+      if (p.summary) parts.push(p.summary);
+      if (p.event) events.push(p.event);
+      if (p.gift) fx.giftNat1(s,c,events);
+    }
+    if (!parts.length) return {ok:false,error:'Ninguém selecionado.',events:[]};
+    fx.log(s,'combat',`😱 Teste de Medo (Sabedoria CD ${dc}; falhou = amedrontado até o fim do próximo turno): ${parts.join('; ')}.`);
+    return {ok:true,events};
+  }
+
+  const c = s.creatures[intent.id];
+  if (!c) return {ok:false,error:'Você não controla essa criatura.',events};
+  const cb = s.combat;
+  const {act,bonus} = intent;
+  const to = c.ownerKey || 'dm';
+  const input = {
+    id:c.id, name:c.name, act, bonus, to,
+    owned:!!c.ownerKey && c.ownerKey === ctx.playerKey,
+    unable:c.dead || c.conditions.includes('inconsciente'),
+    fight:cb?.order.some(o => o.creatureId === c.id),
+    turn:cb?.order[cb.turn]?.creatureId === c.id, actionUsed:cb?.actionUsed, bonusUsed:cb?.bonusUsed,
+    rogue:bonus ? classLevel(c,'rogue') : undefined,
+    free:act === 'disengage' && c.effects?.some(e => e.bonusDisengage),
+    speed:act === 'dash' ? fx.speedOf(c,s.rules) : undefined, dash:cb?.dashFeet,
+    undead:act === 'dread' && c.classes?.some(k => k.id === 'warlock' && k.sub === 'undead')
+      ? classLevel(c,'warlock') : 0,
+    fighter:act === 'secondWind' ? classLevel(c,'fighter') : undefined,
+    prof:c.prof, dread:c.used?.dread, wind:c.used?.secondWind, temp:c.tempHp, hp:c.hp, max:c.maxHp,
+  };
+  let p = decide(input,ctx);
+  if (p.d20) p = decide({...input,stealth:skillBonus(c,'stealth'),face:d20().value},ctx);
+  else if (p.expr) p = decide({...input,roll:roll(p.expr)},ctx);
+  if (p.error) return {ok:false,error:p.error,events};
+  if (cb && p.cost) {
+    if (p.cost === 'action') { cb.actionUsed = true; cb.attacksLeft = 0; }
+    else cb.bonusUsed = true;
+    if (p.dash !== undefined) cb.dashFeet = p.dash;
+    if (p.disengage) cb.disengaged = true;
+  }
+  if (p.hp !== undefined) { c.hp = p.hp; (c.used ??= {}).secondWind = 1; }
+  if (p.temp !== undefined) c.tempHp = p.temp;
+  if (p.effect) fx.addEffect(c,p.effect);
+  if (p.dread !== undefined) {
+    (c.used ??= {}).dread = p.dread;
+    c.conditions = c.conditions.filter(x => x !== 'amedrontado');
+  }
+  if (p.message) fx.log(s,'combat',p.message);
+  if (p.secret) fx.log(s,'secret',p.secret,{to});
+  if (p.copy) fx.log(s,'secret',p.copy,{to:'dm'});
+  if (p.event) {
+    events.push(p.event);
+    if (p.copy) events.push({...p.event,to:'dm'});
+  }
+  return {ok:true,events};
+}

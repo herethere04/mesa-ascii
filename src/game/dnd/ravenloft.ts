@@ -1,3 +1,4 @@
+import { core, numbers } from '../../rust/core';
 import type { Ability, Effect, Skill } from '../types';
 import type { BackgroundDef, RaceDef, Trait } from './tipos';
 import { HORROR_TRINKETS } from './ravenloft_bugigangas';
@@ -434,7 +435,17 @@ export const TAROKKA_HIGH = ['Artefato', 'Fera', 'Alquebrado', 'Senhor Sombrio',
 /** Leitura de 5 cartas: 3 do baralho comum e 2 do baralho alto, sem repetir. */
 export function tarokkaReading(rand: () => number = Math.random): { pos: string; card: string }[] {
   const common = TAROKKA_SUITS.flatMap((s) => [`Mestre de ${s.name} (${s.master})`, ...s.cards.map((c, i) => `${i + 1} de ${s.name} (${c})`)]);
-  const take = (list: string[], n: number) => { const l = [...list], out: string[] = []; while (out.length < n) out.push(l.splice(Math.floor(rand() * l.length), 1)[0]); return out; };
+  const take = (list: string[], n: number) => {
+    if (core?.draw_cards) {
+      const samples = Array.from({length:n}, () => rand());
+      numbers(n).set(samples);
+      core.draw_cards(list.length);
+      return Array.from(numbers(n), index => list[index]);
+    }
+    const deck = [...list], out: string[] = [];
+    while (out.length < n) out.push(deck.splice(Math.floor(rand() * deck.length), 1)[0]);
+    return out;
+  };
   const [a, b, c] = take(common, 3), [d, e] = take(TAROKKA_HIGH, 2);
   return [
     { pos: '1. Passado / conhecimento', card: a }, { pos: '2. Proteção', card: b }, { pos: '3. Poder', card: c },

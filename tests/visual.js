@@ -21,7 +21,8 @@ async function run() {
   const gl = rr.gl.getContext();
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-  const frames = new URLSearchParams(location.search).has('longo') ? 60 : 6;
+  const options = new URLSearchParams(location.search);
+  const frames = options.has('pixels') ? 0 : options.has('longo') ? 60 : 6;
   const a = Object.values(g.creatures)[0];
   const cases = [
     ['Clareira à noite', 'clareira', 10, 8],
@@ -75,6 +76,7 @@ async function run() {
       if ([0,1,2].some(k => Math.abs(pixels[0][i+k]-pixels[1][i+k]) > 1)) changed++;
     }
     heading.textContent = title + ' · ' + (changed * 400 / pixels[0].length).toFixed(3) + '% de pixels diferentes (tolerância de 1/255)';
+    if (!frames) continue;
     const samples = [[], []];
     for (let round = 0; round < 3; round++) {
       for (const k of round === 1 ? [1,0] : [0,1]) {

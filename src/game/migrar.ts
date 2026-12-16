@@ -1,3 +1,4 @@
+import { core, request } from '../rust/core';
 import type { Creature, GameState } from './types';
 import { item } from './items';
 import { DND_CLASS, RACE } from './dnd/dados';
@@ -21,6 +22,36 @@ function guessWeaponProfs(c: Creature): string[] | undefined {
 }
 
 export function migrateState(g: GameState) {
+  if (core?.persistence) {
+    // Mantém as referências originais dos itens e das criaturas na mesa.
+    const pending = Object.values(g.creatures).filter(c =>
+      (c.kind === 'pc' && !c.weaponProfs) || c.equipment.legs);
+    if (!pending.length) return;
+    const actors = pending.map(c => {
+      const cls = c.classes ?? [];
+      const first = c.kind === 'pc' && !c.weaponProfs && DND_CLASS[cls[0]?.id];
+      const race = c.raceId ? RACE[c.raceId] : undefined;
+      return {
+        legs: !!c.equipment.legs, slot: item(c.equipment.legs)?.slot, feet: !!c.equipment.feet,
+        initial: first ? first.weapons ?? [] : undefined,
+        multi: cls.slice(1).map(e => MC_PROFS[e.id]?.weapons),
+        raceName: c.raceName, race: race?.weaponProfs,
+        subraces: race?.subraces?.map(s => ({ name: s.name, skills: s.weaponProfs })),
+      };
+    });
+    type Patch = { weaponProfs?: string[]; moveTo?: 'feet' | 'inventory' };
+    const patches = request<Patch[]>(JSON.stringify({ op: 'actors', actors }), e => e.persistence());
+    patches.forEach(({ weaponProfs, moveTo }, i) => {
+      const c = pending[i], legs = c.equipment.legs;
+      if (weaponProfs) c.weaponProfs = weaponProfs;
+      if (moveTo && legs) {
+        if (moveTo === 'feet') c.equipment.feet = legs;
+        else c.inventory.push(legs);
+        c.equipment.legs = null;
+      }
+    });
+    return;
+  }
   for (const c of Object.values(g.creatures)) {
     if (c.kind === 'pc' && !c.weaponProfs) {
       const w = guessWeaponProfs(c);

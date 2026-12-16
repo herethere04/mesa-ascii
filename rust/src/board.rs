@@ -401,3 +401,49 @@ pub extern "C" fn finish_walk(w: usize, spent: f64, deduct: bool, facing: f64) {
         out[3] = spent + if deduct { end[1] } else { 0. };
     })
 }
+
+// Primeiro vêm os pares (x,y) do caminho, depois triplas (x,y,alcance).
+// Preserva a ordem dos passos e, em cada passo, a das criaturas da cena.
+// Um inimigo pode sair da área mais de uma vez. O JS confirma a visibilidade
+// e a disponibilidade da reação no instante de cada cruzamento.
+fn crossings(data: &mut Vec<f64>, steps: usize) -> usize {
+    if steps < 2 || steps > data.len() / 2 {
+        return 0;
+    }
+    let original = data.len();
+    let n = (original - 2 * steps) / 3;
+    for i in 1..steps {
+        let (ax, ay, bx, by) = (
+            data[2 * i - 2],
+            data[2 * i - 1],
+            data[2 * i],
+            data[2 * i + 1],
+        );
+        for j in 0..n {
+            let pos = 2 * steps + j * 3;
+            let (x, y, reach) = (data[pos], data[pos + 1], data[pos + 2]);
+            if (x - ax).abs().max((y - ay).abs()) <= reach
+                && (x - bx).abs().max((y - by).abs()) > reach
+            {
+                data.push((i * n + j) as f64);
+            }
+        }
+    }
+    let count = data.len() - original;
+    data.copy_within(original.., 0);
+    count
+}
+
+#[no_mangle]
+pub extern "C" fn reaction_exits(steps: usize) -> usize {
+    BUFFER.with(|b| crossings(&mut b.borrow_mut(), steps))
+}
+
+#[test]
+fn reaction_priority_and_reentry() {
+    let mut path = vec![
+        0., 0., 1., 0., 2., 0., 1., 0., 2., 0., 0., 1., 1., 0., -1., 1.,
+    ];
+    assert_eq!(crossings(&mut path, 5), 4);
+    assert_eq!(&path[..4], &[4., 5., 8., 9.]);
+}

@@ -270,7 +270,7 @@ pub extern "C" fn spell_profile() -> usize {
 }
 
 #[no_mangle]
-pub extern "C" fn spell_area(
+pub extern "C" fn notebook_spell_area(
     shape: u32,
     size: f64,
     from_self: bool,

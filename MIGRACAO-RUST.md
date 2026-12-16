@@ -16,7 +16,52 @@ A campanha continua no formato JSON versão 1. O armazenamento do navegador é s
 - `npm run build` valida o TypeScript e gera a versão para o GitHub Pages. Use `npm run preview -- --host 127.0.0.1` e abra o prefixo `/mesa-ascii/`.
 - `npm run build:gpu` recompila a demonstração independente de wgpu. O gerador wasm-bindgen-cli precisa corresponder à versão 0.2.130 do Cargo.lock. O teste gráfico fica em `/tests/gpu.html` no servidor de desenvolvimento. O protótipo usa malhas do jogo, um cenário reduzido e shaders WGSL próprios.
 
-## O que foi medido
+## Campanhas e sincronização de jogadores
+
+O Rust converte fichas v1, calcula as correções de proficiências e equipamentos, valida os dados da campanha e atualiza o índice de saves. A leitura mantém o JSON original da campanha. A interface conserva os campos extras e aplica as correções aos itens já existentes. O índice passa a guardar a quantidade de cenas para que a lista de campanhas evite abrir cada mapa. Em caso de falha na escrita do índice, o navegador tenta restaurar a versão anterior.
+
+O jogador anuncia suporte ao protocolo incremental na entrada. O anfitrião continua enviando a campanha completa ao entrar, ao sair um jogador, nas ações complexas, depois de uma recusa e quando existe um participante antigo. Com todos os clientes compatíveis, o Rust seleciona as mudanças de chat, dados, caminhada fora de combate, luz, clima, iluminação ambiente, permissões de movimento e regras. O cliente descarta duplicatas e solicita uma cópia completa quando falta uma revisão. Os canais de comunicação e o armazenamento local continuam no navegador.
+
+Para reproduzir, execute `npm run test:rust`. A suíte inclui um registro de 400 mensagens e onze atualizações, uma sala local com versões diferentes e a recuperação de uma revisão perdida. O volume mostrado é a soma dos tamanhos em JSON UTF-8 para as atualizações de estado. Eventos, negociação inicial, cópias de recuperação e custos de transporte ficam fora da conta. Ainda falta medir uma partida via PeerJS entre computadores.
+
+## Regras e animações sobre a revisão 7f83a17
+
+O Rust decide as trocas de equipamento, uso de itens, saque, sintonização, condições de campanha, descansos, luz e ações de turno. O navegador entrega os dados necessários, aplica as mudanças às fichas e encaminha os eventos para a interface. Os testes comparam a partida inteira, erros e eventos após 67 ações de inventário, 31 de campanha e 62 casos de habilidades e medo. Outros 100 casos conferem a ordem das cartas do Tarokka. Uma interrupção de sintonização durante uma atualização parcial força a sincronização completa da sala.
+
+A cada quadro, o núcleo recebe trajetos e poses juntos. O Three.js aplica as transformações e continua desenhando os modelos e efeitos existentes. O caminho anterior permanece disponível para comparar os resultados. A suíte verifica 2.400 poses e deslocamentos e as matrizes de 274 malhas em oito tipos de corpo por 96 quadros. A maior diferença absoluta nas matrizes foi de 3,56 × 10⁻¹⁵ ou menos. A comparação de pixels desta etapa ainda precisa ser executada em um navegador com WebGL 2 em `/tests/visual.html?pixels`.
+
+Em Linux, `MESA_BENCH=1 npm run test:rust` mede a CPU com articulações simplificadas. São quatro rodadas de aquecimento e a mediana de nove rodadas de 240 quadros por configuração. O tempo exclui desenho e GPU.
+
+| Figuras | TypeScript (µs/quadro) | Rust por figura (µs/quadro) | Rust em lote (µs/quadro) |
+|---|---:|---:|---:|
+| 8 | 4,20 | 5,92 | 3,18 |
+| 48 | 11,55 | 18,74 | 9,47 |
+| 128 | 31,57 | 50,32 | 25,43 |
+
+Nesta medição o WASM cresceu de 76.160 para 95.714 bytes em gzip nível 6 em relação à etapa de sessões e saves. O carregamento, o consumo de memória e o FPS da partida completa precisam de medições próprias.
+
+## Combate, movimento e magias
+
+O Rust ordena a iniciativa, agrupa as rolagens de NPCs, escolhe o primeiro participante consciente e preserva o turno quando alguém entra ou sai. O núcleo resolve o avanço da rodada, os relógios de efeitos, a exaustão por névoa, os custos de ação, as verificações de alcance e os pontos do caminho que podem provocar reações. O anfitrião confere a visão no instante de cada reação e interrompe o trajeto se o personagem cair.
+
+O núcleo calcula o dano depois das defesas, a absorção de PV temporários, a dificuldade do teste de concentração e a queda do alvo. Para magias, decide o custo no turno, a escolha entre uso grátis, espaço normal ou pacto, o dano após resistência e os alvos de esferas, cubos, cones e linhas. O navegador fornece o comprimento da direção com `Math.hypot` para manter a mesma classificação de casas na borda.
+
+O teste `tests/combat.mjs` usa as mesmas sequências de dados e de desempate. Compara estado, eventos, recusas e consumo de aleatoriedade em 1.213 ações de iniciativa e turno, 546 ações envolvendo dano, cura e 13 magias, 324 ações de ataque e deslocamento e 5.808 áreas. Também foi executado contra o código do checkpoint anterior, tanto em TypeScript quanto com seu WASM habilitado.
+
+Com 48 participantes, a mediana de nove rodadas após quatro aquecimentos foi a seguinte. As duas versões desta tabela usam seus respectivos módulos WASM. A linha de movimento é um corredor livre de seis casas com 47 adversários fora de alcance e a regra de reação ligada. Os tempos em microssegundos incluem o processamento de eventos locais. Não incluem rede, renderização ou apresentação de animações.
+
+| Operação | Checkpoint anterior (µs) | Atual (µs) |
+|---|---:|---:|
+| Iniciar combate | 67,16 | 29,63 |
+| Passar a vez | 5,84 | 5,46 |
+| Selecionar alvos de um cone | 2,78 | 2,68 |
+| Mover seis casas | 59,27 | 18,60 |
+
+O WASM passou de 95.714 para 101.600 bytes com gzip nível 6. O comando `MESA_BENCH=1 npm run test:rust` repete os cenários comparando o caminho de compatibilidade TypeScript atual com o Rust atual. Os resultados variam por máquina e as diferenças pequenas precisam de novas medições.
+
+Ainda ficam em TypeScript a aplicação das mudanças às fichas, partes dos ataques, efeitos de magias específicas, furtos e promoções do Mestre do Tabuleiro. O renderizador ativo continua em Three.js. Não houve alterações em modelos, materiais, luzes ou animações nesta etapa de combate.
+
+## Medições anteriores na Intel UHD
 
 O endereço `/tests/visual.html?longo` executa três rodadas de 60 tempos de quadro por motor em cada cena. A resolução de comparação é 640 × 360. O teste usa a mesma instância de Three.js e o mesmo instante para os dois quadros de referência. Compara os canais RGB com tolerância de uma unidade em 255. Não compara o protótipo wgpu com o Three.js.
 

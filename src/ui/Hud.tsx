@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm, useTick } from './hooks';
-import { leaveGame, exportSave, saveGame, send } from '../net/session';
+import { leaveGame, exportSave, trySave, send } from '../net/session';
 import { currentCombatant, attackInfo, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
 import { abilityScore, attuneProgress } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
@@ -52,7 +52,7 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
         </span>
       )}
       <span className="grow" />
-      {isDm && <button onClick={() => { saveGame(g); events.emit({ k: 'toast', to: 'all', text: 'Jogo salvo.', tone: 'good' }); }}>salvar</button>}
+      {isDm && <button onClick={() => { if (trySave(g)) events.emit({ k: 'toast', to: 'all', text: 'Jogo salvo.', tone: 'good' }); }}>salvar</button>}
       {isDm && <button onClick={() => exportSave(g)}>exportar</button>}
       <button onClick={() => { if (confirm(isDm ? 'Fechar a mesa? O jogo é salvo automaticamente.' : 'Sair da mesa?')) leaveGame(); }}>sair</button>
     </div>

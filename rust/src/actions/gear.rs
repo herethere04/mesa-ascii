@@ -1,0 +1,324 @@
+use super::{fail, toast, transform, V};
+use json::object;
+
+fn text(v: &V) -> &str {
+    v.as_str().unwrap_or_default()
+}
+
+// Todas as verificações vêm antes da alteração do inventário. As instâncias
+// permanecem no navegador, identificadas pelo uid, inclusive durante uma troca.
+fn equip(v: &V, dm: bool, kind: &str) -> V {
+    let (name, d) = (text(&v["name"]), &v["def"]);
+    let label = text(&d["name"]);
+    let requested = text(&v["intent"]["slot"]);
+    let mut slot = text(&d["slot"]);
+    let hand = matches!(slot, "mainHand" | "offHand");
+    let two = d["two"] == true;
+    let shield = d["shield"] == true;
+    let mut cost = false;
+    let mut result = V::new_object();
+    match kind {
+        "equip" => {
+            if slot.is_empty() {
+                return fail("Esse item não pode ser equipado.");
+            }
+            if hand && !requested.is_empty() {
+                if shield && requested == "mainHand" {
+                    return fail("O escudo vai no braço esquerdo.");
+                }
+                if two && requested == "offHand" {
+                    return fail(&format!("{label} precisa das duas mãos."));
+                }
+                slot = requested;
+            }
+            if slot == "ring1" {
+                if matches!(requested, "ring1" | "ring2") {
+                    slot = requested;
+                } else if v["ring1"] == true && v["ring2"] != true {
+                    slot = "ring2";
+                }
+            }
+            let mut back = vec![slot];
+            if two {
+                back.push("offHand");
+            }
+            if slot == "offHand" && v["two"] == true {
+                back.push("mainHand");
+            }
+            cost = shield || ((slot == "offHand" || two) && v["shield"] == true);
+            result["equip"] = slot.into();
+            result["back"] = back.into();
+            result["extinguish"] = (slot == "offHand" && v["torch"] == true).into();
+            result["message"] = if hand {
+                let side = if slot == "mainHand" {
+                    "direita"
+                } else {
+                    "esquerda"
+                };
+                format!("{name} empunhou {label} na mão {side}.")
+            } else {
+                format!("{name} equipou {label}.")
+            }
+            .into();
+            if d["attune"] == true && v["attuned"] != true {
+                let why = if v["combat"] == true {
+                    "em combate não dá para sintonizar"
+                } else {
+                    text(&v["block"])
+                };
+                if why.is_empty() {
+                    result["start"] = "bind".into();
+                } else {
+                    result["event"] = toast(
+                        text(&v["player"]),
+                        &format!(
+                            "{label}: sem sintonização os poderes mágicos ficam adormecidos ({}).",
+                            why.strip_suffix('.').unwrap_or(why)
+                        ),
+                    );
+                }
+            }
+        }
+        "unequip" => {
+            if v["found"] != true {
+                return fail("Nada equipado aí.");
+            }
+            slot = requested;
+            cost = shield;
+            result["back"] = vec![slot].into();
+            result["message"] =
+                format!("{name} guardou {}.", d["name"].as_str().unwrap_or("o item")).into();
+        }
+        _ => {
+            if v["empty"] == true {
+                return fail("As duas mãos estão vazias.");
+            }
+            if v["shield"] == true {
+                return fail("O escudo fica no braço esquerdo.");
+            }
+            if v["two"] == true {
+                return fail("Arma de duas mãos: não dá para trocar de mão.");
+            }
+            slot = "mainHand";
+            result["swap"] = true.into();
+            result["message"] = format!("{name} trocou as armas de mão.").into();
+        }
+    }
+    if !dm && v["combat"] == true {
+        if v["turn"] != true {
+            return fail("Só dá para trocar o que está nas mãos no seu turno.");
+        }
+        if !matches!(slot, "mainHand" | "offHand") {
+            return fail("Vestir ou tirar armadura leva minutos: não dá no meio do combate.");
+        }
+        if cost {
+            if v["action"] == true {
+                return fail("Você já usou a ação neste turno.");
+            }
+            result["cost"] = "action".into();
+        }
+    }
+    result
+}
+
+fn loot(v: &V, dm: bool, open: bool) -> V {
+    let b = &v["source"];
+    if b.is_null() || (!open && b["corpse"] == true && b["dead"] != true) {
+        return fail("Não há nada aqui.");
+    }
+    if open && b["corpse"] == true && (b["dead"] != true || v["lootable"] != true) {
+        return fail("Não dá para saquear isso.");
+    }
+    let delta =
+        |k: &str| (v[k].as_f64().unwrap_or_default() - b[k].as_f64().unwrap_or_default()).abs();
+    if !dm && delta("x").max(delta("y")) > 1. {
+        return fail("Chegue mais perto.");
+    }
+    let mut result = V::new_object();
+    if open {
+        if b["locked"] == true && v["key"] != true {
+            return fail("Está trancado.");
+        }
+        if b["corpse"] != true && b["open"] != true {
+            result["message"] = format!("{} abriu {}.", text(&v["name"]), text(&b["name"])).into();
+        }
+        let to = if dm { "dm" } else { text(&v["player"]) };
+        result["open"] = true.into();
+        result["event"] = object! {k:"openLoot",to:to,container:v["intent"]["container"].clone()};
+        return result;
+    }
+    let wanted = text(&v["intent"]["itemUid"]);
+    let gold = b["gold"].as_f64().unwrap_or_default();
+    let take_gold = matches!(wanted, "gold" | "all") && gold > 0.;
+    let mut indices = Vec::new();
+    for (i, id) in b["uids"].members().enumerate() {
+        if wanted == "all" || (wanted != "gold" && id == wanted) {
+            indices.push(i);
+            if wanted != "all" {
+                break;
+            }
+        }
+    }
+    result["remove"] =
+        (b["kind"] == "sack" && (take_gold || gold <= 0.) && indices.len() == b["uids"].len())
+            .into();
+    result["gold"] = take_gold.into();
+    result["take"] = indices.into();
+    result
+}
+
+fn decide(v: &V, dm: bool) -> V {
+    let kind = text(&v["intent"]["t"]);
+    let name = text(&v["name"]);
+    let d = &v["def"];
+    let label = text(&d["name"]);
+    let combat = v["combat"] == true;
+    let busy = v["busy"] == true;
+    if kind.starts_with("dm.") {
+        if !dm {
+            return fail("Só o mestre pode fazer isso.");
+        }
+        if v["exists"] != true || d.is_null() {
+            return fail("?");
+        }
+        return match kind {
+            "dm.addItemToContainer" => object! {give:"box"},
+            "dm.giveItem" => object! {give:"actor", message:format!("{name} recebeu {label}.")},
+            _ => fail("Ação inválida."),
+        };
+    }
+    if kind == "attuneDone" {
+        if !dm || !busy {
+            return fail("Nada em sintonização.");
+        }
+        if v["remaining"].as_f64().is_some_and(|ms| ms > 0.) {
+            return fail("Ainda não terminou.");
+        }
+        return object! {finish:true};
+    }
+    if v["exists"] != true || !(dm || v["owned"] == true) {
+        return fail("Inválido.");
+    }
+    match kind {
+        "equip" | "unequip" | "swapHands" => equip(v, dm, kind),
+        "openContainer" | "takeFromContainer" => loot(v, dm, kind == "openContainer"),
+        "attuneCancel" => {
+            if !busy {
+                return fail("Nada em sintonização.");
+            }
+            object! {cancel:true,message:format!("{name} parou de se concentrar em {}.",d["name"].as_str().unwrap_or("o item"))}
+        }
+        _ if d.is_null() => fail("Item não encontrado."),
+        "attune" | "unattune" => {
+            if combat {
+                return fail("Sintonizar pede um descanso curto: não dá no meio do combate.");
+            }
+            if v["dead"] == true {
+                return fail(&format!("{name} está morto."));
+            }
+            if kind == "attune" {
+                if let Some(why) = v["block"].as_str() {
+                    return fail(why);
+                }
+                object! {start:"bind"}
+            } else {
+                if v["attuned"] != true {
+                    return fail(&format!("{name} não está sintonizado com {label}."));
+                }
+                if busy {
+                    return fail(&format!("{name} já está concentrado em outro item."));
+                }
+                object! {start:"unbind"}
+            }
+        }
+        "dropItem" => object! {drop:true,message:format!("{name} largou {label} no chão.")},
+        "useItem" => {
+            let potion = d["type"] == "potion";
+            if !potion && d["type"] != "food" {
+                return fail("Não dá para usar isso.");
+            }
+            let mut out = object! {consume:true};
+            if combat {
+                if v["turn"] != true {
+                    return if dm {
+                        fail(&format!("Não é a vez de {name}."))
+                    } else {
+                        fail("Não é o seu turno.")
+                    };
+                }
+                let bonus = potion && v["potion"] != "action";
+                let cost = if bonus { "bonus" } else { "action" };
+                if v[cost] == true {
+                    let who = if dm { name } else { "Você" };
+                    let which = if bonus { "ação bônus" } else { "ação" };
+                    return fail(&format!("{who} já usou a {which} neste turno."));
+                }
+                out["cost"] = cost.into();
+            }
+            if d["heal"].is_string() && (potion || v["foodHeals"] == true) {
+                out["heal"] = d["heal"].clone();
+            } else {
+                out["message"] = format!("{name} consumiu {label}.").into();
+            }
+            out
+        }
+        _ => fail("Ação inválida."),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn gear(dm: bool) -> usize {
+    transform(|raw| json::parse(raw).map_or_else(|_| fail("Ação inválida."), |v| decide(&v, dm)))
+}
+
+#[no_mangle]
+pub extern "C" fn heal_hp(hp: f64, max: f64, amount: f64) -> f64 {
+    (hp + amount).min(max)
+}
+
+// Prioridade das restrições compartilhada pelo menu e pela ação da mesa.
+#[no_mangle]
+pub extern "C" fn attune_reason(
+    required: bool,
+    bound: bool,
+    busy: bool,
+    count: usize,
+    limit: usize,
+    duplicate: bool,
+    allowed: bool,
+) -> u32 {
+    if !required {
+        1
+    } else if bound {
+        2
+    } else if busy {
+        3
+    } else if count >= limit {
+        4
+    } else if duplicate {
+        5
+    } else if !allowed {
+        6
+    } else {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_change_has_no_cost() {
+        let input = object! {intent:object!{t:"equip"},exists:true,owned:true,
+        def:object!{name:"Escudo",shield:true,slot:"offHand"}, combat:true,turn:true,action:true};
+        let out = decide(&input, false);
+        assert_eq!(out["error"], "Você já usou a ação neste turno.");
+        assert!(!out.has_key("cost"));
+        assert!(!out.has_key("equip"));
+    }
+    #[test]
+    fn only_one_copy() {
+        assert_eq!(attune_reason(true, false, false, 1, 3, true, true), 5);
+        assert_eq!(attune_reason(true, false, true, 3, 3, true, false), 3);
+    }
+}

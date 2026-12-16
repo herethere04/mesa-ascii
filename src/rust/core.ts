@@ -13,6 +13,7 @@ interface Core {
   sight(w: number, h: number, x: number, y: number, tx: number, ty: number): number;
   terrain(size: number): number;
   overlay(n: number, limit: number, hover: number, target: number): void;
+  animate_scene(count: number, dt: number, t: number): void;
   advance(dt: number, facing: number, current: number): number;
   flicker(t: number, flames: number): void;
   pose(dt: number, t: number, distance: number, attack: number, cast: number, hit: number, legs: number, human: boolean): void;
@@ -22,8 +23,37 @@ interface Core {
   dice_result(): number;
   choose_d20(a: number, b: number, adv: boolean): number;
   action(dm: boolean): number;
+  defense(immune: boolean, resist: boolean, weak: boolean, innate: boolean, effect: boolean, worn: boolean): number;
+  defended_damage(amount: number, source: number): number;
+  hit_points(hp: number, temp: number, incoming: number): void;
+  fallen(hp: number, npc: boolean, lethal: boolean): number;
+  mist_level(total: number, exhaustion: number): number;
+  save_damage(amount: number, passed: boolean, half: boolean): number;
+  cast_turn(time: number, level: number, active: boolean, leveled: boolean, bonusSpell: boolean, action: boolean, bonus: boolean): number;
+  spell_slot(base: number, requested: number, free: number, ordinary: number, used: number, pact: number, pactUsed: number): number;
+  spell_area(shape: number, size: number, self: boolean, x: number, y: number, tx: number, ty: number, length: number): number;
+  reaction_exits(steps: number): number;
+  attack_turn(enlisted: boolean, active: boolean, offhand: boolean, ready: boolean, light: boolean,
+    bonus: boolean, used: boolean, left: number): number;
+  attack_range(distance: number, limit: number, ranged: boolean, shadow: boolean, used: number, prof: number): number;
+  remaining_attacks(used: boolean, left: number, perAction: number): number;
+  initiative_groups(shared: boolean): number;
+  initiative(dex: boolean, current: number): number;
+  combat_turn(turn: number, round: number, remove: number): number;
+  effect_timers(): void;
+  spend_turn(enlisted: boolean, active: boolean, bonus: boolean, action: boolean, used: boolean): number;
+  gear(dm: boolean): number;
+  campaign(dm: boolean): number;
+  ability(dm: boolean): number;
+  attune_reason(required: boolean, bound: boolean, busy: boolean, count: number, limit: number, duplicate: boolean, allowed: boolean): number;
+  draw_cards(size: number): void;
+  heal_hp(hp: number, max: number, amount: number): number;
   bytes(len: number): number;
   valid_save(): number;
+  persistence(): number;
+  delta_mode(combat: boolean): number;
+  delta_status(current: number, base: number, next: number): number;
+  log_tail(start: number, end: number, len: number): number;
   recipient(broadcast: boolean, dmOnly: boolean, host: boolean, owner: boolean): number;
   revision(current: number): number;
   accepts(welcomed: boolean, welcome: boolean, current: number, received: number): number;
@@ -38,7 +68,6 @@ interface Core {
     pact: number, pactSpent: number): number;
   spell_profile(): number;
   spell_area(shape: number, size: number, fromSelf: boolean, x: number, y: number, tx: number, ty: number): void;
-  initiative(dex: boolean, current: number): number;
   advance_turn(current: number, round: number): number;
   expire_effects(): void;
   spend_action(turn: boolean, bonus: boolean, used: boolean, bonusUsed: boolean): number;
@@ -75,7 +104,20 @@ export function upload(text: string) {
 }
 
 export function validSave(raw: string) {
-  if (!core) return true;
+  if (!core) {
+    try {
+      const g = JSON.parse(raw) as import('../game/types').GameState;
+      const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+      return g?.version === 1 && typeof g.campaign?.id === 'string' && typeof g.campaign?.name === 'string'
+        && typeof g.activeSceneId === 'string' && Object.hasOwn(g.scenes, g.activeSceneId)
+        && Number.isSafeInteger(g.rev) && g.rev >= 0 && Number.isSafeInteger(g.nextLogId) && g.nextLogId >= 0
+        && [g.creatures, g.containers, g.scenes, g.players, g.rules].every(record)
+        && Object.values(g.creatures).every(c => record(c.equipment) && Array.isArray(c.inventory))
+        && Array.isArray(g.log) && Object.values(g.scenes).every(s =>
+          Number.isInteger(s.w) && s.w > 0 && Number.isInteger(s.h) && s.h > 0 &&
+          typeof s.tiles === 'string' && s.tiles.length === s.w * s.h && Array.isArray(s.props));
+    } catch { return false; }
+  }
   upload(raw);
   return !!core.valid_save();
 }
