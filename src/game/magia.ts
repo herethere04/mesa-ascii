@@ -1,3 +1,4 @@
+import { core, numbers, request } from '../rust/core';
 import type { Creature, GameState } from './types';
 import type { SpellDef } from './dnd/tipos';
 import { SPELL } from './dnd/dados';
@@ -10,7 +11,41 @@ import { multiattackCount } from './dnd/monstros';
 
 export type CastTime = 'action' | 'bonus' | 'reaction' | 'long';
 
+interface SpellProfile {
+  time: CastTime;
+  range: number;
+  kind: SpellKind;
+  mode: 'none' | 'self' | 'creature' | 'area' | 'cell';
+  area: Area | null;
+  ttl: number | null;
+  targets: number[];
+  damage: string[] | null;
+  heal: string[] | null;
+  friendly: boolean;
+  adds: boolean;
+}
+
+// O catálogo é estático. Calcula uma vez por definição, inclusive as progressões.
+const profiles = new WeakMap<SpellDef, SpellProfile>();
+function spellProfile(sp: SpellDef) {
+  let profile = profiles.get(sp);
+  if (!profile) {
+    const e = EFFECTS[sp.id];
+    profile = request<SpellProfile>(JSON.stringify({
+      ...sp, teleport: TELEPORT[sp.id], buff: !!BUFFS[sp.id], buffSelf: !!BUFFS[sp.id]?.self,
+      effect: !!e, special: e?.special, on: e?.on, auto: AUTO_DAMAGE.includes(sp.id),
+    }), engine => engine.spell_profile());
+    profiles.set(sp, profile);
+  }
+  return profile;
+}
+
+function validSlot(slot: number) {
+  return Number.isInteger(slot) && slot >= 0 && slot <= 9;
+}
+
 export function castTime(sp: SpellDef): CastTime {
+  if (core) return spellProfile(sp).time;
   const t = sp.castingTime.toLowerCase();
   if (t.includes('bônus')) return 'bonus';
   if (t.includes('reação')) return 'reaction';
@@ -25,6 +60,7 @@ export const isTouch = (sp: SpellDef) => /^toque/i.test(sp.range);
 
 /** Alcance em quadrados (toque = 1; pessoal = 0). */
 export function spellRange(sp: SpellDef): number {
+  if (core) return spellProfile(sp).range;
   if (TELEPORT[sp.id]) return TELEPORT[sp.id];
   if (isTouch(sp)) return 1;
   // "Pessoal" que ataca: a chama lançada (Produzir Chama) ou a lâmina/toque na mão
@@ -40,6 +76,7 @@ export function spellRange(sp: SpellDef): number {
 export interface Area { shape: 'sphere' | 'cube' | 'cone' | 'line'; size: number; fromSelf: boolean }
 
 export function spellArea(sp: SpellDef): Area | null {
+  if (core) return spellProfile(sp).area;
   const src = sp.area ?? (isSelf(sp) ? sp.range.match(/\(([^)]+)\)/)?.[1] : undefined);
   if (!src) return null;
   const m = src.match(/([\d,]+)\s*m/);
@@ -55,6 +92,16 @@ export function spellArea(sp: SpellDef): Area | null {
 /** Criaturas pegas pela área, mirando no quadrado (tx, ty). */
 export function areaVictims(s: GameState, caster: Creature, area: Area, tx: number, ty: number): Creature[] {
   const all = Object.values(s.creatures).filter((o) => o.sceneId === caster.sceneId && !o.dead);
+  if (core) {
+    const data = numbers(3 * all.length);
+    all.forEach((o, i) => {
+      data[3 * i] = o.x;
+      data[3 * i + 1] = o.y;
+      data[3 * i + 2] = Number(o.id === caster.id);
+    });
+    core.spell_area(['sphere', 'cube', 'cone', 'line'].indexOf(area.shape), area.size, area.fromSelf, caster.x, caster.y, tx, ty);
+    return all.filter((_, i) => data[3 * i + 2] !== 0);
+  }
   const dx = tx - caster.x, dy = ty - caster.y;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
@@ -108,6 +155,7 @@ function addDice(expr: string, extra: string, times: number) {
 
 /** Dano da magia no nível do espaço usado (ou no nível do personagem, se for truque). */
 export function spellDamage(sp: SpellDef, c: Creature, slot: number): string | null {
+  if (core && (sp.level === 0 || validSlot(slot))) return spellProfile(sp).damage?.[sp.level === 0 ? cantripTier(c.level) - 1 : slot] ?? null;
   if (!sp.damage) return null;
   if (sp.level === 0) return timesDice(sp.damage, cantripTier(c.level));
   const pl = perLevel(sp);
@@ -115,18 +163,20 @@ export function spellDamage(sp: SpellDef, c: Creature, slot: number): string | n
 }
 
 export function spellHeal(sp: SpellDef, slot: number): string | null {
+  if (core && validSlot(slot)) return spellProfile(sp).heal?.[slot] ?? null;
   if (!sp.heal) return null;
   const pl = perLevel(sp);
   return pl ? addDice(sp.heal, pl, slot - sp.level) : sp.heal;
 }
 
 /** Soma o modificador de conjuração na cura? (a descrição fala em "modificador"). */
-export const healAddsMod = (sp: SpellDef) => /mod(ificador|\.) de conjuração/i.test(sp.desc);
+export const healAddsMod = (sp: SpellDef) => core ? spellProfile(sp).adds : /mod(ificador|\.) de conjuração/i.test(sp.desc);
 
 const NUM: Record<string, number> = { uma: 1, um: 1, duas: 2, dois: 2, três: 3, quatro: 4, cinco: 5, seis: 6, dez: 10, doze: 12 };
 
 /** Quantas criaturas a magia afeta (sem área). */
 export function maxTargets(sp: SpellDef, slot: number): number {
+  if (core && validSlot(slot)) return spellProfile(sp).targets[slot];
   if (sp.id === 'magic_missile') return 3 + Math.max(0, slot - 1);
   const m = sp.desc.match(/[Aa]té (\d+|uma|duas|três|quatro|cinco|seis|dez|doze) criaturas/);
   let n = m ? (NUM[m[1]] ?? +m[1]) : 1;
@@ -257,6 +307,7 @@ export const EFFECTS: Record<string, SpellEffect> = {
 
 /** Quantos finais de turno do conjurador o efeito dura (sem concentração): rodadas e minutos. */
 export function spellTtl(sp: SpellDef): number | undefined {
+  if (core) return spellProfile(sp).ttl ?? undefined;
   const d = sp.duration.toLowerCase();
   const n = parseInt(d.match(/(\d+)/)?.[1] ?? '1', 10);
   if (/rodada/.test(d)) return n;
@@ -266,6 +317,7 @@ export function spellTtl(sp: SpellDef): number | undefined {
 
 /** A magia mira aliados (cura, benefício)? A lista de alvos começa por eles. */
 export function spellFriendly(sp: SpellDef): boolean {
+  if (core) return spellProfile(sp).friendly;
   const k = spellKind(sp);
   if (k === 'heal' || k === 'buff') return true;
   return k === 'effect' && (EFFECTS[sp.id].on === 'ally' || EFFECTS[sp.id].on === 'self');
@@ -284,6 +336,7 @@ const SAVE_COND: Record<string, string> = {
 export const saveCondition = (sp: SpellDef) => SAVE_COND[sp.id] ?? sp.name;
 
 export function spellKind(sp: SpellDef): SpellKind {
+  if (core) return spellProfile(sp).kind;
   if (sp.id === 'light') return 'light';
   if (TELEPORT[sp.id]) return 'teleport';
   if (BUFFS[sp.id]) return 'buff';
@@ -299,6 +352,7 @@ export function spellKind(sp: SpellDef): SpellKind {
 
 /** Se a magia mira em alguém (e em quem: inimigo, aliado, qualquer um). */
 export function targetMode(sp: SpellDef): 'none' | 'self' | 'creature' | 'area' | 'cell' {
+  if (core) return spellProfile(sp).mode;
   const k = spellKind(sp);
   if (k === 'teleport') return 'cell';
   if (k === 'attack') return 'creature';

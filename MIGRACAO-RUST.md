@@ -32,6 +32,31 @@ A rodada após a otimização das curvas de movimento na Intel UHD registrou os 
 
 Outra rodada com a mesa também aberta registrou 30,9 a 40,2 ms em TypeScript e 31,4 a 39,7 ms em Rust. A mediana do combate nessa rodada foi de 15,3 ms em TypeScript e 23,3 ms em Rust. As medições variaram com a carga. Ainda não há ganho consistente de desempenho demonstrado para a partida completa.
 
+## Segunda etapa da migração
+
+O núcleo agora ordena a iniciativa, avança a rodada, verifica a expiração de efeitos e calcula custos de ações, ataques e conjurações. Também calcula absorção por PV temporários, resistência, vulnerabilidade, imunidade e CD de concentração. Para cada magia, o Rust interpreta alcance, área, tempo, duração e progressão uma vez. A interface reutiliza o resultado enquanto a definição estiver carregada. A reserva de recursos prioriza o uso gratuito aplicável, o espaço normal e o espaço de pacto, nessa ordem. A aplicação dos efeitos específicos, a emissão de eventos e a atualização das fichas ainda usam TypeScript.
+
+A fila de caminhos usa cinco faixas de custo e preserva o critério de desempate original. A comparação com TypeScript cobre custos e predecessores em 120 combinações de mapa, orçamento e diagonal, 60 cenários de visão, 81 combinações de turno, 3.888 áreas e a conjuração das 361 magias. Os testes de ações repetem os mesmos sorteios e comparam o estado e os eventos após cada ação. Para as quatro magias impedidas pela regra do domínio, verificam tanto o bloqueio quanto a conjuração com a restrição desativada.
+
+### Medição de CPU em 15/12/2026
+
+Execute `npm run bench:rust`. Para acrescentar o núcleo anterior, guarde o WASM daquela revisão antes de recompilar e rode `node tests/bench.mjs caminho/do/anterior.wasm`. O teste alterna a ordem, aquece os motores por duas rodadas e calcula a mediana de nove lotes. Tempos por chamada, incluindo a comunicação com o módulo, sem desenhar a cena.
+
+| Cálculo | TypeScript | WASM de 7f83a17 | Novo WASM |
+|---|---:|---:|---:|
+| Alcance no mapa aberto de 80 × 80 | 46,66 ms | 80,31 ms | 5,07 ms |
+| Alcance na clareira | 0,98 ms | 1,26 ms | 0,51 ms |
+| Visão na clareira | 2,42 ms | 1,82 ms | 0,12 ms |
+| Visão no templo | 1,27 ms | 1,06 ms | 0,93 ms |
+| Luz na clareira | 0,49 ms | 0,46 ms | 0,08 ms |
+| Análise dos alvos | 0,67 ms | 0,66 ms | 0,15 ms |
+| Passagem de turno | 9,35 µs | — | 9,25 µs |
+| Consulta às 361 magias já carregadas | 1,24 ms | — | 0,064 ms |
+
+O ganho da consulta ao catálogo inclui o cache das definições. A medição exclui a interpretação inicial. O núcleo de produção passou de 186 kB para 271 kB, com 111 kB após gzip na nova versão.
+
+O teste curto em `/tests/visual.html` na Intel UHD, em 640 × 360, registrou 0,000% de pixels acima da tolerância em cada uma das cinco cenas de referência. Com 18 amostras por motor e cena, a mediana da clareira à noite passou de 12,5 ms em TypeScript para 17,9 ms em Rust. Nas demais cenas a diferença entre medianas foi de até 0,1 ms. Repetir o teste longo antes de concluir se há regressão na clareira ou ganho de fluidez geral.
+
 ## Escopo e limites
 
 O núcleo assume o cálculo de grade, trajetos, deslocamento, carga, saltos e ameaças do Mestre do Tabuleiro, visão, luz, dados, parte das decisões de combate, operações do editor, chat, decisões de sessão, validação estrutural dos saves e cálculos visuais. O teste de 55 ações verifica identificação, autorização básica e despacho. A lógica integral das 55 ações ainda depende de código TypeScript.

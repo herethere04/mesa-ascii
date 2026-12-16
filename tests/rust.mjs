@@ -1,19 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { build } from 'vite';
+import { engine, instance } from './runtime.mjs';
 
-await build({ configFile: false, logLevel: 'error', build: {
-  target: 'esnext', lib: { entry: 'tests/engine.ts', formats: ['es'], fileName: () => 'engine.mjs' },
-  outDir: 'node_modules/.mesa-tests', emptyOutDir: false, minify: false
-} });
-// Armazenamento e temporizadores isolados para não tocar nas campanhas do usuário.
-const storage = new Map();
-Object.defineProperty(globalThis, 'localStorage', { value: {
-  getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k)
-} });
-globalThis.window = Object.assign(new EventTarget(), { setInterval, setTimeout, clearInterval, clearTimeout });
-const engine = await import('../node_modules/.mesa-tests/engine.mjs');
-const { instance } = await WebAssembly.instantiate(await readFile('src/rust/mesa_core.wasm'), {});
 const { connect, newDemoCampaign, reachable, pathTo, lightGrid, visionGrid, rangedField, applyIntent } = engine;
 const dm = { isDm: true, playerKey: 'dm' };
 const demo = newDemoCampaign('Teste de névoa e visão');
@@ -327,3 +315,163 @@ for (const c of Object.values(demo.creatures)) {
   ],kind);
 }
 console.log('Carga, movimento, saltos e Xeque-Mate do Mestre do Tabuleiro OK');
+
+// Mapas determinísticos, incluindo vários empates e melhorias de custo na água.
+let seed = 83;
+const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+for (let i=0; i<60; i++) {
+  const {s,sc,a} = arena();
+  const w = 9 + Math.floor(rng()*45), h = 9 + Math.floor(rng()*41);
+  const tiles = Array.from({length:w*h}, () => {
+    const t = rng();
+    return t < .1 ? '#' : t < .35 ? 'w' : 'g';
+  });
+  tiles[a.y*w+a.x]='g';
+  Object.assign(sc,{w,h,tiles:tiles.join('')});
+  const budget = [15,30,60,9999,Infinity][i%5];
+  for (const diagonal of ['5-5-5','5-10-5']) {
+    compare(() => reachable(s,sc.id,a.x,a.y,budget,{...s.rules,diagonal},a.id),'grade '+i+' '+diagonal);
+  }
+  a.senses = [{}, {darkvision:30}, {blindsight:20}, {truesight:25}][i%4];
+  if (i%5===0) a.conditions=['cego'];
+  sc.ambient = ['night','dusk','day'][i%3];
+  a.light = 'torch';
+  compare(()=>visionGrid(s,a),'visão '+i);
+}
+console.log('120 mapas e orçamentos com custos e predecessores idênticos, 60 cenários de visão OK');
+
+function replay(initial, actions, label, value=4) {
+  const original = Math.random;
+  try {
+    Date.now=()=>1770000000000;
+    compare(()=>{
+      let index=0;
+      Math.random=()=>((++index*137)%571)/571;
+      crypto.getRandomValues=buffer=>{buffer.fill(value);return buffer;};
+      const state=structuredClone(initial);
+      return actions.map(step=>{
+        const {intent,context=dm,ok=true}=typeof step==='function'?step(state):step;
+        const r=applyIntent(state,intent,context);
+        assert.equal(r.ok,ok,label+' '+intent.t+' '+r.error);
+        return structuredClone({state,r});
+      });
+    },label);
+  } finally { Math.random=original; crypto.getRandomValues=originalRng; Date.now=originalTime; }
+}
+for (const tie of ['random','dex']) {
+  const {s,a,t,other}=arena();
+  s.rules.initiativeTies=tie;
+  s.rules.groupNpcInitiative=true;
+  a.effects=[{spell:'dodge',name:'Esquiva',by:a.id,ttlStart:true,cond:'esquivando'}];
+  a.conditions=['esquivando'];
+  other.conditions=['inconsciente'];
+  t.effects=[{spell:'s',name:'Luz',by:t.id,ttlOwnEnds:2,ttlEnds:2,cond:'marcado',hp:2}];
+  t.conditions=['marcado'];
+  t.inMist=true;
+  replay(s,[
+    {intent:{t:'dm.startCombat',ids:[a.id,t.id]}},
+    {intent:{t:'dm.addToCombat',id:other.id}},
+    {intent:{t:'dm.addToCombat',id:other.id},ok:false},
+    {intent:{t:'endTurn',id:other.id},context:pc,ok:false},
+    ...Array.from({length:6},()=>({intent:{t:'dm.nextTurn'}})),
+    state=>({intent:{t:'dm.removeCreature',id:state.combat.order[state.combat.turn].creatureId}}),
+    {intent:{t:'dm.nextTurn'}},
+    {intent:{t:'dm.endCombat'}},
+  ],'iniciativa '+tie);
+}
+for (let current=0;current<3;current++) {
+  for (let flags=0;flags<27;flags++) {
+    const {s,a,t,other}=arena();
+    const order = [a,t,other].map((c,j)=>{
+      const state=Math.floor(flags/(3**j))%3;
+      if (state===1) c.conditions=['inconsciente'];
+      if (state===2) c.dead=true;
+      return {creatureId:c.id,initiative:9,roll:7,reactionUsed:true};
+    });
+    s.combat={turn:current,round:2,order,actionUsed:true,bonusUsed:true,movedSquares:10,disengaged:true,attacksMade:2};
+    replay(s,[{intent:{t:'dm.nextTurn'}}],'turno '+current+' '+flags);
+  }
+}
+for (const lethal of [true,false]) {
+  const {s,a,t}=arena();
+  t.tempHp=9; t.maxHp=t.hp=50; t.concentration='bless';
+  t.effects=[{name:'Sono',spell:'sleep',by:a.id,cond:'inconsciente'}];
+  t.conditions=['inconsciente'];
+  s.rules.npcDieAtZero=lethal;
+  replay(s,[-5,-4,-24,-35].map(amount=>({intent:{t:'dm.heal',id:t.id,amount}})),'PV e concentração '+lethal);
+}
+for (const act of ['dash','dodge','disengage','cast','attack']) {
+  const {s,a,t,other}=arena();
+  other.y=3;
+  t.maxHp=t.hp=150;
+  s.combat={turn:0,round:1,order:[a,t].map(c=>({creatureId:c.id,initiative:10,roll:10})),actionUsed:false,bonusUsed:false,movedSquares:0};
+  const intent=act==='cast'?{t:'cast',id:a.id,spell:'guiding_bolt',targets:[t.id],level:1}
+    :act==='attack'?{t:'attack',id:a.id,target:t.id,weapon:0}:{t:'act',id:a.id,act};
+  const uses = act === 'attack' ? engine.attacksPerAction(a) : 1;
+  replay(s,[...Array.from({length:uses},()=>({intent})),{intent,ok:false},
+    {intent:{t:'endTurn',id:a.id},context:pc},{intent,ok:false}],act,14);
+}
+console.log('Iniciativa, 81 combinações de turnos, efeitos, dano, concentração e ações repetidas OK');
+
+const catalog = Object.values(engine.SPELLS);
+assert.ok(catalog.length > 300);
+for (const sp of catalog) {
+  compare(() => ({
+    time: engine.castTime(sp), range: engine.spellRange(sp), kind: engine.spellKind(sp),
+    area: engine.spellArea(sp), mode: engine.targetMode(sp), ttl: engine.spellTtl(sp),
+    friendly: engine.spellFriendly(sp), adds: engine.healAddsMod(sp),
+    progression: Array.from({length:10}, (_, slot) => [
+      engine.maxTargets(sp, slot), engine.spellHeal(sp, slot),
+      ...[1,5,11,17].map(level => engine.spellDamage(sp, {level}, slot)),
+    ]),
+  }), 'perfil de magia '+sp.id);
+}
+console.log(catalog.length+' magias, 10 níveis de espaço e 4 graus de truque OK');
+{
+  const {s,a,t,other} = arena();
+  t.dead = true;
+  other.sceneId = 'outra';
+  a.x = a.y = 4;
+  for (let i=0;i<81;i++) {
+    const id='alvo'+i;
+    s.creatures[id]={id,x:i%9,y:Math.floor(i/9),sceneId:a.sceneId};
+  }
+  for (const shape of ['sphere','cube','line','cone']) {
+    for (const fromSelf of [true,false]) {
+      for (const size of [1,2,3,4,6,12]) {
+        const area = {shape,fromSelf,size};
+        for (let i=0;i<81;i++) {
+          compare(() => engine.areaVictims(s,a,area,i%9,Math.floor(i/9)).map(c=>c.id),JSON.stringify({area,i}));
+        }
+      }
+    }
+  }
+}
+console.log('3.888 áreas de magia com alvos vivos, mortos e de outra cena OK');
+
+for (const sp of catalog) {
+  const {s,a,t,other}=arena();
+  t.x=2;
+  other.y=6;
+  a.level=17;
+  a.spellcasting={...a.spellcasting,slots:Array(9).fill(3),used:Array(9).fill(0),cantrips:[sp.id],spells:[sp.id]};
+  const intent={t:'cast',id:a.id,spell:sp.id,level:sp.level,targets:[t.id],cell:{x:2,y:3}};
+  if (['banishment','plane_shift','gate','astral_projection'].includes(sp.id)) {
+    replay(s,[{intent,ok:false}],'bloqueio do domínio '+sp.id);
+    s.rules.domainMagic=false;
+  }
+  replay(s,[{intent}],'conjuração '+sp.id);
+}
+console.log(catalog.length+' conjurações idênticas em estado e eventos e 4 bloqueios do domínio OK');
+
+for (const pactUsed of [[0,0],undefined]) {
+  const {s,a,t,other}=arena();
+  t.hp=t.maxHp=500;
+  other.y=6;
+  a.freeSpells={guiding_bolt:1};
+  Object.assign(a.spellcasting,{slots:[1,1],used:[0,0],pactSlots:[1,1],pactUsed});
+  const cast=(level,ok=true)=>({intent:{t:'cast',id:a.id,spell:'guiding_bolt',targets:[t.id],level},ok});
+  replay(s,[cast(2),cast(2),cast(2,false),cast(undefined),cast(1),cast(1),cast(1,false)],
+    'espaços, pacto e uso grátis',14);
+}
+console.log('Prioridade de uso grátis, espaço normal e pacto, incluindo fichas antigas OK');

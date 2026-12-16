@@ -19,6 +19,70 @@ pub fn buffer<F: FnOnce(&mut [f64])>(f: F) {
     BUFFER.with(|b| f(&mut b.borrow_mut()))
 }
 
+// Fila de Dial. Os passos custam 1, 2 ou 4 unidades de cinco pés. Portanto
+// apenas cinco distâncias consecutivas podem estar abertas. Em cada faixa,
+// um bit indica a posição no vetor, preservando o desempate por swap_remove.
+#[derive(Default)]
+struct Frontier {
+    nodes: Vec<usize>,
+    masks: Vec<[u64; 5]>,
+    level: usize,
+}
+
+impl Frontier {
+    fn bucket(cost: f64) -> usize {
+        (cost as usize / 5) % 5
+    }
+
+    fn insert(&mut self, node: usize, old: f64, new: f64) {
+        let to = Self::bucket(new);
+        if old.is_finite() {
+            // A implementação original enfileira de novo ao encurtar o caminho.
+            // Cada posição existente também passa a considerar o novo custo.
+            let from = Self::bucket(old);
+            for (word, masks) in self.masks.iter_mut().enumerate() {
+                let mut bits = masks[from];
+                while bits != 0 {
+                    let offset = bits.trailing_zeros() as usize;
+                    if self.nodes[word * 64 + offset] == node {
+                        masks[from] &= !(1 << offset);
+                        masks[to] |= 1 << offset;
+                    }
+                    bits &= bits - 1;
+                }
+            }
+        }
+        let i = self.nodes.len();
+        if i / 64 == self.masks.len() {
+            self.masks.push([0; 5]);
+        }
+        self.masks[i / 64][to] |= 1 << (i % 64);
+        self.nodes.push(node);
+    }
+
+    fn pop(&mut self, cost: &[f64]) -> Option<usize> {
+        let last = self.nodes.len().checked_sub(1)?;
+        loop {
+            let k = self.level % 5;
+            for word in 0..=last / 64 {
+                let mask = self.masks[word][k];
+                if mask == 0 {
+                    continue;
+                }
+                let index = word * 64 + mask.trailing_zeros() as usize;
+                self.masks[word][k] = mask & (mask - 1);
+                if index != last {
+                    let moved = Self::bucket(cost[self.nodes[last]]);
+                    self.masks[last / 64][moved] &= !(1 << (last % 64));
+                    self.masks[word][moved] |= 1 << (index % 64);
+                }
+                return Some(self.nodes.swap_remove(index));
+            }
+            self.level += 1;
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn reach(w: usize, h: usize, start: usize, budget: f64, alternate: bool) {
     buffer(|b| {
@@ -31,16 +95,9 @@ pub extern "C" fn reach(w: usize, h: usize, start: usize, budget: f64, alternate
         cost.fill(f64::INFINITY);
         prev.fill(-1.);
         cost[2 * start] = 0.;
-        let mut open = vec![2 * start];
-        // Empates e ordem da vizinhança idênticos ao motor original.
-        while !open.is_empty() {
-            let mut best = 0;
-            for i in 1..open.len() {
-                if cost[open[i]] < cost[open[best]] {
-                    best = i;
-                }
-            }
-            let v = open.swap_remove(best);
+        let mut open = Frontier::default();
+        open.insert(2 * start, f64::INFINITY, 0.);
+        while let Some(v) = open.pop(cost) {
             let tile = v / 2;
             let (x, y) = (tile % w, tile / w);
             for (dx, dy) in [
@@ -71,9 +128,9 @@ pub extern "C" fn reach(w: usize, h: usize, start: usize, budget: f64, alternate
                 let step = if flip && v % 2 == 1 { 10. } else { 5. };
                 let total = cost[v] + step * if cells[i] == 3. { 2. } else { 1. };
                 if total <= budget && total < cost[next] {
+                    open.insert(next, cost[next], total);
                     cost[next] = total;
                     prev[next] = v as f64;
-                    open.push(next);
                 }
             }
         }
@@ -173,6 +230,7 @@ pub extern "C" fn illuminate(w: usize, h: usize, ambient: f64) {
         if ambient >= 2. {
             return;
         }
+        let clear = !map.contains(&1.);
         for l in lamps.chunks_exact(4) {
             let (x, y) = (l[0] as usize, l[1] as usize);
             if x >= w || y >= h {
@@ -185,7 +243,7 @@ pub extern "C" fn illuminate(w: usize, h: usize, ambient: f64) {
                     let i = row * w + col;
                     let d = distance(w, a, i) as f64;
                     let v = if d <= l[2] { 2. } else { 1. };
-                    if v > light[i] && visible(map, w, a, i) {
+                    if v > light[i] && (clear || visible(map, w, a, i)) {
                         light[i] = v
                     }
                 }
@@ -194,6 +252,25 @@ pub extern "C" fn illuminate(w: usize, h: usize, ambient: f64) {
     })
 }
 
+fn perception(light: f64, d: usize, blind: bool, dark: usize, truth: usize, sense: usize) -> f64 {
+    let dv = dark > 0 && d <= dark;
+    let seen = if blind {
+        0
+    } else if light == 2. || (truth > 0 && d <= truth) || (light == 1. && dv) {
+        3
+    } else if light == 1. {
+        2
+    } else if dv {
+        1
+    } else {
+        0
+    };
+    if d <= sense {
+        seen.max(2) as f64
+    } else {
+        seen as f64
+    }
+}
 #[no_mangle]
 pub extern "C" fn vision(
     w: usize,
@@ -210,28 +287,15 @@ pub extern "C" fn vision(
             light.fill(0.);
             return;
         }
+        let clear = !map.contains(&1.);
         for (i, l) in light.iter_mut().enumerate() {
             let d = distance(w, a, i);
-            if !visible(map, w, a, i) {
-                *l = 0.;
-                continue;
-            }
-            let dv = dark > 0 && d <= dark;
-            let mut v = if blind {
-                0
-            } else if *l == 2. || (truth > 0 && d <= truth) || (*l == 1. && dv) {
-                3
-            } else if *l == 1. {
-                2
-            } else if dv {
-                1
+            let v = perception(*l, d, blind, dark, truth, sense);
+            *l = if v != 0. && (clear || visible(map, w, a, i)) {
+                v
             } else {
-                0
+                0.
             };
-            if d == 0 || d <= sense {
-                v = v.max(2)
-            }
-            *l = v as f64;
         }
     })
 }

@@ -226,6 +226,10 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+### 2026-12-16: migração do núcleo para Rust
+- Migrados cálculos de trajetos, iniciativa, turnos, combate e magias para Rust/WASM, preservando o caminho TypeScript de compatibilidade.
+- Testados movimentos, visão, ataques, sessões, 361 conjurações e 3.888 áreas de magia. Build de produção concluído.
+- A migração do motor visual e das regras restantes continua pendente.
 ### 2026-12-03: fase 1 + polimento visual
 - Criada a base: menu, saves, cenas, grade, iniciativa, inventário, baús, NPCs, roubo, regras da casa.
 - Testado no navegador: turnos, ataque/erro, morte de NPC e saque, equipar/comer, troca de cena.

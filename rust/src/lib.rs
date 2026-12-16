@@ -3,6 +3,8 @@
 mod actions;
 mod board;
 mod character;
+mod combat;
 mod dice;
+mod magic;
 mod motion;
 mod session;

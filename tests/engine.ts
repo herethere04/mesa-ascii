@@ -12,3 +12,5 @@ export { makeLocalTransport } from '../src/net/transport';
 export { roll, d20 } from '../src/game/dice';
 export { carriedKg, capacity, loadOf } from '../src/game/carga';
 export { leapCells, threatened, checkmateVictims } from '../src/game/tabuleiro';
+export * from '../src/game/magia';
+export { SPELLS } from '../src/game/dnd/dados';

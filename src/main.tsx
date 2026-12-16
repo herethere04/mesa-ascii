@@ -15,7 +15,12 @@ async function start() {
       const load = modules['./rust/mesa_core.wasm'];
       if (!load) throw new Error('Execute npm run build:rust para ativar o Rust.');
       const init = await load();
-      connect(await init());
+      const wasm = await init();
+      // O predev pode encontrar um binário local de uma versão anterior.
+      if (typeof wasm.exports.spell_resource !== 'function' || typeof wasm.exports.advance_turn !== 'function') {
+        throw new Error('Núcleo Rust desatualizado. Execute npm run build:rust.');
+      }
+      connect(wasm);
     } catch (error) {
       console.warn('WebAssembly indisponível. Usando o motor TypeScript.', error);
     }

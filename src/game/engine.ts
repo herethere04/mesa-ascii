@@ -168,14 +168,18 @@ const why = (note: string) => note.replace(/^\s*\(|\)\s*$/g, '').replace(/\)\s*\
 
 function adjustDamage(t: Creature, amount: number, type: string): [number, string] {
   const has = (list?: string[]) => !!list?.some((x) => x.trim().toLowerCase() === type.toLowerCase());
-  if (t.stat && has(t.stat.immune)) return [0, ' (imune)'];
-  if (t.stat && has(t.stat.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
-  if (t.stat && has(t.stat.vulnerable)) return [amount * 2, ' (vulnerável: dobro)'];
-  if (has(t.resist)) return [Math.floor(amount / 2), ' (resistente: metade)'];
+  const immune = has(t.stat?.immune), resistant = has(t.stat?.resist), vulnerable = has(t.stat?.vulnerable);
+  const other = has(t.resist);
+  const adjust = (defense = false) => core ? core.mitigate(amount, immune, resistant, vulnerable, other || defense)
+    : immune ? 0 : resistant ? Math.floor(amount / 2) : vulnerable ? amount*2 : Math.floor(amount / 2);
+  if (immune) return [adjust(), ' (imune)'];
+  if (resistant) return [adjust(), ' (resistente: metade)'];
+  if (vulnerable) return [adjust(), ' (vulnerável: dobro)'];
+  if (other) return [adjust(), ' (resistente: metade)'];
   const fx = t.effects?.find((e) => has(e.resist));
-  if (fx) return [Math.floor(amount / 2), ` (resistente por ${fx.name}: metade)`];
+  if (fx) return [adjust(true), ` (resistente por ${fx.name}: metade)`];
   const worn = activeWorn(t).find((d) => has(d.resist));
-  if (worn) return [Math.floor(amount / 2), ` (resistente pelo ${worn.name}: metade)`];
+  if (worn) return [adjust(true), ` (resistente pelo ${worn.name}: metade)`];
   return [amount, ''];
 }
 
@@ -203,16 +207,14 @@ function giftNat1(s: GameState, c: Creature, events: GameEvent[]) {
 function spend(s: GameState, ctx: Ctx, c: Creature, what: 'action' | 'bonus'): string | null {
   const cb = s.combat;
   if (!cb || !cb.order.some((o) => o.creatureId === c.id)) return null;
-  // vale também para o mestre: monstro na iniciativa só age na própria vez, uma ação por turno
-  if (!isTurnOf(s, c.id)) return ctx.isDm ? `Não é a vez de ${c.name}.` : 'Não é o seu turno.';
-  if (what === 'action') {
-    if (cb.actionUsed) return `${ctx.isDm ? c.name : 'Você'} já usou a ação neste turno.`;
-    cb.actionUsed = true;
-    cb.attacksLeft = 0;
-  } else {
-    if (cb.bonusUsed) return `${ctx.isDm ? c.name : 'Você'} já usou a ação bônus neste turno.`;
-    cb.bonusUsed = true;
-  }
+  const turn = isTurnOf(s, c.id), bonus = what === 'bonus';
+  const error = core ? core.spend_action(turn, bonus, cb.actionUsed, cb.bonusUsed)
+    : !turn ? 1 : !bonus && cb.actionUsed ? 2 : bonus && cb.bonusUsed ? 3 : 0;
+  if (error === 1) return ctx.isDm ? `Não é a vez de ${c.name}.` : 'Não é o seu turno.';
+  if (error === 2) return `${ctx.isDm ? c.name : 'Você'} já usou a ação neste turno.`;
+  if (error === 3) return `${ctx.isDm ? c.name : 'Você'} já usou a ação bônus neste turno.`;
+  if (bonus) cb.bonusUsed = true;
+  else { cb.actionUsed = true; cb.attacksLeft = 0; }
   return null;
 }
 
@@ -299,8 +301,25 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
 }
 
 /** Ordena por iniciativa; empate: maior Destreza (regra padrão) e, se ainda empatar, sorteio fixo. */
-function sortOrder(s: GameState, order: Combatant[]) {
+function sortOrder(s: GameState, order: Combatant[], current = -1) {
   const tie = new Map(order.map((o) => [o.creatureId, Math.random()]));
+  if (core) {
+    const n = order.length;
+    const data = numbers(5 * n);
+    for (let i = 0; i < n; i++) {
+      const entry = order[i], actor = s.creatures[entry.creatureId];
+      data[i*4] = entry.initiative;
+      data[i*4+1] = actor?.abilities.dex ?? 0;
+      data[i*4+2] = tie.get(entry.creatureId) ?? 0;
+      data[i*4+3] = Number(actor?.conditions.includes('inconsciente') ?? false);
+    }
+    const turn = core.initiative(s.rules.initiativeTies === 'dex', current);
+    const result = numbers(5 * n);
+    const previous = order.slice();
+    for (let i = 0; i < n; i++) order[i] = previous[result[n*4+i]];
+    return turn;
+  }
+  const active = order[current];
   order.sort((a, b) => {
     if (b.initiative !== a.initiative) return b.initiative - a.initiative;
     if (s.rules.initiativeTies === 'dex') {
@@ -309,6 +328,8 @@ function sortOrder(s: GameState, order: Combatant[]) {
     }
     return (tie.get(b.creatureId) ?? 0) - (tie.get(a.creatureId) ?? 0);
   });
+  return current < 0 ? Math.max(0, order.findIndex(o => !s.creatures[o.creatureId].conditions.includes('inconsciente')))
+    : Math.max(0, order.indexOf(active));
 }
 
 function initEvent(c: Creature, o: Combatant): GameEvent {
@@ -331,13 +352,10 @@ function startCombat(s: GameState, ids: string[], events: GameEvent[]) {
     const init = r + mod(abilityScore(c, 'dex'));
     return { creatureId: c.id, initiative: init, roll: r };
   });
-  sortOrder(s, order);
-  s.combat = { round: 1, turn: 0, order, movedSquares: 0, actionUsed: false, bonusUsed: false };
+  const turn = sortOrder(s, order);
+  s.combat = { round: 1, turn, order, movedSquares: 0, actionUsed: false, bonusUsed: false };
   log(s, 'combat', `⚔ COMBATE! Iniciativa: ${order.map((o) => `${s.creatures[o.creatureId].name} ${o.initiative} (d20 ${o.roll}${fmtMod(mod(s.creatures[o.creatureId].abilities.dex))})`).join(' · ')}`);
   for (const o of order) events.push(initEvent(s.creatures[o.creatureId], o));
-  // começa por quem pode agir (pula inconscientes)
-  const first = order.findIndex((o) => !s.creatures[o.creatureId].conditions.includes('inconsciente'));
-  s.combat.turn = Math.max(0, first);
   announceTurn(s, events);
 }
 
@@ -353,17 +371,34 @@ function nextTurn(s: GameState, events: GameEvent[]) {
   if (!cb) return;
   // tira mortos e removidos sem perder de vista quem estava na vez
   const curId = cb.order[cb.turn]?.creatureId;
-  const before = cb.order.slice(0, cb.turn + 1).map((o) => o.creatureId);
-  cb.order = cb.order.filter((o) => s.creatures[o.creatureId] && !s.creatures[o.creatureId].dead);
-  if (!cb.order.length) { s.combat = null; log(s, 'combat', 'Fim do combate (ninguém restou).'); return; }
-  const idx = cb.order.findIndex((o) => o.creatureId === curId);
-  // se quem estava na vez saiu, o "atual" passa a ser o último que já tinha agido antes dele
-  cb.turn = idx >= 0 ? idx : cb.order.filter((o) => before.includes(o.creatureId)).length - 1;
-  for (let i = 0; i < cb.order.length; i++) {
-    cb.turn++;
-    if (cb.turn >= cb.order.length) { cb.turn = 0; cb.round++; }
-    const c = s.creatures[cb.order[cb.turn].creatureId];
-    if (c && !c.conditions.includes('inconsciente')) break;
+  if (core) {
+    const n = cb.order.length;
+    const data = numbers(n*2 + 3);
+    for (let i = 0; i < n; i++) {
+      const c = s.creatures[cb.order[i].creatureId];
+      data[i] = !c || c.dead ? 0 : c.conditions.includes('inconsciente') ? 1 : 2;
+    }
+    const remaining = core.advance_turn(cb.turn, cb.round);
+    if (!remaining) { s.combat = null; log(s, 'combat', 'Fim do combate (ninguém restou).'); return; }
+    if (remaining !== n) {
+      for (let i = 0; i < remaining; i++) cb.order[i] = cb.order[data[n+i]];
+      cb.order.length = remaining;
+    }
+    cb.turn = data[2*n];
+    cb.round = data[2*n+1];
+  } else {
+    const before = cb.order.slice(0, cb.turn + 1).map((o) => o.creatureId);
+    cb.order = cb.order.filter((o) => s.creatures[o.creatureId] && !s.creatures[o.creatureId].dead);
+    if (!cb.order.length) { s.combat = null; log(s, 'combat', 'Fim do combate (ninguém restou).'); return; }
+    const idx = cb.order.findIndex((o) => o.creatureId === curId);
+    // se quem estava na vez saiu, o "atual" passa a ser o último que já tinha agido antes dele
+    cb.turn = idx >= 0 ? idx : cb.order.filter((o) => before.includes(o.creatureId)).length - 1;
+    for (let i = 0; i < cb.order.length; i++) {
+      cb.turn++;
+      if (cb.turn >= cb.order.length) { cb.turn = 0; cb.round++; }
+      const c = s.creatures[cb.order[cb.turn].creatureId];
+      if (c && !c.conditions.includes('inconsciente')) break;
+    }
   }
   cb.movedSquares = 0;
   cb.actionUsed = false;
@@ -381,11 +416,38 @@ function nextTurn(s: GameState, events: GameEvent[]) {
   // efeitos que acabam quando o turno de alguém termina ou começa
   const ended = curId ? s.creatures[curId] : undefined;
   const started = currentCombatant(s);
-  for (const o of Object.values(s.creatures)) {
-    for (const e of [...(o.effects ?? [])]) {
-      if (ended && e.by === ended.id && e.ttlEnds !== undefined && --e.ttlEnds <= 0) dropEffect(o, e);
-      else if (ended && o.id === ended.id && e.ttlOwnEnds !== undefined && --e.ttlOwnEnds <= 0) dropEffect(o, e);
-      else if (started && e.by === started.id && e.ttlStart) dropEffect(o, e);
+  if (core) {
+    const timed: { owner: Creature; effect: Effect }[] = [];
+    for (const owner of Object.values(s.creatures)) {
+      if (!owner.effects?.length) continue;
+      for (const effect of owner.effects) {
+        if ((ended && (effect.by === ended.id || owner === ended)) ||
+            (started && effect.by === started.id && effect.ttlStart)) timed.push({ owner, effect });
+      }
+    }
+    if (timed.length) {
+      const data = numbers(3 * timed.length);
+      timed.forEach(({ owner, effect: e }, i) => {
+        data[3*i] = ended && e.by === ended.id ? e.ttlEnds ?? -1 : -1;
+        data[3*i+1] = ended && owner === ended ? e.ttlOwnEnds ?? -1 : -1;
+        data[3*i+2] = Number(!!started && e.by === started.id && !!e.ttlStart);
+      });
+      core.expire_effects();
+      timed.forEach(({ owner, effect: e }, i) => {
+        if (data[3*i+2]) dropEffect(owner, e);
+        else {
+          if (data[3*i] >= 0) e.ttlEnds = data[3*i];
+          if (data[3*i+1] >= 0) e.ttlOwnEnds = data[3*i+1];
+        }
+      });
+    }
+  } else {
+    for (const o of Object.values(s.creatures)) {
+      for (const e of [...(o.effects ?? [])]) {
+        if (ended && e.by === ended.id && e.ttlEnds !== undefined && --e.ttlEnds <= 0) dropEffect(o, e);
+        else if (ended && o.id === ended.id && e.ttlOwnEnds !== undefined && --e.ttlOwnEnds <= 0) dropEffect(o, e);
+        else if (started && e.by === started.id && e.ttlStart) dropEffect(o, e);
+      }
     }
   }
   announceTurn(s, events);
@@ -416,30 +478,47 @@ function leaveCombat(s: GameState, id: string, events: GameEvent[]) {
 }
 
 function damage(s: GameState, target: Creature, amount: number, events: GameEvent[], crit: boolean) {
-  // PV temporários absorvem primeiro
-  if (target.tempHp && amount > 0) {
-    const soak = Math.min(target.tempHp, amount);
-    target.tempHp -= soak;
-    log(s, 'combat', `${target.name} perde ${soak} PV temporários${target.tempHp ? ` (restam ${target.tempHp})` : ''}.`);
-    amount -= soak;
-    if (amount <= 0) { events.push({ k: 'hit', id: target.id, amount: 0, crit }); return; }
+  let health = 0, concentration = 0;
+  if (core) {
+    const data = numbers(5);
+    core.injury(target.hp, target.tempHp ?? 0, amount, !!(target.kind === 'npc' && s.rules.npcDieAtZero), !!target.concentration);
+    const soak = data[0];
+    amount = data[1];
+    target.hp = data[2];
+    concentration = data[3];
+    health = data[4];
+    if (soak > 0) {
+      target.tempHp = (target.tempHp ?? 0) - soak;
+      log(s, 'combat', `${target.name} perde ${soak} PV temporários${target.tempHp ? ` (restam ${target.tempHp})` : ''}.`);
+    }
+    events.push({ k: 'hit', id: target.id, amount, crit });
+    if (soak > 0 && !amount) return;
+  } else {
+    // PV temporários absorvem primeiro
+    if (target.tempHp && amount > 0) {
+      const soak = Math.min(target.tempHp, amount);
+      target.tempHp -= soak;
+      log(s, 'combat', `${target.name} perde ${soak} PV temporários${target.tempHp ? ` (restam ${target.tempHp})` : ''}.`);
+      amount -= soak;
+      if (amount <= 0) { events.push({ k: 'hit', id: target.id, amount: 0, crit }); return; }
+    }
+    target.hp = Math.max(0, target.hp - amount);
+    events.push({ k: 'hit', id: target.id, amount, crit });
   }
-  target.hp = Math.max(0, target.hp - amount);
-  events.push({ k: 'hit', id: target.id, amount, crit });
   // Sono: o dano acorda
   for (const e of [...(target.effects ?? [])]) if (e.spell === 'sleep' && amount > 0) { dropEffect(target, e); log(s, 'combat', `${target.name} acorda com o golpe.`); }
   if (target.concentration && amount > 0) {
-    if (target.hp <= 0) endConcentration(s, target, 'caiu');
+    if (core ? concentration < 0 : target.hp <= 0) endConcentration(s, target, 'caiu');
     else {
       // teste de Constituição para manter a concentração: CD 10 ou metade do dano
-      const dc = Math.max(10, Math.floor(amount / 2)), b = saveBonus(target, 'con') - stressPen(s, target), r = d20(), tot = r.value + b;
+      const dc = core ? concentration : Math.max(10, Math.floor(amount / 2)), b = saveBonus(target, 'con') - stressPen(s, target), r = d20(), tot = r.value + b;
       if (r.value === 1) giftNat1(s, target, events);
       log(s, 'combat', `${target.name} testa a concentração: ${r.value}${fmtMod(b)} = ${tot} vs CD ${dc}.`);
       if (tot < dc) endConcentration(s, target, 'falhou no teste de Constituição');
     }
   }
-  if (target.hp > 0) return;
-  if (target.kind === 'npc' && s.rules.npcDieAtZero) {
+  if (core ? health === 0 : target.hp > 0) return;
+  if (core ? health === 2 : target.kind === 'npc' && s.rules.npcDieAtZero) {
     target.dead = true;
     target.conditions = ['morto'];
     log(s, 'combat', `☠ ${target.name} morreu.`);
@@ -721,11 +800,14 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (offhand) {
         // Combater com Duas Armas: ação bônus, depois de atacar com a arma leve da outra mão
         if (!offhandReady(a)) return fail(dualWielder(a) ? 'Para atacar com a outra mão, empunhe uma arma corpo a corpo em cada mão.' : 'Para atacar com a outra mão, empunhe duas armas leves de corpo a corpo.');
-        if (cb) {
-          if (!cb.lightAttack) return fail('Primeiro ataque com a arma da mão direita (ação de Ataque).');
-          if (cb.bonusUsed) return fail('Você já usou sua ação bônus neste turno.');
-        }
-      } else if (cb && cb.actionUsed && !(cb.attacksLeft ?? 0)) return fail(`${ctx.isDm ? a.name : 'Você'} já usou a ação neste turno.`);
+      }
+      if (cb) {
+        const cost = core ? core.attack_cost(offhand, !!cb.lightAttack, cb.bonusUsed, cb.actionUsed, cb.attacksLeft ?? 0)
+          : offhand ? (!cb.lightAttack ? 1 : cb.bonusUsed ? 2 : 0) : cb.actionUsed && !cb.attacksLeft ? 3 : 0;
+        if (cost === 1) return fail('Primeiro ataque com a arma da mão direita (ação de Ataque).');
+        if (cost === 2) return fail('Você já usou sua ação bônus neste turno.');
+        if (cost === 3) return fail(`${ctx.isDm ? a.name : 'Você'} já usou a ação neste turno.`);
+      }
       const scare = a.effects?.find((e) => e.noAttack === t.id);
       if (scare) return fail(`${a.name} está intimidado (${scare.name}) e não consegue atacar ${t.name} agora.`);
       const info = attackInfo(a, intent.weapon ?? 'main');
@@ -800,8 +882,10 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (offhand) cb.bonusUsed = true;
         else {
           // Ataque Extra: a ação de Ataque dá mais de um golpe
-          if (!cb.actionUsed) { cb.actionUsed = true; cb.attacksLeft = attacksPerAction(a) - 1; }
-          else cb.attacksLeft = Math.max(0, (cb.attacksLeft ?? 0) - 1);
+          const perAction = cb.actionUsed ? 0 : attacksPerAction(a);
+          cb.attacksLeft = core ? core.attacks_left(cb.actionUsed, cb.attacksLeft ?? 0, perAction)
+            : cb.actionUsed ? Math.max(0, (cb.attacksLeft ?? 0) - 1) : perAction - 1;
+          cb.actionUsed = true;
           const w = item(a.equipment.mainHand);
           if (!a.stat?.attacks.length && twfWeapon(a, w)) cb.lightAttack = true;
         }
@@ -1235,7 +1319,17 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const time = castTime(sp);
       const inFight = !!s.combat && s.combat.order.some((o) => o.creatureId === c.id);
       const cb = inFight && isTurnOf(s, c.id) ? s.combat : null;
-      if (inFight) {
+      if (inFight && core) {
+        const code = time === 'long' ? 3 : time === 'reaction' ? 2 : time === 'bonus' ? 1 : 0;
+        const error = core.cast_cost(code, !!cb, sp.level > 0, !!cb?.actionUsed, !!cb?.bonusUsed, !!cb?.leveledSpell, !!cb?.bonusSpell);
+        if (error === 1) return fail(`${sp.name} leva ${sp.castingTime}: não dá no meio do combate.`);
+        if (error === 2) return fail(ctx.isDm ? `Não é a vez de ${c.name}.` : 'Não é o seu turno.');
+        if (error === 3) return fail('Depois de uma magia de 1º nível ou mais na ação, não dá para conjurar outra na ação bônus.');
+        if (error === 4) return fail('Depois de uma magia de ação bônus, neste turno só dá para conjurar um truque.');
+        if (error === 5) return fail('Você já conjurou uma magia de ação bônus.');
+        if (error === 6) return fail('Você já usou sua ação neste turno.');
+        if (error === 7) return fail('Você já usou sua ação bônus neste turno.');
+      } else if (inFight) {
         if (time === 'long') return fail(`${sp.name} leva ${sp.castingTime}: não dá no meio do combate.`);
         if (time !== 'reaction' && !cb) return fail(ctx.isDm ? `Não é a vez de ${c.name}.` : 'Não é o seu turno.');
         if (cb) {
@@ -1254,15 +1348,24 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       }
       // magia grátis (linhagem, Dom Sombrio): uma vez por descanso longo, sem espaço
       const freeLeft = sp.level > 0 && c.freeSpells?.[sp.id] ? c.freeSpells[sp.id] - (c.used?.[`free:${sp.id}`] ?? 0) : 0;
-      const useFree = freeLeft > 0 && (!intent.level || intent.level === sp.level);
-      // espaço de magia
+      // Reserva o recurso. O consumo só acontece depois de validar a mira.
       const L = sp.level === 0 ? 0 : Math.max(sp.level, intent.level ?? sp.level);
+      const i = L - 1;
+      let useFree: boolean;
       let slot: { level: number; pact: boolean } | undefined;
-      if (L > 0 && !useFree) {
-        const opts = slotChoices(c, sp.level).filter((o) => o.level === L && o.left > 0);
-        slot = opts.find((o) => !o.pact) ?? opts[0];
-        if (!slot) return fail(`Sem espaços de magia de ${L}º nível. Descanse para recuperar.`);
+      if (core) {
+        const source = core.spell_resource(sp.level, intent.level ?? 0, freeLeft,
+          sc.slots[i] ?? 0, sc.used[i] ?? 0, sc.pactSlots?.[i] ?? 0, sc.pactUsed?.[i] ?? 0);
+        useFree = source === 2;
+        if (source === 3 || source === 4) slot = { level: L, pact: source === 4 };
+      } else {
+        useFree = freeLeft > 0 && (!intent.level || intent.level === sp.level);
+        if (L > 0 && !useFree) {
+          const opts = slotChoices(c, sp.level).filter((o) => o.level === L && o.left > 0);
+          slot = opts.find((o) => !o.pact) ?? opts[0];
+        }
       }
+      if (L > 0 && !useFree && !slot) return fail(`Sem espaços de magia de ${L}º nível. Descanse para recuperar.`);
       // alvos
       const mode = targetMode(sp);
       const range = spellRange(sp);
@@ -1305,8 +1408,10 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (time === 'bonus') { cb.bonusUsed = true; cb.bonusSpell = true; }
       }
       if (slot) {
-        if (slot.pact) sc.pactUsed![slot.level - 1] = (sc.pactUsed![slot.level - 1] ?? 0) + 1;
-        else sc.used[slot.level - 1] = (sc.used[slot.level - 1] ?? 0) + 1;
+        if (slot.pact) {
+          const used = sc.pactUsed ??= [];
+          used[slot.level - 1] = (used[slot.level - 1] ?? 0) + 1;
+        } else sc.used[slot.level - 1] = (sc.used[slot.level - 1] ?? 0) + 1;
       }
       // animação: vai antes dos dados da magia
       const center = mode === 'area' ? picked[0] : mode === 'creature' ? victims[0] : null;
@@ -1798,11 +1903,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (!s.combat || !c) return fail('Sem combate.');
       if (s.combat.order.some((o) => o.creatureId === c.id)) return fail('Já está no combate.');
       const r = rnd(20), init = r + mod(abilityScore(c, 'dex'));
-      const cur = s.combat.order[s.combat.turn];
       const entry = { creatureId: c.id, initiative: init, roll: r };
       s.combat.order.push(entry);
-      sortOrder(s, s.combat.order);
-      s.combat.turn = Math.max(0, s.combat.order.indexOf(cur));
+      s.combat.turn = sortOrder(s, s.combat.order, s.combat.turn);
       log(s, 'combat', `${c.name} entra no combate com iniciativa ${init}.`);
       events.push(initEvent(c, entry));
       return { ok: true, events };

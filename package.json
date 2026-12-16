@@ -11,6 +11,7 @@
     "pretest:rust": "npm run build:rust",
     "build:gpu": "node scripts/build-gpu.mjs",
     "build:rust": "node scripts/build-rust.mjs",
+    "bench:rust": "npm run build:rust && node tests/bench.mjs",
     "test:rust": "node tests/rust.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
