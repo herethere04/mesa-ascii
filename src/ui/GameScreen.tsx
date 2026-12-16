@@ -81,8 +81,9 @@ export function GameScreen() {
     const un3 = shownEvents.on((e) => {
       if (e.k === 'move') r.animateMove(e.id, e.path);
       else if (e.k === 'hit') r.hit(e.id, e.amount, e.crit);
-      else if (e.k === 'miss') r.floatText(e.id, 'errou', 'miss');
-      else if (e.k === 'attack') r.lunge(e.id, e.target);
+      else if (e.k === 'miss') r.miss(e.id);
+      else if (e.k === 'heal') r.heal(e.id, e.amount);
+      else if (e.k === 'attack') fxClock.impact = r.lunge(e.id, e.target, fxClock.next);
       else if (e.k === 'spell') fxClock.impact = r.spellFx(e);
       else if (e.k === 'openLoot') ui.set({ lootId: e.container });
       else if (e.k === 'combatPrompt' && app.get().role === 'dm') ui.set({ panel: 'combatStart', combatPreselect: e.ids });

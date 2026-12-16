@@ -138,7 +138,12 @@ fn decide(input: &V, dm: bool) -> V {
                 object! {damage:-amount,message:format!("{who}: {amount} PV ({next}/{max}).")}
             } else {
                 let next = (hp + amount).min(max);
-                object! {health:next,revive:next>0.,message:format!("{who}: +{amount} PV ({next}/{max}).")}
+                let mut out = object! {health:next,revive:next>0.,message:format!("{who}: +{amount} PV ({next}/{max}).")};
+                // número verde na tela
+                if next > hp {
+                    out["event"] = object! {k:"heal",id:i["id"].clone(),amount:next-hp};
+                }
+                out
             }
         }
         "carryAspect" => {

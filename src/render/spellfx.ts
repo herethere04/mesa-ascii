@@ -345,8 +345,9 @@ export class SpellFx {
     this.flashes.push({ l, start: this.time.value + delay, dur, peak });
   }
 
-  /** Dispara o efeito de uma magia. Devolve o ponto para onde o conjurador deve olhar. */
-  play(e: SpellEvent, env: FxEnv): { face: THREE.Vector3 | null; impact: number } {
+  /** Dispara o efeito de uma magia. Devolve o ponto para onde o conjurador deve olhar.
+   *  `own`: a magia tem efeito próprio (terra, earthfx.ts); aqui fica só a canalização na mão. */
+  play(e: SpellEvent, env: FxEnv, own?: { face: THREE.Vector3 | null; impact: number } | null): { face: THREE.Vector3 | null; impact: number } {
     const sp = SPELL[e.spell];
     const cv = env.get(e.id);
     if (!sp || !cv) return { face: null, impact: 0 };
@@ -373,6 +374,7 @@ export class SpellFx {
     const ground = (p: THREE.Vector3) => p.clone().setY(0);
 
     this.add({ mode: M.channel, delay: 0, dur: CHANNEL + 0.05, a: hand, col, size: 2.2 });
+    if (own) return own;
 
     const proj = (to: THREE.Vector3, delay: number, curve: number, miss: boolean) => {
       const d = to.distanceTo(hand), travel = Math.min(0.75, 0.42 + d * 0.03);

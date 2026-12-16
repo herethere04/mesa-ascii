@@ -18,11 +18,15 @@ const T = {
 const AFTER_IMPACT_MS = 1400;
 /** Depois que o painel dos dados some: pausa para a mesa olhar o mapa antes do golpe/magia. */
 const BEFORE_ANIM_MS = 700;
-/** Golpe de arma: do começo do avanço até acertar o alvo. */
+/** Golpe de arma sem o braço (avanço genérico): do começo do avanço até acertar o alvo. */
 const LUNGE_MS = 330;
 
-/** A tela informa aqui, ao tocar a animação de uma magia, quanto falta para ela atingir o alvo (s). */
-export const fxClock = { impact: 0 };
+/**
+ * A tela informa aqui, ao tocar a animação de uma magia ou de um golpe com o braço, quanto falta
+ * para ela atingir o alvo (s). `next` é o evento que vem logo depois do golpe (acerto/erro): o
+ * golpe crítico já nasce com os dois cortes.
+ */
+export const fxClock: { impact: number; next: GameEvent | null } = { impact: 0, next: null };
 /** Se algo travar, a tela volta ao estado atual depois disso. */
 const SAFETY_MS = 20000;
 
@@ -119,7 +123,7 @@ const isInit = (e: GameEvent | undefined): e is DiceEv => e?.k === 'dice' && e.g
 /** Golpes e magias guardados até os dados da ação pararem. */
 let pending: GameEvent[] = [];
 /** Toca os golpes/magias guardados e espera até atingirem o alvo. */
-async function playPending() {
+async function playPending(next: GameEvent | null = null) {
   if (!pending.length) return false;
   const list = pending;
   pending = [];
@@ -129,11 +133,13 @@ async function playPending() {
     await sleep(BEFORE_ANIM_MS);
   }
   let ms = 0;
+  fxClock.next = next;
   for (const e of list) {
     fxClock.impact = 0;
     shownEvents.emit(e);
-    ms = Math.max(ms, e.k === 'spell' ? (fxClock.impact ? fxClock.impact * 1000 : 900) : LUNGE_MS);
+    ms = Math.max(ms, fxClock.impact ? fxClock.impact * 1000 : e.k === 'spell' ? 900 : LUNGE_MS);
   }
+  fxClock.next = null;
   await sleep(ms);
   return true;
 }
@@ -175,7 +181,7 @@ async function pump() {
       await showRoll(e);
     } else {
       // dados parados: agora o golpe/magia, e só então o acerto, o erro e o resto
-      if (await playPending()) impact = true;
+      if (await playPending(e)) impact = true;
       shownEvents.emit(e);
     }
     if (!queue.length) {

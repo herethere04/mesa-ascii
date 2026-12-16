@@ -158,6 +158,7 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
       fx.log(s,'system',c.name+' usou '+d.name+' e recuperou '+(c.hp-before)+' PV ('+r.text+').');
       events.push({ k:'dice', to:'all', who:c.name, id:c.id, label:d.name, value:r.total,
         detail:r.text, tone:'good', faces:r.dice, mod:r.mod, outcome:'heal' });
+      if (c.hp>before) events.push({ k:'heal', id:c.id, amount:c.hp-before });
     }
   }
   if (plan.message) fx.log(s,'system',plan.message);

@@ -3,8 +3,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Container, Creature, ItemDef, LookMaterial, Prop } from '../game/types';
 import { ITEMS } from '../game/items';
 import { MAT } from './glyphs';
-import { glow, lit, type Pattern } from './materials';
+import { glow, lit, wallMaterial, type Pattern } from './materials';
+import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
+import { reliefBoxes, reliefPlain, reliefRound } from './relief';
 import { modelPiece, pieceMesh } from './models';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
@@ -301,6 +303,11 @@ export interface Figure {
   elbows: THREE.Object3D[];
   legs: THREE.Object3D[];
   arms: THREE.Object3D[];
+  /** Pulsos (filhos dos cotovelos): a arma fica em `hands[1]`. Vazio em quem não tem mãos. */
+  hands: THREE.Object3D[];
+  /** Marcas sem malha na ponta da arma e na empunhadura (no punho, sem arma): o golpe lê daqui. */
+  tip: THREE.Object3D | null;
+  grip: THREE.Object3D | null;
   /** Grupos dos joelhos (dobram ao andar). */
   knees: THREE.Object3D[];
   /** Capa (balança com o vento e ao andar). */
@@ -324,14 +331,14 @@ function emptyFigure(): Figure {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  return { root, body, dead: false, elbows: [], legs: [], arms: [], knees: [], cape: null, head: null, materials: [], lights: [], fires: [], height: 1.2 };
+  return { root, body, dead: false, elbows: [], legs: [], arms: [], hands: [], tip: null, grip: null, knees: [], cape: null, head: null, materials: [], lights: [], fires: [], height: 1.2 };
 }
 
 // Junta peças rígidas do mesmo material apenas dentro da mesma articulação.
 // Preserva os pivôs, o equipamento móvel, transparências e a hierarquia das luzes.
 function batchFigure(fig: Figure) {
   const pivots = new Set<THREE.Object3D>([fig.body, ...fig.legs, ...fig.knees,
-    ...fig.arms, ...fig.elbows, ...fig.fires]);
+    ...fig.arms, ...fig.elbows, ...fig.hands, ...fig.fires]);
   if (fig.head) pivots.add(fig.head);
   if (fig.cape) pivots.add(fig.cape);
   batchRigid(pivots);
@@ -606,6 +613,7 @@ function buildHumanoid(c: Creature, F: Figure) {
     elbows.push(elbow);
     F.elbows.push(elbow);
     hands.push(hand);
+    F.hands.push(hand);
   }
 
   // ---- pescoço e cabeça
@@ -768,9 +776,15 @@ function buildHumanoid(c: Creature, F: Figure) {
   if (main) {
     const w = weaponMesh(main);
     if (w) {
+      // marcas do golpe: empunhadura na origem da arma, ponta no fim da lâmina (+y local)
+      const top = new THREE.Box3().setFromObject(w).max.y;
       w.position.set(0, -0.03, 0.01);
       const sh = main.look?.shape;
       w.rotation.x = sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
+      F.grip = new THREE.Object3D();
+      F.tip = new THREE.Object3D();
+      F.tip.position.y = Math.max(0.1, top);
+      w.add(F.grip, F.tip);
       hands[1].add(w);
       if (w.userData.fire) {
         F.fires.push(w);
@@ -780,6 +794,14 @@ function buildHumanoid(c: Creature, F: Figure) {
         F.lights.push(l);
       }
     }
+  }
+  if (!F.tip) {
+    // sem arma: o golpe sai do punho (garras/soco curtos)
+    F.grip = new THREE.Object3D();
+    F.grip.position.set(0, -0.03, 0);
+    F.tip = new THREE.Object3D();
+    F.tip.position.set(0, -0.2, 0.05);
+    hands[1].add(F.grip, F.tip);
   }
   if (off?.type === 'weapon') {
     // segunda arma (Combater com Duas Armas) na mão esquerda
@@ -934,6 +956,16 @@ const M = {
   deadBark: () => lit({ color: '#3a342d', mat: MAT.wood, pattern: 'bark' }),
   leaf: (c = '#1c3420') => lit({ color: c, mat: MAT.foliage, pattern: 'noise', flatShading: true }),
   stone: (c = '#5e5e66') => lit({ color: c, mat: MAT.stone, pattern: 'blocks', roughness: 0.95 }),
+  // alvenaria parada no cenário (ruínas, torre, escada, pilares): a pedra da parede com relevo
+  // de verdade (projeção pelo mundo; o objeto não se move). Sem as texturas, os blocos procedurais.
+  masonry: (c = '#5e5e66') => {
+    const tex = sharedTextures();
+    if (!tex) return M.stone(c);
+    const k = new THREE.Color(c), base = new THREE.Color('#6c6a70');
+    // um pouco mais claro que a parede: soltos no campo, sem a sombra das salas
+    // com contorno: toda peça desse material recebe reliefBoxes/reliefRound/reliefPlain
+    return wallMaterial(tex, LAYER.wall, [0.95 * k.r / base.r, 0.98 * k.g / base.g, 0.92 * k.b / base.b], true);
+  },
   rock: (c = '#4f5156') => lit({ color: c, mat: MAT.stone, pattern: 'noise', flatShading: true }),
   moss: () => lit({ color: '#263f20', mat: MAT.moss, pattern: 'noise' }),
   wood: () => lit({ color: '#3e2a1a', mat: MAT.wood, pattern: 'planks' }),
@@ -1088,29 +1120,45 @@ export function buildProp(p: Prop, ambient: string): Built {
       break;
     }
     case 'pillar': {
-      const st = M.stone('#6a6a72');
+      const st = M.masonry('#6a6a72');
       const broken = seed % 3 === 1;
-      g.add(mesh(lathe([[0.36, 0], [0.36, 0.12], [0.3, 0.16], [0.28, 0.26], [0, 0.26]], 16), st));
+      // peças redondas: mapeamento cilíndrico (sem costura) e contorno pelo raio; só o capitel tem topo livre
+      const plinth = mesh(lathe([[0.36, 0], [0.36, 0.12], [0.3, 0.16], [0.28, 0.26], [0, 0.26]], 16), st);
+      reliefRound(plinth, 0.33, s);
+      g.add(plinth);
       const h = broken ? 1.3 + rnd() * 0.6 : 2.3;
-      const shaft = foldGeom(cyl(0.24, 0.27, h, 20), 10, 0.06, 0, h); // caneluras
-      g.add(mesh(shaft, st, 0, 0.26 + h / 2, 0));
-      if (!broken) g.add(mesh(lathe([[0, 0], [0.26, 0], [0.34, 0.1], [0.38, 0.18], [0.38, 0.26], [0, 0.26]], 16), st, 0, 0.26 + h, 0));
-      else g.add(mesh(jitterGeom(new THREE.CylinderGeometry(0.22, 0.25, 0.18, 10), 0.12, seed), st, 0, 0.26 + h + 0.05, 0));
+      const shaft = mesh(foldGeom(cyl(0.24, 0.27, h, 20), 10, 0.06, 0, h), st, 0, 0.26 + h / 2, 0); // caneluras
+      reliefRound(shaft, 0.255, s);
+      g.add(shaft);
+      if (!broken) {
+        const cap = mesh(lathe([[0, 0], [0.26, 0], [0.34, 0.1], [0.38, 0.18], [0.38, 0.26], [0, 0.26]], 16), st, 0, 0.26 + h, 0);
+        reliefRound(cap, 0.36, s, 0.26, 0.38, true);
+        g.add(cap);
+      } else {
+        const chunk = mesh(jitterGeom(new THREE.CylinderGeometry(0.22, 0.25, 0.18, 10), 0.12, seed), st, 0, 0.26 + h + 0.05, 0);
+        reliefRound(chunk, 0.235, s);
+        g.add(chunk);
+      }
       if (broken) g.add(mesh(jitterGeom(new THREE.DodecahedronGeometry(0.18, 0), 0.06, seed + 9), M.rock('#5a5a60'), 0.45, 0.12, 0.2));
       if (seed % 2 === 0) g.add(mesh(cyl(0.262, 0.292, 0.55, 20), M.moss(), 0, 0.5, 0));
       g.scale.setScalar(s);
       break;
     }
     case 'tower': {
-      const st = M.stone('#5e5e66');
-      g.add(mesh(lathe([[1.5, 0], [1.42, 0.6], [1.28, 2.5], [1.24, 5.4], [0, 5.4]], 22), st));
+      const st = M.masonry('#5e5e66');
+      const body = mesh(lathe([[1.5, 0], [1.42, 0.6], [1.28, 2.5], [1.24, 5.4], [0, 5.4]], 22), st);
+      reliefRound(body, 1.33, 1, 5.4, 1.24, true);
+      g.add(body);
       // ameias irregulares, algumas caídas
+      const merlons: THREE.Mesh[] = [];
       for (let i = 0; i < 12; i++) {
         if (rnd() < 0.25) continue;
         const a = (i / 12) * Math.PI * 2;
         const hh = 0.35 + rnd() * 0.35;
-        g.add(mesh(box(0.42, hh, 0.32), st, Math.cos(a) * 1.16, 5.4 + hh / 2, Math.sin(a) * 1.16).rotateY(-a));
+        merlons.push(mesh(box(0.42, hh, 0.32), st, Math.cos(a) * 1.16, 5.4 + hh / 2, Math.sin(a) * 1.16).rotateY(-a) as THREE.Mesh);
       }
+      reliefBoxes(merlons, 5.4);
+      merlons.forEach((m) => g.add(m));
       g.add(mesh(cyl(1.42, 1.56, 1.2, 22), M.moss(), 0, 0.6, 0));
       const dark = COMMON.void();
       // porta em arco e seteiras
@@ -1120,24 +1168,35 @@ export function buildProp(p: Prop, ambient: string): Built {
       break;
     }
     case 'ruin': {
-      const st = M.stone('#5a5a62');
+      const st = M.masonry('#5a5a62');
       // muro com janela em arco e topo quebrado
-      g.add(mesh(box(0.55, 1.9, 0.45), st, -0.65, 0.95, 0));
-      g.add(mesh(box(0.55, 1.4 + rnd() * 0.5, 0.45), st, 0.65, 0.8, 0));
-      g.add(mesh(box(0.75, 0.6, 0.45), st, 0, 0.3, 0));
-      g.add(mesh(new THREE.TorusGeometry(0.42, 0.12, 6, 12, Math.PI), st, 0, 1.35, 0));
-      for (let i = 0; i < 4; i++) g.add(mesh(box(0.3 + rnd() * 0.2, 0.2, 0.42), st, -0.75 + i * 0.25, 1.95 + rnd() * 0.15, 0));
+      const blocks = [
+        mesh(box(0.55, 1.9, 0.45), st, -0.65, 0.95, 0),
+        mesh(box(0.55, 1.4 + rnd() * 0.5, 0.45), st, 0.65, 0.8, 0),
+        mesh(box(0.75, 0.6, 0.45), st, 0, 0.3, 0),
+      ];
+      const arch = mesh(new THREE.TorusGeometry(0.42, 0.12, 6, 12, Math.PI), st, 0, 1.35, 0);
+      reliefPlain(arch);
+      g.add(arch);
+      for (let i = 0; i < 4; i++) blocks.push(mesh(box(0.3 + rnd() * 0.2, 0.2, 0.42), st, -0.75 + i * 0.25, 1.95 + rnd() * 0.15, 0));
+      reliefBoxes(blocks);
+      blocks.forEach((b) => g.add(b));
       g.add(mesh(box(0.6, 0.3, 0.46), M.moss(), -0.5, 1.7, 0));
       for (let i = 0; i < 4; i++) g.add(mesh(jitterGeom(new THREE.DodecahedronGeometry(0.15 + rnd() * 0.12, 0), 0.06, seed + i), M.rock(), (rnd() - 0.5) * 1.8, 0.1, 0.4 + rnd() * 0.4));
       break;
     }
     case 'stairs': {
-      const st = M.stone('#4c4c52');
-      for (let i = 0; i < 6; i++) g.add(mesh(box(1.7, 0.12, 0.33), st, 0.5, -i * 0.24 - 0.06, -0.35 + i * 0.32));
-      for (const sx of [-0.45, 1.45]) g.add(mesh(box(0.2, 0.5, 2.2), st, sx, 0.05, 0.5));
+      const st = M.masonry('#4c4c52');
+      const blocks: THREE.Mesh[] = [];
+      for (let i = 0; i < 6; i++) blocks.push(mesh(box(1.7, 0.12, 0.33), st, 0.5, -i * 0.24 - 0.06, -0.35 + i * 0.32));
+      for (const sx of [-0.45, 1.45]) blocks.push(mesh(box(0.2, 0.5, 2.2), st, sx, 0.05, 0.5));
+      reliefBoxes(blocks);
+      blocks.forEach((b) => g.add(b));
       g.add(mesh(box(2.6, 0.1, 2.6), COMMON.void(), 0.5, -1.5, 0.4));
       // arco de entrada
-      g.add(mesh(new THREE.TorusGeometry(1.0, 0.13, 6, 14, Math.PI), st, 0.5, 0.25, -0.45));
+      const arch = mesh(new THREE.TorusGeometry(1.0, 0.13, 6, 14, Math.PI), st, 0.5, 0.25, -0.45);
+      reliefPlain(arch);
+      g.add(arch);
       break;
     }
     case 'grave': {
@@ -1193,21 +1252,50 @@ export function buildProp(p: Prop, ambient: string): Built {
   return { obj: g, lights, flames };
 }
 
-export function buildContainer(b: Container): { obj: THREE.Group; lid: THREE.Object3D | null } {
+/** Peças de um baú que a abertura anima (ver chestfx.ts). Sacos não têm tampa. */
+export interface ContainerParts {
+  obj: THREE.Group;
+  /** Tampa com o pivô na dobradiça (rotation.x negativo abre para trás). */
+  lid: THREE.Object3D | null;
+  /** Corpo inteiro (com a tampa), escalado a partir do chão para amassar e esticar. */
+  body: THREE.Object3D | null;
+  /** Tesouro aceso por dentro: aparece com a tampa aberta se houver o que pegar. */
+  gold: THREE.Object3D | null;
+  /** Materiais do brilho do ouro (a cor base de cada um fica em userData.base). */
+  goldMats: THREE.MeshBasicMaterial[];
+  /** Cadeado do baú (filho de `obj`, solto do corpo: cai quando abre) e a alça dele, que gira no pino esquerdo. */
+  lock: THREE.Object3D | null;
+  shackle: THREE.Object3D | null;
+  /** Saquinho: o grupo todo, a boca franzida e o cordão (ver `bag_frame` em chestfx.rs). */
+  pouch: THREE.Object3D | null;
+  mouth: THREE.Object3D | null;
+  cord: THREE.Object3D | null;
+}
+
+/** Ângulo da tampa aberta em repouso (o Rust usa o mesmo em `chestfx.rs`). */
+export const LID_OPEN = -1.9;
+
+export function buildContainer(b: Container): ContainerParts {
   const g = new THREE.Group();
-  let lid: THREE.Object3D | null = null;
+  let lid: THREE.Object3D | null = null, body: THREE.Group | null = null, gold: THREE.Group | null = null;
+  const goldMats: THREE.MeshBasicMaterial[] = [];
+  let lockG: THREE.Group | null = null, shackle: THREE.Group | null = null;
+  let pouchG: THREE.Group | null = null, mouth: THREE.Mesh | null = null, cord: THREE.Mesh | null = null;
   if (b.kind === 'chest') {
     const wood = lit({ color: '#3d2716', mat: MAT.wood, pattern: 'planks' });
     const iron = COMMON.iron();
-    g.add(mesh(box(0.7, 0.38, 0.45), wood, 0, 0.19, 0));
-    for (const x of [-0.27, 0, 0.27]) g.add(mesh(box(0.045, 0.4, 0.47), iron, x, 0.2, 0));
-    for (const [x, z] of [[-0.34, -0.21], [0.34, -0.21], [-0.34, 0.21], [0.34, 0.21]]) g.add(mesh(box(0.05, 0.4, 0.05), iron, x, 0.2, z));
+    body = new THREE.Group();
+    body.add(mesh(box(0.7, 0.38, 0.45), wood, 0, 0.19, 0));
+    for (const x of [-0.27, 0, 0.27]) body.add(mesh(box(0.045, 0.4, 0.47), iron, x, 0.2, 0));
+    for (const [x, z] of [[-0.34, -0.21], [0.34, -0.21], [-0.34, 0.21], [0.34, 0.21]]) body.add(mesh(box(0.05, 0.4, 0.05), iron, x, 0.2, z));
     const lidG = new THREE.Group();
     lidG.position.set(0, 0.38, -0.225);
     const top = mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.7, 14, 1, false, 0, Math.PI), wood, 0, 0, 0.225);
-    top.rotation.z = Math.PI / 2;
-    top.rotation.y = Math.PI / 2;
+    top.rotation.z = Math.PI / 2; // eixo do meio cilindro ao longo de x: a tampa curva de trás para a frente
     lidG.add(top);
+    // fundo da tampa: sem ele, aberta, dá para ver o vazio do meio cilindro
+    const under = mesh(box(0.66, 0.012, 0.43), lit({ color: '#24160c', mat: MAT.wood, pattern: 'planks' }), 0, 0.004, 0.225);
+    lidG.add(under);
     for (const x of [-0.27, 0.27]) {
       const band = mesh(new THREE.TorusGeometry(0.228, 0.022, 4, 12, Math.PI), iron, x, 0, 0.225);
       band.rotation.y = Math.PI / 2;
@@ -1215,27 +1303,59 @@ export function buildContainer(b: Container): { obj: THREE.Group; lid: THREE.Obj
     }
     const lock = lit({ color: '#8a7040', mat: MAT.gold, metalness: 0.9, roughness: 0.35 });
     lidG.add(mesh(box(0.1, 0.12, 0.04), b.locked ? iron : lock, 0, -0.01, 0.46));
-    lidG.add(mesh(new THREE.TorusGeometry(0.025, 0.007, 4, 10), lock, 0, -0.07, 0.48));
-    g.add(lidG);
+    body.add(lidG);
     lid = lidG;
-    if (b.open) {
-      lidG.rotation.x = -1.9;
-      // brilho do tesouro
-      if (b.items.length || b.gold) {
-        const shine = mesh(box(0.55, 0.06, 0.32), glow('#ffcf5a', MAT.gold), 0, 0.36, 0);
-        shine.castShadow = false;
-        g.add(shine);
-      }
+    // tesouro: monte de moedas aceso por dentro (o brilho é a "luz" do baú; sem PointLight nova)
+    // monte mais escuro e moedas claras por cima: o tesouro tem textura em vez de virar um bloco branco
+    const heapMat = glow('#8a5512', MAT.gold), coinMat = glow('#e0a83a', MAT.gold);
+    for (const m of [heapMat, coinMat]) { m.userData.base = m.color.clone(); goldMats.push(m); }
+    gold = new THREE.Group();
+    // a caixa é maciça: o tesouro fica logo acima da borda (0,38), como um monte baixo
+    const heap = mesh(mergeGeometries([
+      box(0.62, 0.02, 0.38).translate(0, 0.383, 0),
+      new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.29, 0.06, 0.17).translate(0, 0.385, 0),
+    ]), heapMat);
+    const coins: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.39996, r = 0.06 + 0.13 * Math.sqrt((i + 0.5) / 16);
+      const c = cyl(0.034, 0.034, 0.008, 10).rotateX(0.5 * Math.sin(i * 1.7)).rotateZ(0.4 * Math.cos(i * 2.3));
+      coins.push(c.translate(Math.cos(a) * r * 1.5, 0.398 + 0.045 * (1 - r / 0.19), Math.sin(a) * r * 0.8));
     }
+    gold.add(heap, mesh(mergeGeometries(coins), coinMat));
+    gold.traverse((o) => { o.castShadow = false; });
+    gold.visible = b.open && !!(b.items.length || b.gold);
+    body.add(gold);
+    g.add(body);
+    if (b.open) lidG.rotation.x = LID_OPEN;
+    // cadeado pendurado na argola do fecho: fica solto do corpo para poder cair quando o baú abre
+    // (posição e giro vêm de `chest_frame` no Rust; a origem é o centro do corpo dele)
+    lockG = new THREE.Group();
+    const steel = lit({ color: '#2c2d33', mat: MAT.plate, metalness: 0.9, roughness: 0.42 });
+    lockG.add(mesh(box(0.095, 0.085, 0.045), steel, 0, 0, 0));
+    lockG.add(mesh(box(0.014, 0.028, 0.006), lit({ color: '#0c0c0e', mat: MAT.plate }), 0, -0.006, 0.0235));
+    lockG.add(mesh(box(0.104, 0.01, 0.05), lock, 0, 0.0365, 0)); // friso de latão no topo
+    shackle = new THREE.Group();
+    shackle.position.set(-0.028, 0.0425, 0); // pino esquerdo: a alça abre girando em torno dele
+    shackle.add(mesh(new THREE.TorusGeometry(0.028, 0.0085, 5, 12, Math.PI), steel, 0.028, 0, 0));
+    shackle.add(mesh(cyl(0.0085, 0.0085, 0.014, 5), steel, 0, 0.002, 0));
+    shackle.add(mesh(cyl(0.0085, 0.0085, 0.014, 5), steel, 0.056, 0.002, 0));
+    lockG.add(shackle);
+    lockG.position.set(0, 0.27, 0.275);
+    g.add(lockG);
   } else {
     // saquinho de moedas largado no canto da casa (no centro, ficaria escondido sob quem está em cima)
     const cloth = lit({ color: '#9a7646', mat: MAT.cloth, pattern: 'noise' });
     const pouch = new THREE.Group();
+    pouchG = pouch;
     const body = mesh(jitterGeom(new THREE.SphereGeometry(0.13, 12, 9), 0.025, 3), cloth, 0, 0.11, 0);
     body.scale.set(1, 0.85, 1);
     pouch.add(body);
-    pouch.add(mesh(cyl(0.035, 0.065, 0.08, 8), cloth, 0, 0.23, 0)); // boca franzida
-    pouch.add(mesh(new THREE.TorusGeometry(0.042, 0.009, 4, 10), COMMON.darkLeather(), 0, 0.22, 0).rotateX(Math.PI / 2)); // cordão
+    mouth = mesh(cyl(0.035, 0.065, 0.08, 8), cloth, 0, 0.23, 0); // boca franzida
+    mouth.geometry.translate(0, 0.04, 0); // pivô na base: a boca abre para cima
+    mouth.position.y = 0.19;
+    pouch.add(mouth);
+    cord = mesh(new THREE.TorusGeometry(0.042, 0.009, 4, 10), COMMON.darkLeather(), 0, 0.22, 0).rotateX(Math.PI / 2); // cordão
+    pouch.add(cord);
     // moedas que escaparam brilham um pouco, para o saquinho chamar a atenção no chão escuro
     const coin = glow('#c99a3a', MAT.gold);
     for (const [x, z, r] of [[0.15, 0.05, 0.3], [0.1, 0.15, 1.1], [0.2, 0.13, 2]] as const) {
@@ -1249,5 +1369,5 @@ export function buildContainer(b: Container): { obj: THREE.Group; lid: THREE.Obj
   }
   g.position.set(b.x + 0.5, 0, b.y + 0.5);
   g.rotation.y = b.rot;
-  return { obj: g, lid };
+  return { obj: g, lid, body, gold, goldMats, lock: lockG, shackle, pouch: pouchG, mouth, cord };
 }

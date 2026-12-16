@@ -56,6 +56,8 @@ export type GameEvent =
   | { k: 'turn'; id: string; name: string; round: number }
   | { k: 'hit'; id: string; amount: number; crit: boolean }
   | { k: 'miss'; id: string }
+  /** PV recuperados (número verde na tela). */
+  | { k: 'heal'; id: string; amount: number }
   | { k: 'attack'; id: string; target: string }
   /** Magia conjurada: a tela toca a animação (origem = conjurador; alvos; ponto mirado; teleporte de `from` para `to`). */
   | { k: 'spell'; id: string; spell: string; level: number; targets: string[]; at?: { x: number; y: number }; src?: { x: number; y: number }; dst?: { x: number; y: number }; hit?: boolean }
@@ -663,8 +665,8 @@ function startAttune(s: GameState, c: Creature, uid: string, end: boolean) {
   const d = item(carried(c).find((x) => x.uid === uid));
   c.attuning = { uid, start: Date.now(), need: ATTUNE_MS, end: end || undefined };
   log(s, 'system', end
-    ? `${c.name} começa um descanso curto para desfazer a sintonização com ${d?.name ?? 'o item'}.`
-    : `✦ ${c.name} começa a se sintonizar com ${d?.name ?? 'o item'} (descanso curto de 1 hora).`);
+    ? `${c.name} vai desfazer a sintonização com ${d?.name ?? 'o item'} no próximo descanso curto ou longo.`
+    : `✦ ${c.name} vai se sintonizar com ${d?.name ?? 'o item'}: conclui no próximo descanso curto ou longo.`);
 }
 
 function finishAttune(s: GameState, c: Creature, events: GameEvent[]) {
@@ -1345,6 +1347,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (c.hp > 0) c.conditions = c.conditions.filter((x) => x !== 'inconsciente');
         log(s, 'system', `${c.name} usou ${d.name} e recuperou ${c.hp - before} PV (${r.text}).`);
         events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: d.name, value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
+        if (c.hp > before) events.push({ k: 'heal', id: c.id, amount: c.hp - before });
       } else log(s, 'system', `${c.name} consumiu ${d.name}.`);
       return { ok: true, events };
     }
@@ -1578,6 +1581,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           if (t.hp > 0) t.conditions = t.conditions.filter((x) => x !== 'inconsciente');
           parts.push(`${t.name} +${t.hp - before} PV`);
           events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${sp.name} em ${t.name}`, value: amount, detail: `${r.text}${m ? ` ${fmtMod(m)}` : ''}`, tone: 'good', faces: r.dice, mod: r.mod + m, outcome: 'heal' });
+          if (t.hp > before) events.push({ k: 'heal', id: t.id, amount: t.hp - before });
         }
         log(s, 'combat', `${head}: ${parts.join(', ')}.`);
         return { ok: true, events };
@@ -2224,7 +2228,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         damage(s, c, -intent.amount, events, false); // aplica morte/inconsciência como num golpe
         return { ok: true, events };
       }
+      const before = c.hp;
       c.hp = Math.min(c.maxHp, c.hp + intent.amount);
+      if (c.hp > before) events.push({ k: 'heal', id: c.id, amount: c.hp - before });
       if (c.hp > 0) { c.conditions = c.conditions.filter((x) => x !== 'inconsciente' && x !== 'morto'); c.dead = false; }
       log(s, 'system', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`);
       return { ok: true, events };

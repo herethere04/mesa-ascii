@@ -18,11 +18,31 @@ export interface AnimatedView {
   distance: number;
   teleporting: boolean;
   updateFlash: boolean;
+  /** Golpe com o braço em andamento (`rust/src/strike.rs`). */
+  strike?: StrikeState;
+  /** Reação a um golpe (recuo, cambaleio, esquiva). */
+  react?: { handle: number; age: number };
+  /** Canais extras da pose em uso (tronco de lado, cabeça, pulso): repõe o repouso no fim. */
+  posed?: boolean;
+  /** Atordoamento (estrelinhas), 0..1. */
+  stun?: number;
+}
+
+export interface StrikeState {
+  handle: number;
+  /** Idade no relógio da cena (s) e a do quadro anterior. */
+  age: number;
+  prev: number;
+  duration: number;
+  /** Momentos em que a lâmina passa pelo alvo (o segundo só no crítico; -1 sem). */
+  impact: [number, number];
+  target: string;
 }
 
 // Mesmo layout de animate_scene em motion.rs. Posição e efeitos em 0..15,
-// pose em 16..35, posição final com avanço e recuo em 36..37.
-const STRIDE = 38;
+// pose em 16..35, posição final com avanço e recuo em 36..37, golpe e reação em 38..53
+// (strike.rs: números e idades em 38..41, canais extras em 42..51).
+const STRIDE = 54;
 export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: number, t: number) {
   if (!views.size) return;
   let size = views.size * STRIDE;
@@ -67,6 +87,10 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
     data[i+17] = motion.phase;
     data[i+18] = motion.lean;
     data[i+19] = motion.seed;
+    data[i+38] = v.strike?.handle ?? 0;
+    data[i+39] = v.strike?.age ?? 0;
+    data[i+40] = v.react?.handle ?? 0;
+    data[i+41] = v.react?.age ?? 0;
     i += STRIDE;
   }
   core.animate_scene(views.size, dt, t);
@@ -86,9 +110,34 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
     if (v.lungeIn !== undefined) v.lungeIn = Number.isNaN(out[i+11]) ? undefined : out[i+11];
     if (v.updateFlash) v.flash = out[i+12];
     const lift = fig.dead ? 0 : applyPose(fig, v.motion, out, i+16);
-    fig.root.position.set(out[i+36], lift * fig.root.scale.x, out[i+37]);
+    let dip = 0;
+    if (v.strike) {
+      if (out[i+38]) { v.strike.prev = v.strike.age; v.strike.age = out[i+39]; }
+      else v.strike = undefined;
+    }
+    if (v.react) {
+      if (out[i+40]) v.react.age = out[i+41];
+      else v.react = undefined;
+    }
+    if (v.posed) {
+      dip = out[i+42];
+      if (!fig.dead) applyExtra(fig, out, i+42);
+      v.stun = out[i+50];
+      if (!out[i+51]) v.posed = false;
+    }
+    fig.root.position.set(out[i+36], lift * fig.root.scale.x + dip, out[i+37]);
     i += STRIDE;
   }
+}
+
+/** Canais da pose que só o golpe e a reação mexem (repouso quando acabam). */
+function applyExtra(fig: Figure, out: Float64Array, at: number) {
+  fig.body.rotation.z = out[at + 1];
+  if (fig.knees.length !== 2 || fig.arms.length < 2) return;
+  if (fig.head) fig.head.rotation.x = out[at + 2];
+  fig.arms[0].rotation.z = out[at + 3];
+  fig.arms[1].rotation.z = out[at + 4];
+  fig.hands[1]?.rotation.set(out[at + 5], out[at + 6], out[at + 7]);
 }
 
 // Compatibilidade para TypeScript, binários anteriores e modelos fora do lote.

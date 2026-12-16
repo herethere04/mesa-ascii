@@ -4,15 +4,22 @@ import type { Creature, GameState, SceneData } from '../game/types';
 import { PostFX } from './post';
 import { groundMaterial, TILE_INDEX, wallMaterial, type GroundUniforms } from './materials';
 import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
+import { adaptRelief, reliefWalls, slowRelief, updateReliefLights } from './relief';
 import { buildGrass } from './grass';
 import { loadModels } from './models';
 import { buildDust, buildEmbers, FX_TIME } from './particles';
+import { hitJuice, juiceStep, shake } from './juice';
 import fieldUrl from './fx/field.png';
 import { animateViews, type AnimatedView } from './actors';
 import { CHANNEL, SpellFx } from './spellfx';
+import { Swipes, weaponCode } from './swipe';
+import { Stars } from './stun';
+import { ITEMS } from '../game/items';
+import { EarthFx } from './earthfx';
 import type { GameEvent } from '../game/engine';
 import { MAT } from './glyphs';
-import { buildContainer, buildCreature, buildProp, lookKey, type Figure } from './builders';
+import { buildContainer, buildCreature, buildProp, lookKey, type ContainerParts, type Figure } from './builders';
+import { ChestFx } from './chestfx';
 import { LIGHT_SOURCES } from '../game/vision';
 
 // Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> acabamento (post.ts) na tela.
@@ -34,7 +41,18 @@ interface CreatureView extends AnimatedView {
   carry: THREE.PointLight | null;
   tile: { x: number; y: number };
   shown: boolean;
+  /** Formato da arma na mão (rastro do golpe) e se a lâmina é de brasa. */
+  weapon?: string;
+  fireBlade: boolean;
+  /** Algo na outra mão (escudo ou segunda arma): a arma de duas mãos vira golpe de uma. */
+  offHand: boolean;
+  /** PV mostrados (estado na tela, descontando os golpes já animados): força e golpe fatal da reação. */
+  hp: number;
+  maxHp: number;
 }
+
+/** Acerto ou erro que espera a lâmina passar pelo alvo. */
+interface PendingHit { id: string; from: string; amount: number; crit: boolean; miss: boolean }
 
 export interface PointerInfo {
   cell: { x: number; y: number } | null;
@@ -102,6 +120,16 @@ export class Renderer {
   private embers: THREE.Points | null = null;
   private fxTime = FX_TIME;
   private spellfx = new SpellFx(FX_TIME);
+  private swipes = new Swipes(FX_TIME);
+  /** Último golpe corpo a corpo: o crítico que chega depois dá o segundo corte. */
+  private lastSwing: { id: string; target: string; at: number } | null = null;
+  /** Quem golpeou ou lançou a magia por último em cada alvo: direção do recuo. */
+  private sources = new Map<string, string>();
+  private pendingHits: PendingHit[] = [];
+  private stars = new Stars();
+  private tmpM = new THREE.Matrix4();
+  private chestfx = new ChestFx(FX_TIME);
+  private earthfx = new EarthFx(FX_TIME);
   private dustCenter = { value: new THREE.Vector3() };
   private dustColor = { value: new THREE.Color(0.5, 0.52, 0.58) };
   private dustAmount = { value: 0.5 };
@@ -126,8 +154,9 @@ export class Renderer {
   private grass: ReturnType<typeof buildGrass> = null;
   private flames: THREE.Object3D[] = [];
   private flickerLights: { l: THREE.PointLight; base: number; seed: number }[] = [];
+  private reliefLights: THREE.PointLight[] = [];
   private views = new Map<string, CreatureView>();
-  private boxes = new Map<string, { obj: THREE.Group; lid: THREE.Object3D | null; open: boolean; key: string }>();
+  private boxes = new Map<string, ContainerParts & { open: boolean; key: string }>();
   private sceneKey = '';
   private propsKey = '';
   private tilesKey = '';
@@ -222,7 +251,7 @@ export class Renderer {
     this.moon.shadow.bias = -0.00016;
     this.moon.shadow.normalBias = 0.018;
     this.rim.position.set(14, 10, -12);
-    this.scene.add(this.spellfx.group);
+    this.scene.add(this.spellfx.group, this.swipes.group, this.chestfx.group, this.earthfx.group, this.stars.group);
     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
     // modelos prontos chegam depois: refaz os objetos de cena com eles
     let modelsDone: () => void = () => {};
@@ -409,13 +438,17 @@ export class Renderer {
   // Mede janelas longas. Só reduz a resolução interna do cenário 3D, nunca
   // a resolução do canvas final nem o HUD. A recuperação exige folga sustentada.
   private adapt(dt: number) {
-    if (dt<=0 || dt>0.24 || document.hidden) return;
+    if (document.hidden) return;
+    slowRelief(dt); // quadros lentos demais para a média abaixo também baixam o relevo (Rust)
+    if (dt<=0 || dt>0.24) return;
     this.elapsed += dt;
     this.samples++;
     if (this.elapsed < 2.4) return;
     const fps = this.samples / this.elapsed;
     this.elapsed = this.samples = 0;
     this.fastWindows = fps>56 ? this.fastWindows+1 : 0;
+    // relevo das texturas (Rust): perde qualidade só com a resolução no mínimo; volta antes dela
+    adaptRelief(fps, this.scale, this.fastWindows);
     const before = this.scale;
     if (fps<42) this.scale = Math.max(0.7, this.scale-0.1);
     else if (this.fastWindows>=4) {
@@ -436,7 +469,8 @@ export class Renderer {
     const rw=Math.max(1,Math.round(w*dpr)), rh=Math.max(1,Math.round(h*dpr));
     this.rt.setSize(rw,rh);
     this.post.setSize(rw,rh);
-    this.spellfx.pixelScale = rh / 860;
+    this.spellfx.pixelScale = this.earthfx.pixelScale = rh / 860;
+    this.chestfx.pixelHeight = rh;
   }
 
   // ------------------------------------------------------------------ sincronização com o estado
@@ -448,6 +482,12 @@ export class Renderer {
     this.sceneData = sc;
     if (sceneChanged) {
       this.spellfx.clear();
+      this.swipes.clear();
+      this.chestfx.clear();
+      this.earthfx.clear();
+      core?.strike_clear?.();
+      this.pendingHits = [];
+      this.sources.clear();
       this.sceneKey = sc.id;
       this.tilesKey = '';
       this.propsKey = '';
@@ -581,7 +621,8 @@ export class Renderer {
     // paredes
     if (wallCells.length) {
       const H = 1.9;
-      const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, H, 1), wallMaterial(this.tex, LAYER.wall), wallCells.length);
+      const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, H, 1), wallMaterial(this.tex, LAYER.wall, undefined, true), wallCells.length);
+      reliefWalls(wall, wallCells, H); // faces livres (contorno do relevo)
       const m = new THREE.Matrix4();
       wallCells.forEach(([x, y], i) => { m.makeTranslation(x + 0.5, H / 2, y + 0.5); wall.setMatrixAt(i, m); });
       wall.castShadow = wall.receiveShadow = true;
@@ -623,16 +664,20 @@ export class Renderer {
       seen.add(b.id);
       const key = `${b.kind}|${b.x}|${b.y}`;
       let v = this.boxes.get(b.id);
-      if (v && v.key !== key) { this.boxGroup.remove(v.obj); v = undefined; }
+      if (v && v.key !== key) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); v = undefined; }
+      // abertura do baú (chestfx.ts): toca quando `open` passa de falso para verdadeiro
+      let was: boolean | null = v ? v.open : null;
       if (!v) {
         const built = buildContainer(b);
         v = { ...built, open: b.open, key };
         this.boxGroup.add(built.obj);
         this.boxes.set(b.id, v);
+        was = null;
       }
+      this.chestfx.sync(v, b, was);
       v.open = b.open;
     }
-    for (const [id, v] of this.boxes) if (!seen.has(id)) { this.boxGroup.remove(v.obj); this.boxes.delete(id); }
+    for (const [id, v] of this.boxes) if (!seen.has(id)) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); this.boxes.delete(id); }
   }
 
   private removeView(v: CreatureView) {
@@ -665,7 +710,9 @@ export class Renderer {
         v.queue = [new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5)];
         v.last = { x: c.x, y: c.y, sceneId: c.sceneId };
       }
-      if (!v.queue.length) v.facing = c.facing;
+      if (!v.queue.length && !v.strike) v.facing = c.facing;
+      v.hp = c.hp;
+      v.maxHp = c.maxHp;
       this.setCarry(v, c, sc);
       // rótulo
       const name = v.label.firstChild as HTMLSpanElement;
@@ -697,6 +744,8 @@ export class Renderer {
 
   private makeView(c: Creature, key: string, sc: SceneData): CreatureView {
     const fig = buildCreature(c);
+    const main = c.equipment.mainHand ? ITEMS[c.equipment.mainHand.itemId] : undefined;
+    const blade = main?.type === 'weapon' ? { shape: main.look?.shape ?? 'sword', fire: main.look?.material === 'fire' } : undefined;
     fig.root.position.set(c.x + 0.5, 0, c.y + 0.5);
     this.creatureGroup.add(fig.root);
     let carry: THREE.PointLight | null = null;
@@ -719,7 +768,8 @@ export class Renderer {
     return {
       id: c.id, key, fig, distance: 0, teleporting: false, updateFlash: false, pos: new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5), queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
       label, hpBar: hp, carry, motion: { phase:0,weight:0,travel:0.8,lean:fig.body.rotation.x,seed:Math.random() }, facing: c.facing, lunge: 0, flash: 0, shake: 0,
-      tile: { x: c.x, y: c.y }, shown: true,
+      tile: { x: c.x, y: c.y }, shown: true, weapon: blade?.shape, fireBlade: !!blade?.fire, hp: c.hp, maxHp: c.maxHp,
+      offHand: !!c.equipment.offHand,
     };
   }
 
@@ -748,35 +798,137 @@ export class Renderer {
     v.last = { ...v.last, x: last.x, y: last.y };
   }
 
+  /**
+   * Acerto em `id`. Se a lâmina de quem bateu ainda não chegou (o golpe com o braço está no meio),
+   * espera ela passar pelo alvo: o impacto (faíscas, pausa, tremor, recuo) cai junto com o corte.
+   */
   hit(id: string, amount: number, crit: boolean) {
     const v = this.views.get(id);
-    if (!v) return;
-    if (v.shown && amount>0) this.spellfx.strike(v.pos,v.fig.height,crit);
-    v.flash = 1;
-    v.shake = 1;
-    this.floater(v, crit ? `-${amount} CRÍTICO!` : `-${amount}`, crit ? 'crit' : 'dmg');
+    if (!v || this.defer({ id, from: '', amount, crit, miss: false })) return;
+    this.applyHit(v, amount, crit);
   }
 
   miss(id: string) {
     const v = this.views.get(id);
-    if (v) this.floater(v, 'errou', 'miss');
+    if (!v || this.defer({ id, from: '', amount: 0, crit: false, miss: true })) return;
+    this.applyMiss(v);
   }
 
-  lunge(id: string, targetId: string) {
+  private defer(h: PendingHit): boolean {
+    const from = this.sources.get(h.id), s = from ? this.views.get(from)?.strike : undefined;
+    if (!s || s.target !== h.id || s.age >= s.impact[0]) return false;
+    this.pendingHits.push({ ...h, from: from! });
+    return true;
+  }
+
+  private sourceOf(id: string) {
+    const from = this.sources.get(id);
+    return from ? this.views.get(from) : undefined;
+  }
+
+  private applyHit(v: CreatureView, amount: number, crit: boolean) {
+    let element = '', lifted = false;
+    if (v.shown && amount>0) {
+      // magia: impacto do elemento, marca no chão e (terra) arremesso (earthfx.ts); senão, faíscas do golpe
+      ({ element, lifted } = this.earthfx.strike(v.id, v.fig.height, amount, crit));
+      if (!element) this.spellfx.strike(v.pos,v.fig.height,crit);
+      // crítico sem o golpe de dois cortes: segundo corte do outro lado, já no meio do movimento
+      const s = this.lastSwing, a = crit && s?.target === v.id ? this.views.get(s.id) : undefined;
+      if (a?.shown && !a.strike && this.fxTime.value - s!.at < 1.2) this.swipes.swing(a.pos,a.facing,a.fig.height,a.weapon,a.fireBlade,true);
+      hitJuice(amount, crit);
+      this.react(v, amount, crit, false, this.sourceOf(v.id), lifted);
+    }
+    v.flash = 1;
+    if (!core?.react_start) v.shake = 1;
+    this.floater(v, `${amount}`, `${crit ? 'crit' : 'dmg'}${element ? ` el-${element}` : ''}`, crit ? 'CRÍTICO!' : undefined);
+  }
+
+  /** Cura: número verde subindo. */
+  heal(id: string, amount: number) {
+    const v = this.views.get(id);
+    if (v && amount > 0) this.floater(v, `+${amount}`, 'heal');
+  }
+
+  private applyMiss(v: CreatureView) {
+    this.floater(v, 'errou', 'miss');
+    if (v.shown) this.react(v, 0, false, true, this.sourceOf(v.id));
+  }
+
+  /** Reação no Rust (strike.rs): recuo de quem bateu, cambaleio no crítico, esquiva no erro. */
+  private react(v: CreatureView, amount: number, crit: boolean, miss: boolean, from?: CreatureView, trunk = false) {
+    if (!core?.react_start || v.fig.dead) return;
+    const px = from && from !== v ? v.pos.x - from.pos.x : NaN;
+    const pz = from && from !== v ? v.pos.z - from.pos.z : NaN;
+    numbers(2);
+    const handle = core.react_start(amount, v.hp, v.maxHp, crit, miss, trunk, px, pz, Math.random());
+    if (!miss) v.hp = Math.max(0, v.hp - amount);
+    if (!handle) return;
+    v.react = { handle, age: 0 };
+    v.posed = true;
+  }
+
+  /**
+   * Golpe de `id` em `targetId`. Quem tem mão e arma de corpo a corpo golpeia com o braço (Rust);
+   * o resto faz o avanço genérico. `next` é o evento que vem depois (acerto crítico = dois cortes).
+   * Devolve quanto falta (s) para a lâmina passar pelo alvo, ou 0 sem golpe com o braço.
+   */
+  lunge(id: string, targetId: string, next?: GameEvent | null): number {
     const a = this.views.get(id), t = this.views.get(targetId);
-    if (!a || !t) return;
+    if (!a || !t) return 0;
     a.facing = Math.atan2(t.pos.x - a.pos.x, t.pos.z - a.pos.z);
-    if (a.shown && a.fig.arms.length && a.pos.distanceToSquared(t.pos)<3.1)
-      this.spellfx.slash(a.pos,a.facing,a.fig.height);
+    this.sources.set(targetId, id);
+    if (a.shown && a.fig.arms.length && a.pos.distanceToSquared(t.pos)<3.1 && !a.cast) {
+      const crit = next?.k === 'hit' && next.id === targetId && next.crit;
+      const impact = this.startStrike(a, targetId, crit);
+      if (impact > 0) { this.lastSwing = { id, target: targetId, at: this.fxTime.value }; return impact; }
+      // rastro em faixa calculado no Rust (swipe.ts); sem o núcleo, as partículas antigas
+      if (this.swipes.swing(a.pos,a.facing,a.fig.height,a.weapon,a.fireBlade)) this.lastSwing = { id, target: targetId, at: this.fxTime.value };
+      else this.spellfx.slash(a.pos,a.facing,a.fig.height);
+    }
     a.lunge = 1;
+    return 0;
+  }
+
+  /** Começa o golpe com o braço (strike.rs): mede o boneco e a arma e guarda o número do golpe. */
+  private startStrike(a: CreatureView, target: string, crit: boolean): number {
+    const f = a.fig, kind = weaponCode(a.weapon);
+    if (!core?.strike_start || kind < 0 || f.dead || f.hands.length < 2 || !f.tip || !f.grip) return 0;
+    f.root.updateMatrixWorld(true);
+    const inv = this.tmpM.copy(f.hands[1].matrixWorld).invert();
+    const tip = f.tip.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const grip = f.grip.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const b = numbers(24);
+    b[0] = f.root.scale.x;
+    f.body.position.toArray(b, 1);
+    f.arms[1].position.toArray(b, 4);
+    f.arms[0].position.toArray(b, 7);
+    f.elbows[1].position.toArray(b, 10);
+    f.hands[1].position.toArray(b, 13);
+    tip.toArray(b, 16);
+    grip.toArray(b, 19);
+    b[22] = a.motion.lean;
+    b[23] = Number(!a.offHand);
+    const handle = core.strike_start(kind, 0, crit, a.fireBlade);
+    if (!handle) return 0;
+    const o = numbers(3);
+    a.strike = { handle, age: 0, prev: 0, duration: o[0], impact: [o[1], o[2]], target };
+    a.posed = true;
+    a.lunge = 0;
+    return o[1];
   }
 
   /** Animação de conjuração: canalização no conjurador e o efeito da magia (ver spellfx.ts). */
   spellFx(e: Extract<GameEvent, { k: 'spell' }>): number {
-    const { face, impact } = this.spellfx.play(e, { get: (id) => { const v = this.views.get(id); return v ? { p: v.pos, h: v.fig.height, facing: v.facing } : null; } });
+    const env = { get: (id: string) => { const v = this.views.get(id); return v ? { p: v.pos, h: v.fig.height, facing: v.facing } : null; } };
+    const own = this.earthfx.play(e, env);
+    const { face, impact } = this.spellfx.play(e, env, own);
+    // sem forma própria: o elemento do dano decide o impacto, a marca no chão e o crítico (spellhit.rs)
+    if (!own) this.earthfx.hitCast(e, env, impact);
     const c = this.views.get(e.id);
     if (!c) return impact;
     if (face && (Math.abs(face.x - c.pos.x) > 0.01 || Math.abs(face.z - c.pos.z) > 0.01)) c.facing = Math.atan2(face.x - c.pos.x, face.z - c.pos.z);
+    // o dano da magia empurra para longe de quem conjurou
+    for (const t of e.targets) if (t !== e.id) this.sources.set(t, e.id);
     // gesto: ergue o braço enquanto canaliza e avança ao soltar a magia
     c.cast = CHANNEL + 0.3;
     c.lungeIn = 0.3;
@@ -795,16 +947,24 @@ export class Renderer {
     if (v) this.floater(v, text, cls);
   }
 
-  private floater(v: CreatureView, text: string, cls: string) {
+  private floater(v: CreatureView, text: string, cls: string, tag?: string) {
     const el = document.createElement('div');
     el.className = `floater ${cls}`;
-    el.textContent = text;
+    const num = document.createElement('b');
+    num.textContent = text;
+    el.appendChild(num);
+    if (tag) { const t = document.createElement('i'); t.textContent = tag; el.appendChild(t); }
+    // números seguidos no mesmo alvo não se sobrepõem: cada um sai um pouco de lado
+    const n = (this.floatCount.get(v) ?? 0) + 1;
+    this.floatCount.set(v, n);
     const p = this.project(v.pos.clone().setY(v.fig.height + 0.3));
-    el.style.left = `${p.x}px`;
+    el.style.left = `${p.x + ((n % 3) - 1) * 22}px`;
     el.style.top = `${p.y}px`;
     this.floatLayer.appendChild(el);
-    setTimeout(() => el.remove(), 1500);
+    const life = cls.includes('crit') ? 2100 : 1600;
+    setTimeout(() => { el.remove(); const k = (this.floatCount.get(v) ?? 1) - 1; if (k > 0) this.floatCount.set(v, k); else this.floatCount.delete(v); }, life);
   }
+  private floatCount = new Map<CreatureView, number>();
 
   setOverlay() {
     const sc = this.sceneData;
@@ -845,6 +1005,35 @@ export class Renderer {
 
   // ------------------------------------------------------------------ quadro
 
+  /** Rastros que seguem a lâmina, impactos que esperavam o corte, segundo corte do crítico e estrelas. */
+  private strikeFrame(t: number) {
+    for (const v of this.views.values()) {
+      const s = v.strike;
+      if (!s) continue;
+      if (v.shown) this.swipes.trace(s.handle, s.age, v.fig.root);
+      if (s.impact[1] > 0 && s.prev < s.impact[1] && s.age >= s.impact[1]) {
+        const tv = this.views.get(s.target);
+        if (tv?.shown) { this.spellfx.strike(tv.pos, tv.fig.height, true); shake(0.35); tv.flash = 1; }
+      }
+    }
+    this.swipes.update();
+    if (this.pendingHits.length) {
+      const due = this.pendingHits;
+      this.pendingHits = [];
+      for (const h of due) {
+        const s = this.views.get(h.from)?.strike;
+        if (s && s.target === h.id && s.age < s.impact[0]) { this.pendingHits.push(h); continue; }
+        const v = this.views.get(h.id);
+        if (!v) continue;
+        if (h.miss) this.applyMiss(v);
+        else this.applyHit(v, h.amount, h.crit);
+      }
+    }
+    this.stars.begin();
+    for (const v of this.views.values()) if (v.stun && v.shown) this.stars.place(v.fig.root.position, v.fig.height, v.stun, t);
+    this.stars.end();
+  }
+
   /**
    * Compila os shaders da cena antes de desenhar, em paralelo onde o navegador permite
    * (KHR_parallel_shader_compile). Enquanto isso os quadros param: desenhar antes travaria a página
@@ -857,7 +1046,9 @@ export class Renderer {
       const prev = this.gl.getRenderTarget();
       // compila para o alvo de verdade (MRT): o programa depende dele
       this.gl.setRenderTarget(this.rt);
+      this.chestfx.warm(true);
       const done = this.gl.compileAsync(this.scene, this.camera);
+      this.chestfx.warm(false);
       this.gl.setRenderTarget(prev);
       await done;
     } catch { /* sem pré-compilação: compila no primeiro quadro */ }
@@ -869,7 +1060,10 @@ export class Renderer {
     this.lastFrame = now;
     if (this.disposed || this.warming || document.hidden) return;
     this.adapt(delta);
-    const dt = Math.min(0.08,delta);
+    // impacto (Rust): a pausa no golpe desacelera o tempo da cena por um instante; a câmera segue no tempo real
+    const real = Math.min(0.08, delta);
+    const juice = juiceStep(real, this.camera);
+    const dt = real * juice.scale;
     this.elapsedScene += dt;
     const t = this.elapsedScene;
     this.groundU.uTime.value = t;
@@ -881,7 +1075,7 @@ export class Renderer {
     }
     this.bolt = Math.max(0, this.bolt - dt * 2.2);
     // dois clarões curtos
-    this.post.u.uFlash.value = this.bolt > 0 ? Math.max(0, Math.sin(this.bolt * 14)) * this.bolt * 0.6 : 0;
+    this.post.u.uFlash.value = (this.bolt > 0 ? Math.max(0, Math.sin(this.bolt * 14)) * this.bolt * 0.6 : 0) + juice.flash * 0.35;
 
     // teclado: WASD move, Q/E gira
     let kx = 0, ky = 0;
@@ -892,11 +1086,11 @@ export class Renderer {
     const fv = this.followId ? this.views.get(this.followId) : null;
     if (fv) {
       this.tTarget.set(fv.pos.x, 0, fv.pos.z);
-    } else if (kx || ky) this.panBy(kx * 700 * dt, ky * 700 * dt);
-    if (this.keys.has('q')) this.tAz += dt * 1.6;
-    if (this.keys.has('e')) this.tAz -= dt * 1.6;
+    } else if (kx || ky) this.panBy(kx * 700 * real, ky * 700 * real);
+    if (this.keys.has('q')) this.tAz += real * 1.6;
+    if (this.keys.has('e')) this.tAz -= real * 1.6;
 
-    const k = 1 - Math.exp(-dt * 9);
+    const k = 1 - Math.exp(-real * 9);
     this.target.lerp(this.tTarget, k);
     this.az += (this.tAz - this.az) * k;
     this.pitch += (this.tPitch - this.pitch) * k;
@@ -911,6 +1105,7 @@ export class Renderer {
       this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist, this.target.z - Math.cos(this.az) * cp * this.dist);
     }
     this.camera.lookAt(this.target);
+    this.camera.position.add(juice.offset);
     this.camera.updateMatrixWorld();
     this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     this.post.u.uInvVP.value.copy(this.invVP);
@@ -939,10 +1134,15 @@ export class Renderer {
     }
 
     this.spellfx.update();
+    this.chestfx.update();
+    this.earthfx.update();
     // criaturas
     const r = this.canvas.getBoundingClientRect();
     let tilesMoved = false;
     animateViews(this.views, dt, t);
+    // arremesso da magia de terra: só a figura sobe, o estado do jogo não muda
+    for (const [id, y] of this.earthfx.lifts) { const v = this.views.get(id); if (v) v.fig.root.position.y += y; }
+    this.strikeFrame(t);
     for (const v of this.views.values()) {
       const { fig, distance, teleporting } = v;
       if (v.updateFlash) {
@@ -979,6 +1179,11 @@ export class Renderer {
 
     if (tilesMoved) this.onTilesMoved();
 
+    // luzes que lançam a sombra própria do relevo (escolhidas no Rust)
+    this.reliefLights.length = 0;
+    for (const f of this.flickerLights) this.reliefLights.push(f.l);
+    for (const v of this.views.values()) if (v.carry && v.shown) this.reliefLights.push(v.carry);
+    updateReliefLights(this.reliefLights, this.moon, this.target);
     this.gl.setRenderTarget(this.rt);
     this.gl.render(this.scene, this.camera);
     this.post.setFires(this.flickerLights,this.target);
@@ -992,6 +1197,10 @@ export class Renderer {
     this.inputEvents.abort();
     this.grass?.dispose();
     this.spellfx.dispose();
+    this.swipes.dispose();
+    this.stars.dispose();
+    this.chestfx.dispose();
+    this.earthfx.dispose();
     this.groundU.tTiles.value.dispose();
     this.groundU.tOverlay.value.dispose();
     this.visTex.dispose();

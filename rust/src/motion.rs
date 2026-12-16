@@ -242,7 +242,8 @@ fn walk(state: &mut [f64], queue: &[f64], dt: f64, mut facing: f64, cur: f64) ->
 
 // As filas de pontos ficam após os registros de tamanho fixo. Um único
 // empréstimo do buffer por quadro, sem alocar um vetor por criatura.
-const STRIDE: usize = 38;
+// Estado 0..15, pose 16..35, raiz 36..37, golpe e reação 38..53 (`strike.rs`).
+const STRIDE: usize = 16 + crate::strike::POSE_LEN;
 
 #[no_mangle]
 pub extern "C" fn animate_scene(count: usize, dt: f64, t: f64) {
@@ -279,6 +280,8 @@ pub extern "C" fn animate_scene(count: usize, dt: f64, t: f64) {
             };
             pose[20] = state[0] + state[4].sin() * offset + recoil;
             pose[21] = state[2] + state[4].cos() * offset;
+            // golpe com o braço e reação de quem apanha (sem nada ativo, só o repouso)
+            crate::strike::apply(state, pose, dt);
             if state[11].is_finite() {
                 state[11] -= dt;
                 if state[11] <= 0. {

@@ -482,3 +482,41 @@ for (const pactUsed of [[0,0],undefined]) {
     'espaços, pacto e uso grátis',14);
 }
 console.log('Prioridade de uso grátis, espaço normal e pacto, incluindo fichas antigas OK');
+
+// Relevo das texturas (parallax): altura no alfa do mapa de normais, normais na convenção do uv
+{
+  const e = instance.exports, n = 64, c = 128;
+  const ptr = e.relief_bytes(n * n * 4 + c * c * 4);
+  const mem = new Uint8Array(e.memory.buffer, ptr, n * n * 4 + c * c * 4);
+  // pedras claras em blocos de 16 px com juntas escuras; normais planas
+  for (let i = 0; i < n * n; i++) mem.set([128, 128, 255, 255], i * 4);
+  for (let y = 0; y < c; y++) for (let x = 0; x < c; x++) {
+    const g = x % 32 < 4 || y % 32 < 4 ? 20 : 200;
+    mem.set([g, g, g, 255], n * n * 4 + (y * c + x) * 4);
+  }
+  e.relief_height(6, n, c);
+  const out = new Uint8Array(e.memory.buffer, e.relief_bytes(n * n * 4 + c * c * 4), n * n * 4);
+  assert.ok(out[(8 * n + 8) * 4 + 3] > out[(0 * n + 0) * 4 + 3] + 100, 'pedra acima da junta');
+  assert.ok(e.relief_depth(6) > e.relief_depth(2) && e.relief_depth(99) === 0);
+  e.reserve(6); e.relief_settings(3);
+  assert.deepEqual([...new Float64Array(e.memory.buffer, e.reserve(6), 6)].slice(0, 5), [1, 8, 32, 16, 4]);
+  assert.equal(e.relief_adapt(30, 0.7, 3, 0), 2);
+  // máquina lenta demais para a média (quadros > 0,24 s): também baixa
+  let lv = 3;
+  for (let i = 0; i < 5; i++) lv = e.relief_slow(1.0, lv);
+  assert.equal(lv, 2);
+  assert.equal(e.relief_slow(0.016, 2), 2);
+  // contorno: faces livres de duas paredes lado a lado, pedras no topo e volta cilíndrica
+  const b = new Float64Array(e.memory.buffer, e.reserve(12), 12);
+  b.set([0.5, 0.95, 0.5, 0.5, 0.95, 0.5, 1.5, 0.95, 0.5, 0.5, 0.95, 0.5]);
+  e.relief_box_faces(2, 0);
+  const faces = [...new Float64Array(e.memory.buffer, e.reserve(12), 12)].slice(0, 2);
+  assert.deepEqual(faces, [2 | 4 | 16 | 32, 1 | 4 | 16 | 32]);
+  new Float64Array(e.memory.buffer, e.reserve(6), 6).set([0, 0, faces[0], 1, 0, faces[1]]);
+  const stones = e.relief_crown(2, 1.9);
+  assert.ok(stones >= 6, 'pedras nas bordas livres do topo');
+  e.reserve(4); e.relief_round(1.3, 5.4, 1.24, 1);
+  const r = new Float64Array(e.memory.buffer, e.reserve(4), 4);
+  assert.ok(Math.abs(r[0] * 2 * Math.PI - Math.round(r[0] * 2 * Math.PI)) < 1e-9 && r[3] === 64 + 4);
+}
+console.log('Relevo das texturas: altura, profundidade, qualidade e contorno OK');

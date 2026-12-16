@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MAT } from './glyphs';
 import { TEX_GLSL, type TexSet } from './textures';
+import { reliefGLSL, reliefU, RELIEF_LIGHTS_GLSL, RELIEF_SOLID_GLSL, trackRelief } from './relief';
 
 // Todos os materiais da cena escrevem DUAS saídas (MRT):
 //  - location 0: cor iluminada normal
@@ -156,17 +157,21 @@ export const texUniforms = (t: TexSet) => ({ tColorArr: t.color, tNormArr: t.nor
 export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u, texUniforms(tex));
+    Object.assign(sh.uniforms, u, texUniforms(tex), reliefU);
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', 'varying vec3 vWPos;\nvoid main() {')
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader
+    sh.fragmentShader = withReliefLights(sh.fragmentShader)
       .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
         uniform sampler2D tWeather; uniform sampler2D tTiles; uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uTime; uniform float uDungeon; uniform float uWet;
         varying vec3 vWPos;
         ${NOISE}
         ${TEX_GLSL}
         float gPool; float gMat; float gFlags; float gH; float gRough; float gUseN; vec3 gNW;
+        // relevo: camada do piso e mistura com a lama (a altura segue a mesma mistura da cor)
+        float gL; float gK;
+        const float MUD_UV = 0.6 / 0.55;
+        ${reliefGLSL('gK > 0.001 ? mix(texH(uv, gL, rDx, rDy), texH(uv * MUD_UV + 0.37, 1.0, rDx * MUD_UV, rDy * MUD_UV), gK) : texH(uv, gL, rDx, rDy)')}
         float tileAt(vec2 p){ ivec2 c = clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1);
           if (p.x < 0.0 || p.y < 0.0 || p.x >= uMapSize.x || p.y >= uMapSize.y) return 0.0;
           return floor(texelFetch(tTiles, c, 0).r * 255.0 + 0.5); }
@@ -260,25 +265,48 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
             bool water = t > 3.5 && t < 4.5;
             float L = t < 1.5 ? 0.0 : t < 2.5 ? 2.0 : (t < 3.5 || t > 5.5) ? ((uDungeon > 0.5 || t > 5.5) ? 4.0 : 3.0) : 5.0;
             vec2 uv = p * 0.55;
-            vec3 tc = texColor(uv, L);
-            vec3 nr = texNR(uv, L);
             // grama: manchas de lama com folhas
             float k = t < 1.5 ? smoothstep(0.56, 0.76, fbm(p * 0.32 + 7.0)) : 0.0;
-            vec2 uv2 = p * 0.6 + 0.37;
-            tc = mix(tc, texColor(uv2, 1.0), k);
-            nr = mix(nr, texNR(uv2, 1.0), k);
+            float use = uTex * (water ? 0.0 : 1.0);
+            // relevo de verdade (parallax occlusion mapping): o uv vai para onde o olhar
+            // encontra a superfície; cor, normal e aspereza são lidas ali
+            rDx = dFdx(uv); rDy = dFdy(uv);
+            gL = L; gK = k;
+            float rd = 0.0;
+            #ifdef RELIEF
+            if (use * uRelief.x > 0.5) {
+              float depthUV = mix(uReliefDepth[int(L + 0.5)], uReliefDepth[1], k) * 0.55;
+              vec3 Vw = normalize(cameraPosition - vWPos);
+              // chão: T = +x, B = +z, normal = +y
+              uv = reliefMarch(uv, Vw.xzy, depthUV, rd);
+              vec4 Lw = reliefLight(vWPos, vec3(0.0, 1.0, 0.0));
+              if (Lw.w > 0.015) { // luz fraca demais neste ponto: a sombra não apareceria
+                rShade = reliefShadow(uv, rd, Lw.xzy, depthUV);
+                rLightV = normalize(mat3(viewMatrix) * Lw.xyz);
+              }
+            }
+            #endif
+            vec3 tc = texColorG(uv, L, rDx, rDy);
+            vec3 nr = texNRG(uv, L, rDx, rDy);
+            if (k > 0.001) {
+              vec2 uv2 = uv * MUD_UV + 0.37;
+              tc = mix(tc, texColorG(uv2, 1.0, rDx * MUD_UV, rDy * MUD_UV), k);
+              nr = mix(nr, texNRG(uv2, 1.0, rDx * MUD_UV, rDy * MUD_UV), k);
+            }
+            // fundo das juntas e frestas mais escuro (oclusão)
+            tc *= 1.0 - 0.5 * rd * rd;
             // variação larga de tom (quebra a repetição) e paleta sombria por piso
             float macro = fbm(p * 0.21 + 40.0);
             tc *= 0.8 + 0.4 * macro;
             vec3 tint = L < 0.5 ? vec3(0.95, 1.02, 0.78) : L < 2.5 ? vec3(0.92, 0.86, 0.80) : L < 3.5 ? vec3(0.86, 0.90, 0.82) : L < 4.5 ? vec3(0.80, 0.78, 0.78) : vec3(0.95, 0.88, 0.82);
             tc *= tint;
             if (t > 5.5) tc *= 0.45;
-            float use = uTex * (water ? 0.0 : 1.0);
             c = mix(c, tc, use);
             gRough = mix(gRough, clamp(nr.z, 0.35, 1.0), use);
             if (use > 0.5) {
+              // normal da textura: x = +u = +x, y = +v = +z
               vec2 nxy = nr.xy * 1.35;
-              gNW = normalize(vec3(nxy.x, sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))), -nxy.y));
+              gNW = normalize(vec3(nxy.x, sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))), nxy.y));
               gUseN = 1.0;
               wetR = L < 0.5 ? 0.6 : L < 2.5 ? 0.42 : 0.3;
             }
@@ -306,7 +334,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
           vec2 dh = vec2(dFdx(gH), dFdy(gH));
           if (gUseN > 0.5) {
-            // normal da textura (chão plano: tangente = +x, bitangente = -z, normal = +y)
+            // normal da textura (chão plano: tangente = +x, bitangente = +z, normal = +y)
             normal = normalize(mat3(viewMatrix) * gNW);
           } else {
             vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
@@ -330,61 +358,139 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
       // no chão, rg guarda a posição dentro do quadrado: o acabamento acha as linhas da grade exatamente
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(fract(vWPos.x), fract(vWPos.z), gFlags, gMat);');
   };
-  m.customProgramCacheKey = () => 'ground-tex';
-  return m;
+  m.customProgramCacheKey = () => 'ground-tex-relief';
+  return trackRelief(m);
 }
 
+/** Injeta a sombra do relevo nas luzes diretas (ver RELIEF_LIGHTS_GLSL). */
+const withReliefLights = (frag: string) =>
+  frag.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${RELIEF_LIGHTS_GLSL}`);
+
 /**
- * Parede de pedra com textura real (camada da parede), projetada pelos três eixos
- * (caixas alinhadas ao mundo: cada face usa o plano dela).
+ * Pedra com textura real (camada `layer`), projetada pelos três eixos do mundo
+ * (caixas alinhadas ao mundo e objetos parados: cada face usa o plano dela), com
+ * relevo de verdade (parallax occlusion mapping + sombra própria, ver relief.ts).
+ * `tint` escurece/colore a textura (multiplica a cor linear; paredes: um cinza frio).
+ * `solid`: as peças trazem o atributo `aRelief` (relief.ts: reliefBoxes/reliefRound/reliefWalls)
+ * e o contorno acompanha o relevo; as redondas usam mapeamento cilíndrico, sem costura.
  */
-export function wallMaterial(tex: TexSet, layer: number): THREE.MeshStandardMaterial {
+export function wallMaterial(tex: TexSet, layer: number, tint: [number, number, number] = [0.72, 0.74, 0.70], solid = false): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#6c6a70', roughness: 0.92, metalness: 0 });
   const flag = { value: 0 };
   m.userData.objFlag = flag;
+  const tintU = { value: new THREE.Vector3(...tint) };
+  if (solid) m.defines = { ...m.defines, RELIEF_SOLID: '' };
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, texUniforms(tex), { uLayer: { value: layer }, uObjFlag: flag });
+    Object.assign(sh.uniforms, texUniforms(tex), reliefU, { uLayer: { value: layer }, uObjFlag: flag, uTint: tintU });
     sh.vertexShader = sh.vertexShader
-      .replace('void main() {', 'varying vec3 vWPos;\nvarying vec3 vWNrm;\nvoid main() {')
+      .replace('void main() {', `varying vec3 vWPos;\nvarying vec3 vWNrm;
+        #ifdef RELIEF_SOLID
+        attribute vec4 aRelief;
+        flat varying vec4 vRel; flat varying vec3 vObj; flat varying vec3 vAxX; flat varying float vTopY; varying float vRad;
+        #endif
+        void main() {`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         #ifdef USE_INSTANCING
-          vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
-          vWNrm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+          mat4 rM = modelMatrix * instanceMatrix;
         #else
-          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-          vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+          mat4 rM = modelMatrix;
+        #endif
+        vWPos = (rM * vec4(transformed, 1.0)).xyz;
+        vWNrm = normalize(mat3(rM) * objectNormal);
+        #ifdef RELIEF_SOLID
+          // centro e giro (em y) da peça: o volume dela no fragmento
+          vObj = (rM * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          vec3 rSc = vec3(length(rM[0].xyz), length(rM[1].xyz), length(rM[2].xyz));
+          float rS = rSc.x;
+          vAxX = rM[0].xyz / rS;
+          vRel = aRelief;
+          vTopY = 0.0; vRad = 0.0;
+          if (aRelief.w > 63.5) {
+            vTopY = (rM * vec4(0.0, aRelief.y, 0.0, 1.0)).y;
+            vRel.z *= rS;
+            // tampa: o raio do contorno é o da borda, não o do ponto
+            vRad = objectNormal.y > 0.9 ? vRel.z : length(vWPos.xz - vObj.xz);
+          } else vRel.xyz *= rSc; // meia medida da caixa no mundo (escala por eixo: pedras do topo)
         #endif`);
-    sh.fragmentShader = sh.fragmentShader
+    sh.fragmentShader = withReliefLights(sh.fragmentShader)
       .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
-        varying vec3 vWPos; varying vec3 vWNrm; uniform float uLayer; uniform float uObjFlag;
+        varying vec3 vWPos; varying vec3 vWNrm; uniform float uLayer; uniform float uObjFlag; uniform vec3 uTint;
         ${NOISE}
         ${TEX_GLSL}
+        ${reliefGLSL('texH(uv, uLayer, rDx, rDy)')}
+        #ifdef RELIEF_SOLID
+        ${RELIEF_SOLID_GLSL}
+        #endif
         vec3 wN; float wR;
         void main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
-          vec3 an = abs(vWNrm);
-          // plano da face: topo usa xz; laterais usam (x ou z, y)
-          vec2 uv = an.y > 0.5 ? vWPos.xz : (an.x > an.z ? vWPos.zy : vWPos.xy);
-          uv *= 0.6;
-          vec3 c = texColor(uv, uLayer);
-          vec3 nr = texNR(uv, uLayer);
-          c *= (0.6 + 0.4 * fbm(vWPos.xz * 0.4 + vWPos.y * 0.3)) * vec3(0.72, 0.74, 0.70);
-          // base mais escura e úmida junto ao chão
-          c *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWPos.y));
+          vec3 N = normalize(vWNrm);
+          vec3 an = abs(N);
+          // plano da face: topo usa xz; laterais usam (z ou x, y). T e B = direções de +u e +v no mundo.
+          bool top = an.y > 0.5, side = an.x > an.z;
+          vec2 uv = (top ? vWPos.xz : (side ? vWPos.zy : vWPos.xy)) * 0.6;
+          vec3 T = side && !top ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+          vec3 B = top ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+          rDx = dFdx(uv); rDy = dFdy(uv);
+          #ifdef RELIEF_SOLID
+            // peça redonda: u = ângulo em volta do eixo (volta fechada num número inteiro de
+            // ladrilhos, ver relief_round), v = altura; tangente contínua, sem a costura dos 45°
+            vec2 rq = vWPos.xz - vObj.xz;
+            float ra = atan(rq.x, rq.y), rb = atan(-rq.x, -rq.y);
+            vec2 g1 = vec2(dFdx(ra), dFdy(ra)), g2 = vec2(dFdx(rb), dFdy(rb));
+            vec2 rg = (dot(g1, g1) < dot(g2, g2) ? g1 : g2) * vRel.x; // sem o salto onde o ângulo dá a volta
+            bool rnd = rRound() && an.y < 0.9; // tampas planas usam o plano xz
+            if (rnd) {
+              uv = vec2(ra * vRel.x, vWPos.y * 0.6);
+              rDx = vec2(rg.x, dFdx(vWPos.y) * 0.6); rDy = vec2(rg.y, dFdy(vWPos.y) * 0.6);
+              T = normalize(vec3(rq.y, 0.0, -rq.x));
+              T = normalize(T - N * dot(N, T));
+              B = cross(N, T);
+            }
+          #endif
+          float rd = 0.0;
+          #ifdef RELIEF
+          if (uTex * uRelief.x > 0.5) {
+            float depthUV = uReliefDepth[int(uLayer + 0.5)] * 0.6;
+            vec3 Vw = normalize(cameraPosition - vWPos);
+            vec3 Vt = vec3(dot(Vw, T), dot(Vw, B), dot(Vw, N));
+            #ifdef RELIEF_SOLID
+            if (rnd || rBox()) {
+              vec2 shift = Vt.xy / max(Vt.z, 0.1) * depthUV;
+              float px = length(shift) / max(max(length(rDx), length(rDy)), 1e-6);
+              vec3 P = reliefSolidMarch(vWPos, Vw, Vt.z, depthUV / 0.6, px, rd);
+              uv = rnd ? rCylUV(P) : (top ? P.xz : (side ? P.zy : P.xy)) * 0.6;
+            } else
+            #endif
+            uv = reliefMarch(uv, Vt, depthUV, rd);
+            vec4 Lw = reliefLight(vWPos, N);
+            if (Lw.w > 0.015) { // luz fraca demais neste ponto: a sombra não apareceria
+              rShade = reliefShadow(uv, rd, vec3(dot(Lw.xyz, T), dot(Lw.xyz, B), dot(Lw.xyz, N)), depthUV);
+              rLightV = normalize(mat3(viewMatrix) * Lw.xyz);
+            }
+          }
+          #endif
+          vec3 c, nr;
+          #ifdef RELIEF_SOLID
+          // peça redonda: derivadas explícitas (sem a linha de mip onde o ângulo dá a volta)
+          if (rnd) { c = texColorD(uv, uLayer, rDx, rDy); nr = texNRD(uv, uLayer, rDx, rDy); }
+          else
+          #endif
+          { c = texColorG(uv, uLayer, rDx, rDy); nr = texNRG(uv, uLayer, rDx, rDy); }
+          c *= (0.6 + 0.4 * fbm(vWPos.xz * 0.4 + vWPos.y * 0.3)) * uTint;
+          // base mais escura e úmida junto ao chão; fundo das juntas mais escuro (oclusão)
+          c *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWPos.y)) * (1.0 - 0.55 * rd * rd);
           vec3 proc = diffuseColor.rgb * (0.6 + 0.4 * fbm(vWPos.xz * 3.0 + vWPos.y * 2.0));
           diffuseColor.rgb = mix(proc, c, uTex);
           wR = mix(0.92, clamp(nr.z, 0.4, 1.0), uTex);
-          // tangentes por face, para a normal da textura
-          vec3 T = an.y > 0.5 ? vec3(1.0, 0.0, 0.0) : (an.x > an.z ? vec3(0.0, 0.0, sign(vWNrm.x)) : vec3(-sign(vWNrm.z), 0.0, 0.0));
-          vec3 B = an.y > 0.5 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
           vec2 nxy = nr.xy * 1.4 * uTex;
-          wN = normalize(vWNrm * sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))) + T * nxy.x + B * nxy.y);
+          wN = normalize(N * sqrt(max(0.05, 1.0 - dot(nr.xy, nr.xy))) + T * nxy.x + B * nxy.y);
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = wR;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mat3(viewMatrix) * wN);')
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n gInfo = vec4(normal.xy, uObjFlag, ${MAT.stone.toFixed(1)});`);
   };
-  m.customProgramCacheKey = () => 'wall-tex';
-  return m;
+  m.customProgramCacheKey = () => (solid ? 'wall-tex-relief-solid' : 'wall-tex-relief');
+  return trackRelief(m);
 }

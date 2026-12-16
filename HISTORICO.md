@@ -66,8 +66,8 @@ npm run build      # checagem de tipos + build de produção em dist/
   o ícone de um item parecido ou só o texto).
 - Itens mágicos (`game/sintonia.ts`, `dnd/itens_magicos.ts`): espaços de Anel (2), Capa e Cinto embaixo do personagem
   no inventário; 18 itens do SRD (anéis de proteção/resistência, capas, cintos, amuletos, armas e escudo +1, Língua
-  Flamejante). Sintonização pelas regras do Guia do Mestre: descanso curto de 1 hora (1 s real = 1 min fora de
-  combate) ou descanso do mestre, o que vier primeiro; combate interrompe; máximo 3; pré-requisito de classe;
+  Flamejante). Sintonização pelas regras do Guia do Mestre: fica "aguardando" (⌛) e só conclui no próximo descanso
+  curto ou longo dado pelo mestre; combate interrompe; máximo 3; pré-requisito de classe;
   acaba se o item sair das mãos ou o portador morrer. Antes de sintonizar o item vale como comum (propriedades
   riscadas no cartão, ícone apagado); depois somam CA, resistências, atributos fixos, bônus e dano extra.
 - HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/`; a do mestre tem o X para soltar o
@@ -187,6 +187,12 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-09 | Dados de Ravenloft em resumo próprio e sem nomes próprios da aventura | Material com direitos autorais e repositório público. |
 | 2026-12-16 | Moedas dadas pelo mestre viram po na bolsa, sem guardar cada tipo de moeda | O jogo já guarda o dinheiro só em po; separar por moeda mudaria a ficha e os saves. |
 | 2026-12-16 | Ordem do glossário por força fica na interface (TS) | É só a ordem da lista, não muda nenhuma regra. |
+| 2026-12-16 | Sintonização só conclui no descanso curto ou longo do mestre (sem relógio) | O relógio de 1 s = 1 min fazia "uma hora" passar em 60 s reais; o dono escolheu só com descanso. |
+| 2026-12-16 | Efeitos visuais (impacto, golpe, baú, magias, relevo) com linha do tempo e cálculos em Rust; TS só desenha | Regra "tudo em Rust"; o TS copia matrizes, cores e posições do buffer. |
+| 2026-12-16 | Golpe animado por quadros-chave com cinemática inversa no Rust; o rastro é a ponta real da arma | Pedido do dono: o braço tem de seguir o corte; a pausa e o tremor caem quando a lâmina passa no alvo. |
+| 2026-12-16 | Criatura sem mão não faz golpe com arma (continua o avanço simples) | Decisão do dono. |
+| 2026-12-16 | A base da magia de terra vira biblioteca de formas e materiais (`TABLE` em `earthfx.rs`); as demais magias de dano usam camadas por elemento (`spellhit.rs`) | O dono quer a magia de terra como base para magias parecidas e as camadas do vídeo em todas. |
+| 2026-12-16 | Relevo (POM) em todas as superfícies menos a água, com qualidade 0–3 ajustada pelo Rust; nível 0 tira o código do shader | "Esse parallax é em TUDO"; em máquina lenta o jogo precisa ficar tão leve quanto antes. |
 | 2026-12-16 | Regras, cálculos e decisões novas sempre em Rust; TS só interface, render, rede e a ponte do WASM | Pedido do dono, depois da migração do núcleo para Rust. |
 | 2026-12-16 | Item que o mestre guarda num baú não aparece no registro | O conteúdo do baú é surpresa para os jogadores. |
 | 2026-12-10 | Inventário no estilo The Witcher 3, em grade com tamanho por tipo de item | Pedido do dono; o tamanho padrão por tipo dispensa configurar item a item. |
@@ -661,11 +667,37 @@ transmite o novo `GameState` → todos re-renderizam.
   ("recebeu 35 pp (3,5 po)") são decididos no Rust (`gear.rs`), com teste e paridade no `tests/gear.mjs`.
 - A bolsa pode ter centavos e aparece com vírgula no inventário, na barra de ações e no saque.
 
+### 2026-12-16: efeitos dos vídeos (impacto, golpe, baú, magias, relevo) e núcleo Rust ligado no navegador
+
+- Correção grave: o `main.tsx` exigia a função `advance_turn`, que o núcleo não exporta mais (virou `combat_turn`),
+  então o navegador sempre caía no motor TypeScript, inclusive no site publicado. Agora o núcleo Rust carrega.
+- Sintonização não termina mais sozinha em 60 s: fica "⌛ aguardando descanso" e conclui no descanso curto ou longo.
+- Impacto (`juice.rs`): tremor de câmera, pausa curta e clarão em cada golpe, mais fortes no crítico; respeita
+  "reduzir movimento" do sistema.
+- Golpe com o braço (`strike.rs`, `swipe.rs`): preparação, corte, acompanhamento e volta por quadros-chave, com
+  movimento por arma (corte lateral, de cima para baixo, estocada, duas mãos). O rastro em faixa sai da ponta real da
+  arma; o crítico tem dois cortes (o segundo dourado). O impacto espera a lâmina chegar no alvo.
+- Reação a dano: recuo para longe de quem bateu, tronco e cabeça para trás, volta ao quadrado; crítico cambaleia com
+  estrelinhas (`stun.ts`); erro vira esquiva; golpe fatal desaba.
+- Baú (`chestfx.rs`): treme, estica, a tampa bate, luz em raios, anel, estrelas e poeira; ouro dentro; cadeado que cai,
+  quica e fica no chão. Saco largado ou que recebe itens amassa, estica, abre a boca e solta brilho.
+- Magias (`earthfx.rs`, `spellhit.rs`): a base da magia de terra (rachadura, pilares, arremesso, entulho, crítico que
+  irrompe) serve 29 magias com 16 materiais, incluindo colunas do céu (Coluna de Chamas, Raio Lunar, Convocar
+  Relâmpagos), granizo e meteoros, e muralhas que ocupam a linha toda. As demais magias de dano ganham impacto por
+  elemento e marca no chão por alguns segundos. Números de dano pulam e quicam com cor do tipo, "CRÍTICO!" grande e
+  dourado, e cura em verde (evento `heal`).
+- Relevo de verdade (`relief.rs`, `relief.ts`): parallax occlusion mapping com sombra própria em paredes, chão,
+  pilares, torre, ruínas e escadas; contorno recortado nas bordas livres, pedras saltadas no topo dos muros, pilares
+  redondos sem emenda. Qualidade 0–3 automática (baixa também em máquina muito lenta); `__relief(n)` no console.
+- Testado com renderização por software (sem placa de vídeo): com o ajuste automático fica tão leve quanto antes do
+  relevo.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
 - Chuva, editor de mapa e formulário de regras da casa após o polimento visual.
 - Visual 3D numa placa de vídeo de verdade (testes com renderização por software) e o desempenho do bloom em PCs fracos.
+- Efeitos novos (golpe com o braço, reação, magias, baú, relevo) numa placa de vídeo de verdade: ritmo e custo do relevo.
 - Marcas de alcance/caminho/alvo durante um combate com o acabamento novo.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
@@ -697,6 +729,11 @@ transmite o novo `GameState` → todos re-renderizam.
       transparentes ou baixas, como em jogos isométricos?).
 - [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?
 - [ ] Avaliar controles manuais de sombras e brilho para PCs que continuarem lentos com a resolução automática.
+- [ ] Muralhas: deixar escolher a direção na conjuração (hoje atravessam o alvo) e Muralha de Fogo com labaredas mais altas.
+- [ ] Sombra projetada das paredes seguir o contorno do relevo; silhueta no arco (toro) e conferir topo da torre.
+- [ ] Golpe: mão esquerda nas armas de duas mãos às vezes entra no tronco; clarão vermelho esconde o começo da reação.
+- [ ] Som nos efeitos (golpe, impacto, baú, magias).
+- [ ] Porta com gatilho de proximidade ("aperte E"), do vídeo guardado para depois.
 - [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
 - [ ] Testar as animações das magias numa placa de vídeo de verdade (os testes usam renderização por software).
 - [ ] Dano extra automático de Bruxaria, Marca do Caçador, Favor Divino e das destruições no acerto; escolher o

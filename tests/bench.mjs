@@ -18,7 +18,7 @@ const jobs = [
   ['visão no templo', 30, () => visionGrid(s,temple)[0]],
   ['luz', 120, () => lightGrid(s,'clareira')[0]],
   ['alvos', 50, () => targets.map(rangedField(s,actor)).length],
-  ['turno', 250, state => applyIntent(state,{t:'dm.nextTurn'},dm).events.length, 'advance_turn'],
+  ['turno', 250, state => applyIntent(state,{t:'dm.nextTurn'},dm).events.length, 'combat_turn'],
   ['catálogo em memória', 20, () => {
     let count = 0;
     for (const sp of spells) {
@@ -37,7 +37,7 @@ for (const [label, loops, run, required] of jobs) {
   for (let i=0; i<11; i++) {
     for (const [key, wasm] of (i%2 ? supported.toReversed() : supported)) {
       connect(wasm);
-      const state = required === 'advance_turn' ? structuredClone(combat) : undefined;
+      const state = required === 'combat_turn' ? structuredClone(combat) : undefined;
       let sum = 0;
       const start = performance.now();
       for (let j=0; j<loops; j++) sum += run(state);

@@ -3,10 +3,17 @@
 mod actions;
 mod board;
 mod character;
+mod chestfx;
 mod combat;
 mod dice;
+mod earthfx;
 mod health;
+mod juice;
 mod magic;
 mod motion;
+mod relief;
 mod session;
+mod spellhit;
 mod spells;
+mod strike;
+mod swipe;
