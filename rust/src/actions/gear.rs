@@ -181,9 +181,28 @@ fn decide(v: &V, dm: bool) -> V {
         if v["exists"] != true || d.is_null() {
             return fail("?");
         }
+        // quantidade: empilháveis viram uma pilha; os outros, cópias separadas
+        let qty = v["intent"]["qty"].as_f64().unwrap_or(1.);
+        if qty.fract() != 0. || !(1. ..=99.).contains(&qty) {
+            return fail("Quantidade inválida (1 a 99).");
+        }
+        let qty = qty as u32;
+        let stack = matches!(
+            text(&d["type"]),
+            "food" | "potion" | "ammo" | "treasure" | "misc"
+        );
+        let (copies, each) = if stack { (1, qty) } else { (qty, 1) };
+        let amount = if qty > 1 {
+            format!("{qty} × {label}")
+        } else {
+            label.to_owned()
+        };
         return match kind {
-            "dm.addItemToContainer" => object! {give:"box"},
-            "dm.giveItem" => object! {give:"actor", message:format!("{name} recebeu {label}.")},
+            // o conteúdo do baú é segredo do mestre: sem mensagem no registro
+            "dm.addItemToContainer" => object! {give:"box", copies:copies, each:each},
+            "dm.giveItem" => {
+                object! {give:"actor", copies:copies, each:each, message:format!("{name} recebeu {amount}.")}
+            }
             _ => fail("Ação inválida."),
         };
     }
@@ -315,6 +334,25 @@ mod tests {
         assert_eq!(out["error"], "Você já usou a ação neste turno.");
         assert!(!out.has_key("cost"));
         assert!(!out.has_key("equip"));
+    }
+    #[test]
+    fn dm_gives_stacks_or_copies() {
+        let potion = object! {intent:object!{t:"dm.giveItem",qty:3},exists:true,name:"Ana",
+        def:object!{name:"Poção de Cura",type:"potion"}};
+        let out = decide(&potion, true);
+        assert_eq!(out["copies"], 1);
+        assert_eq!(out["each"], 3);
+        assert_eq!(out["message"], "Ana recebeu 3 × Poção de Cura.");
+        let sword = object! {intent:object!{t:"dm.addItemToContainer",qty:2},exists:true,
+        def:object!{name:"Espada Longa",type:"weapon"}};
+        let out = decide(&sword, true);
+        assert_eq!(out["give"], "box");
+        assert_eq!(out["copies"], 2);
+        assert_eq!(out["each"], 1);
+        assert!(!out.has_key("message"));
+        let bad = object! {intent:object!{t:"dm.giveItem",qty:0},exists:true,def:object!{name:"X",type:"misc"}};
+        assert_eq!(decide(&bad, true)["error"], "Quantidade inválida (1 a 99).");
+        assert_eq!(decide(&potion, false)["error"], "Só o mestre pode fazer isso.");
     }
     #[test]
     fn only_one_copy() {

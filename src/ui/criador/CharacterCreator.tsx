@@ -1,4 +1,5 @@
 import { SpellIcon } from '../icones';
+import { SpellDetail } from '../ActionBar';
 import { useMemo, useState } from 'react';
 import { ITEMS } from '../../game/items';
 import { SKILL_LABEL } from '../../game/templates';
@@ -892,7 +893,7 @@ function SpellStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
       {sub?.cantripChoiceFrom && (
         <>
           <h4>Truque racial ({s.raceCantrip ? 1 : 0}/1)</h4>
-          <SpellGrid list={raceCantrips} chosen={s.raceCantrip ? [s.raceCantrip] : []} onToggle={(id) => patch({ raceCantrip: s.raceCantrip === id ? undefined : id })} />
+          <SpellGrid level={totalLevel(s)} list={raceCantrips} chosen={s.raceCantrip ? [s.raceCantrip] : []} onToggle={(id) => patch({ raceCantrip: s.raceCantrip === id ? undefined : id })} />
         </>
       )}
       {casters.map(({ e, sc }) => {
@@ -911,7 +912,7 @@ function SpellStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
             {cN > 0 && (
               <>
                 <h4 style={{ marginTop: 6 }}>Truques ({mine.length}/{cN})</h4>
-                <SpellGrid list={cantrips} chosen={mine} onToggle={(id) => toggle('cantrips', e.classId, id, cN)} />
+                <SpellGrid level={totalLevel(s)} list={cantrips} chosen={mine} onToggle={(id) => toggle('cantrips', e.classId, id, cN)} />
               </>
             )}
             {sN > 0 && (
@@ -925,7 +926,7 @@ function SpellStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
                     : 'Você conhece estas magias; pode trocar uma ao subir de nível.'}
                   {isMulticlass(s) && ` Só até o ${ORD[Math.max(0, maxSpellLevel(e) - 1)]} nível, pelo seu nível de ${cl?.name.toLowerCase()}.`}
                 </div>
-                <SpellGrid list={leveled} chosen={mySp} onToggle={(id) => toggle('spells', e.classId, id, sN)} />
+                <SpellGrid level={totalLevel(s)} list={leveled} chosen={mySp} onToggle={(id) => toggle('spells', e.classId, id, sN)} />
               </>
             )}
           </div>
@@ -935,7 +936,7 @@ function SpellStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
         <>
           <h4 style={{ marginTop: 10 }}>Arcana Mística ({s.arcanum.filter((id) => SPELL[id]).length}/{arc.length})</h4>
           <div className="hint">Uma magia de bruxo de cada nível ({arc.map((l) => ORD[l - 1]).join(', ')}), conjurada uma vez por descanso longo sem gastar espaço.</div>
-          <SpellGrid
+          <SpellGrid level={totalLevel(s)}
             list={Object.values(SPELL).filter((sp) => sp.classes.includes('warlock') && arc.includes(sp.level))}
             chosen={s.arcanum}
             onToggle={(id) => {
@@ -948,15 +949,27 @@ function SpellStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
   );
 }
 
-function SpellGrid({ list, chosen, onToggle }: { list: SpellDef[]; chosen: string[]; onToggle: (id: string) => void }) {
+function SpellGrid({ list, chosen, onToggle, level }: { list: SpellDef[]; chosen: string[]; onToggle: (id: string) => void; level: number }) {
   const [open, setOpen] = useState<string | null>(null);
+  // página da magia (o mesmo "?" do jogo): ícone grande e tudo sobre ela
+  const [view, setView] = useState<SpellDef | null>(null);
+  const viewOn = view ? chosen.includes(view.id) : false;
   return (
     <div className="cr-spells">
+      {view && (
+        <div className="cr-sd-veil" onClick={() => setView(null)}>
+          <div className="cr-sd" onClick={(e) => e.stopPropagation()}>
+            <SpellDetail sp={view} level={level} back={() => setView(null)} backLabel="← Voltar à escolha"
+              actions={<button className={viewOn ? '' : 'primary'} onClick={() => { onToggle(view.id); setView(null); }}>{viewOn ? 'Tirar da lista' : 'Escolher esta magia'}</button>} />
+          </div>
+        </div>
+      )}
       {list.map((sp) => {
         const on = chosen.includes(sp.id);
         return (
           <div key={sp.id} className={'sp' + (on ? ' on' : '')}>
             <button className="sp-pick" onClick={() => onToggle(sp.id)}>{on ? '◆' : '◇'}</button>
+            <button className="ab-info sp-info" title="ver a magia em detalhe" onClick={() => setView(sp)}>?</button>
             <div className="sp-main" onClick={() => setOpen(open === sp.id ? null : sp.id)}>
               <SpellIcon id={sp.id} level={sp.level} className="big" />
               <b>{sp.name}</b>

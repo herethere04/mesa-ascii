@@ -8,9 +8,12 @@ O dono trabalha neste projeto em **vários PCs**: o GitHub é a fonte da verdade
 1. O hook `SessionStart` já roda `git pull --ff-only`. Se ele avisar falha, resolva antes de editar.
 2. Leia `HISTORICO.md` (estado atual, decisões, próximos passos).
 3. `npm install` se `node_modules` não existir. Dev: `npm run dev` → http://localhost:5173.
+4. O núcleo do jogo é **Rust** compilado para WASM: precisa do Rust estável com o alvo
+   `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`). Detalhes em `MIGRACAO-RUST.md`.
 
 ## Durante o trabalho
-- Depois de cada mudança no jogo, rode `npm run build` (faz `tsc --noEmit` + `vite build`) sem erros.
+- Depois de cada mudança no jogo, rode `npm run build` (recompila o Rust, faz `tsc --noEmit` + `vite build`) sem erros.
+- Mexeu no Rust: rode também `cargo test --locked --manifest-path rust/Cargo.toml` e `npm run test:rust`.
 - **Não faça commit nem push por conta própria.** As mudanças ficam só neste PC até o envio.
 
 ## Enviar para o GitHub: só quando o usuário pedir
@@ -40,8 +43,13 @@ de referência que ficam na pasta-mãe (`../*.mp4`): são de terceiros e não en
 - Nos dados do jogo (`src/game/dnd/`), os textos são resumos próprios; não copie frases dos livros.
 
 ## Convenções do código
-- `src/game/`: regras puras, sem DOM nem Three. O **host é autoritativo**: toda ação vira um
-  `Intent` aplicado por `applyIntent` em `engine.ts`; clientes só enviam intents.
+- **Tudo em Rust.** Regras, motor, cálculos e decisões do jogo novos são escritos em Rust (`rust/src`,
+  compilado para `src/rust/mesa_core.wasm`). TypeScript fica só para o que ainda não tem como ser Rust no
+  navegador: interface React, desenho em Three.js, rede/armazenamento e a ponte que chama o WASM (`src/rust/*.ts`).
+  Ao corrigir ou ampliar uma regra que ainda está em TypeScript, leve a decisão para o Rust; o caminho de
+  compatibilidade em TS (`?motor=ts`) só acompanha o resultado, para os testes de paridade continuarem iguais.
+- `src/game/`: regras em TS ainda não migradas (e o caminho de compatibilidade), sem DOM nem Three. O **host é
+  autoritativo**: toda ação vira um `Intent` aplicado por `applyIntent` em `engine.ts` (que chama o Rust); clientes só enviam intents.
 - `src/net/`: transporte (BroadcastChannel local, PeerJS online) e sessão (saves no localStorage).
 - `src/render/`: Three.js. Todo material novo deve vir de `lit()`/`glow()` em `materials.ts`
   (eles escrevem o `gInfo` que o acabamento em `post.ts` lê: grade, marcas e névoa). Modelos procedurais ficam em `builders.ts`.

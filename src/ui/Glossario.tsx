@@ -1,0 +1,168 @@
+import { useMemo, useState } from 'react';
+import { events, ui, useStore } from '../store';
+import { send } from '../net/session';
+import { ITEMS, SLOT_LABEL, TYPE_LABEL } from '../game/items';
+import { fmtMod } from '../game/dice';
+import type { GameState, ItemDef } from '../game/types';
+import { Coin, ICON_URL, ItemIcon } from './icones';
+import { RARITY_LABEL, rarityOf, rcls } from './Inventario';
+
+// Glossário de itens do mestre: todo o catálogo por categoria, com ícone e descrição.
+// Um clique abre o item; dali o mestre dá para alguém da mesa ou guarda num baú da cena.
+
+type CatId = 'all' | 'weapon' | 'armor' | 'wear' | 'jewel' | 'wondrous' | 'potion' | 'food' | 'ammo' | 'treasure' | 'misc';
+const CATS: { id: CatId; label: string; types: string[]; pic: string }[] = [
+  { id: 'all', label: 'Todos', types: [], pic: 'explorers_pack' },
+  { id: 'weapon', label: 'Armas', types: ['weapon'], pic: 'longsword' },
+  { id: 'armor', label: 'Armaduras e escudos', types: ['armor', 'shield'], pic: 'shield' },
+  { id: 'wear', label: 'Vestimentas', types: ['helm', 'gloves', 'boots', 'cloak', 'belt'], pic: 'boots' },
+  { id: 'jewel', label: 'Anéis e amuletos', types: ['ring', 'amulet'], pic: 'ring_protection' },
+  { id: 'wondrous', label: 'Itens maravilhosos', types: ['wondrous'], pic: 'spellbook' },
+  { id: 'potion', label: 'Poções', types: ['potion'], pic: 'potion_heal' },
+  { id: 'food', label: 'Comida', types: ['food'], pic: 'ration' },
+  { id: 'ammo', label: 'Munição', types: ['ammo'], pic: 'arrows' },
+  { id: 'treasure', label: 'Tesouros', types: ['treasure'], pic: 'ruby' },
+  { id: 'misc', label: 'Diversos', types: ['misc'], pic: 'crowbar' },
+];
+const catOf = (d: ItemDef): CatId => (CATS.find((c) => c.id !== 'all' && c.types.includes(d.type))?.id ?? 'misc');
+const magical = (d: ItemDef) => rarityOf(d) !== 'comum' || !!d.attune || !!d.power;
+const fold = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const STACK = ['food', 'potion', 'ammo', 'treasure', 'misc'];
+
+/** Ícone da categoria: o do item de exemplo, ou o do primeiro item da categoria que tiver imagem. */
+function catPic(c: (typeof CATS)[number], list: ItemDef[]) {
+  const d = ITEMS[c.pic] && ICON_URL[c.pic] ? ITEMS[c.pic] : list.find((x) => (c.id === 'all' || c.types.includes(x.type)) && ICON_URL[x.id]);
+  return <ItemIcon d={d} />;
+}
+
+export function ItemGlossary({ g }: { g: GameState }) {
+  const all = useMemo(() => Object.values(ITEMS).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')), []);
+  const selectedId = useStore(ui, (s) => s.selectedId);
+  const [cat, setCat] = useState<CatId>('all');
+  const [q, setQ] = useState('');
+  const [onlyMagic, setOnlyMagic] = useState(false);
+  const [pick, setPick] = useState<string | null>(null);
+  const [qty, setQty] = useState(1);
+  const [to, setTo] = useState<string>('');
+  const [box, setBox] = useState<string>('');
+
+  const counts = useMemo(() => {
+    const n: Record<string, number> = { all: all.length };
+    for (const d of all) n[catOf(d)] = (n[catOf(d)] ?? 0) + 1;
+    return n;
+  }, [all]);
+  const qf = fold(q.trim());
+  const list = all.filter((d) => (cat === 'all' || catOf(d) === cat) && (!onlyMagic || magical(d)) && (!qf || fold(d.name).includes(qf) || fold(d.desc).includes(qf)));
+  const d = pick ? ITEMS[pick] : null;
+
+  // quem pode receber: criaturas da cena atual (jogadores primeiro); baús e saquinhos da cena
+  const people = Object.values(g.creatures)
+    .filter((c) => c.sceneId === g.activeSceneId)
+    .sort((a, b) => (a.kind === 'pc' ? 0 : 1) - (b.kind === 'pc' ? 0 : 1) || a.name.localeCompare(b.name, 'pt-BR'));
+  const boxes = Object.values(g.containers).filter((b) => b.sceneId === g.activeSceneId && b.kind !== 'corpse');
+  const target = people.find((c) => c.id === to) ?? people.find((c) => c.id === selectedId) ?? people.find((c) => c.kind === 'pc') ?? people[0];
+  const chest = boxes.find((b) => b.id === box) ?? boxes[0];
+  const amount = Math.max(1, Math.min(99, qty || 1));
+  const many = d && amount > 1 ? `${amount} × ${d.name}` : d?.name;
+
+  const give = () => {
+    if (!d || !target) return;
+    send({ t: 'dm.giveItem', id: target.id, itemId: d.id, qty: amount });
+    events.emit({ k: 'toast', to: 'all', text: `${many} → ${target.name}`, tone: 'good' });
+  };
+  const store = () => {
+    if (!d || !chest) return;
+    send({ t: 'dm.addItemToContainer', container: chest.id, itemId: d.id, qty: amount });
+    events.emit({ k: 'toast', to: 'all', text: `${many} guardado em ${chest.name}`, tone: 'good' });
+  };
+
+  return (
+    <div className="gl">
+      <div className="gl-cats">
+        {CATS.filter((c) => counts[c.id]).map((c) => (
+          <button key={c.id} className={`gl-cat ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)} title={c.label}>
+            <span className="gl-cat-ic">{catPic(c, all)}</span>
+            <span className="gl-cat-l">{c.label}</span>
+            <span className="gl-cat-n">{counts[c.id] ?? 0}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="gl-mid">
+        <div className="gl-search">
+          <input placeholder="procurar item…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <label className="gl-magic" title="só itens mágicos (raridade incomum ou maior, sintonização ou poder)">
+            <input type="checkbox" checked={onlyMagic} onChange={(e) => setOnlyMagic(e.target.checked)} /> mágicos
+          </label>
+        </div>
+        <div className="gl-list">
+          {list.map((x) => (
+            <button key={x.id} className={`gl-row ${rcls(x)} ${pick === x.id ? 'on' : ''}`} onClick={() => { setPick(x.id); setQty(1); }}>
+              <span className="gl-ic"><ItemIcon d={x} /></span>
+              <span className="gl-nm">
+                <b>{x.name}</b>
+                <span className="gl-sub">{TYPE_LABEL[x.type] ?? x.type}{magical(x) ? ` · ${rarityOf(x)}` : ''} · {x.value} po</span>
+              </span>
+            </button>
+          ))}
+          {!list.length && <div className="hint">nenhum item com esse filtro</div>}
+        </div>
+      </div>
+
+      <div className="gl-detail">
+        {!d ? (
+          <div className="gl-empty">Escolha um item na lista para ver a descrição e dar para alguém ou guardar num baú.</div>
+        ) : (
+          <>
+            <div className={`gl-head ${rcls(d)}`}>
+              <span className="gl-big"><ItemIcon d={d} /></span>
+              <div>
+                <div className="gl-name">{d.name}</div>
+                <div className="gl-type">{TYPE_LABEL[d.type] ?? d.type}{d.slot && SLOT_LABEL[d.slot] !== TYPE_LABEL[d.type] ? ` · ${SLOT_LABEL[d.slot]}` : ''}</div>
+                <div className="gl-rar">{RARITY_LABEL[rarityOf(d)] ?? rarityOf(d)}{d.attune ? ` · exige sintonização${typeof d.attune === 'string' ? ` (${d.attune})` : ''}` : ''}</div>
+              </div>
+            </div>
+            <div className="gl-stats">
+              {d.damage && <div><b>{d.damage}{d.bonus ? fmtMod(d.bonus) : ''}</b> de dano {d.damageAs ?? d.damageType}{d.range ? ` · alcance ${(d.range * 1.5).toLocaleString('pt-BR')} m` : ''}</div>}
+              {d.armor && <div><b>{d.armor.kind === 'shield' ? `+${d.armor.base + (d.bonus ?? 0)}` : d.armor.base + (d.bonus ?? 0)}</b> {d.armor.kind === 'shield' ? 'na CA' : `de CA${d.armor.dexMax === null ? ' + Des' : d.armor.dexMax ? ` + Des (máx ${d.armor.dexMax})` : ''}`}</div>}
+              {d.heal && <div><b>{d.heal}</b> PV recuperados</div>}
+              {d.acBonus ? <div><b>+{d.acBonus}</b> na CA</div> : null}
+              {d.saveBonus ? <div><b>+{d.saveBonus}</b> nos testes de resistência</div> : null}
+              {d.extraDamage && <div>+{d.extraDamage.dice} de {d.extraDamage.type}{d.extraDamage.vs ? ' contra mortos-vivos' : ''}</div>}
+              {d.resist?.length ? <div>Resistência a {d.resist.join(', ')}</div> : null}
+              {d.setScore && <div>{Object.entries(d.setScore).map(([k, v]) => `${k.toUpperCase()} ${v}`).join(', ')}</div>}
+            </div>
+            <p className="gl-desc">{d.desc}</p>
+            {d.power && <p className="gl-desc gl-power"><b>Poder:</b> {d.power}</p>}
+            <div className="gl-foot"><span>{d.weight} lb</span><span>{d.value} po <Coin /></span>{STACK.includes(d.type) && <span className="dim">empilha</span>}</div>
+
+            <div className="gl-act">
+              <div className="gl-qty">
+                <span>Quantidade</span>
+                <button onClick={() => setQty(Math.max(1, amount - 1))}>−</button>
+                <input type="number" min={1} max={99} value={qty} onChange={(e) => setQty(+e.target.value)} />
+                <button onClick={() => setQty(Math.min(99, amount + 1))}>+</button>
+              </div>
+              <div className="gl-to">
+                <span>Dar para</span>
+                <select value={target?.id ?? ''} onChange={(e) => setTo(e.target.value)} disabled={!people.length}>
+                  {people.map((c) => <option key={c.id} value={c.id}>{c.name}{c.kind === 'pc' ? '' : c.hostile ? ' (inimigo)' : ' (PdM)'}{c.dead ? ' †' : ''}</option>)}
+                </select>
+                <button className="primary" disabled={!target} onClick={give}>Dar</button>
+              </div>
+              <div className="gl-to">
+                <span>Guardar em</span>
+                <select value={chest?.id ?? ''} onChange={(e) => setBox(e.target.value)} disabled={!boxes.length}>
+                  {boxes.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.items.length} {b.items.length === 1 ? 'item' : 'itens'})</option>)}
+                </select>
+                <button disabled={!chest} onClick={store}>Guardar</button>
+              </div>
+              {!people.length && <div className="hint">ninguém nesta cena</div>}
+              {!boxes.length && <div className="hint">nenhum baú nesta cena: coloque um em Ferramentas › Baú</div>}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

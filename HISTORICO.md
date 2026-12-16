@@ -185,6 +185,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-09 | Névoa mortal marcada pelo mestre por criatura (não é área no mapa) | A névoa cerca o domínio inteiro; quem decide quem está nela é o mestre. |
 | 2026-12-09 | Regras da campanha (magia do domínio, Toque da Morte banido, estresse, névoa) como regras da sala, ligadas por padrão | Seguem o md da mesa, mas podem ser desligadas em outras campanhas. |
 | 2026-12-09 | Dados de Ravenloft em resumo próprio e sem nomes próprios da aventura | Material com direitos autorais e repositório público. |
+| 2026-12-16 | Regras, cálculos e decisões novas sempre em Rust; TS só interface, render, rede e a ponte do WASM | Pedido do dono, depois da migração do núcleo para Rust. |
+| 2026-12-16 | Item que o mestre guarda num baú não aparece no registro | O conteúdo do baú é surpresa para os jogadores. |
 | 2026-12-10 | Inventário no estilo The Witcher 3, em grade com tamanho por tipo de item | Pedido do dono; o tamanho padrão por tipo dispensa configurar item a item. |
 | 2026-12-10 | Carga pelo Livro do Jogador em kg, como regra da sala (básica por padrão) | A variante pesa demais para a mesa casual; fica como opção. |
 | 2026-12-10 | Ícones de itens gerados por outra IA a partir de `ICONES.md`; sem arquivo, fica o glifo | O jogo funciona sem as imagens e cada ícone entra só soltando o PNG na pasta. |
@@ -630,6 +632,20 @@ transmite o novo `GameState` → todos re-renderizam.
 - A partida continua usando Three.js. O protótipo independente usa Rust, wgpu e WGSL. A comparação de cinco cenas com o mesmo renderizador preservou o visual. As medições de desempenho variaram com a carga.
 - Para retomar em outro PC, use a branch `migracao-rust`, rode `npm ci` e `npm run dev`. O modo de desenvolvimento compila o núcleo localmente ou usa TypeScript. O protótipo separado exige npm run build:gpu. Consulte `MIGRACAO-RUST.md` para os testes e os limites desta etapa.
 
+### 2026-12-16: glossário de itens do mestre, "?" na criação e regra do Rust
+
+- Nova aba **Itens** no painel do mestre: glossário com todos os itens divididos em categorias (armas, armaduras e
+  escudos, vestimentas, anéis e amuletos, poções, comida, munição, tesouros, diversos), cada uma com ícone e contagem.
+  Busca sem acento por nome e descrição, filtro de mágicos, ficha do item (dano, CA, cura, bônus, poder, peso, valor)
+  e ações com quantidade: dar para qualquer criatura da cena ou guardar em baú/recipiente.
+- A quantidade é decidida no Rust (`gear.rs`): itens empilháveis (comida, poção, munição, tesouro, diversos) viram uma
+  pilha; os demais viram cópias. Aceita de 1 a 99. Dar avisa no registro ("recebeu 3 × Poção de Cura"); guardar no baú
+  não avisa, para o conteúdo continuar secreto. O caminho em TS acompanha o mesmo resultado; teste novo no Rust.
+- Criação de personagem: o "?" em cada magia abre a mesma página da magia do jogo, com o botão de escolher ou tirar.
+- HUD: as molduras são pré-carregadas e decodificadas ao abrir o jogo, e os retratos das criaturas da cena são
+  preparados com a tela ociosa, para a imagem aparecer sem atraso no primeiro clique.
+- `CLAUDE.md`: regra nova, tudo do jogo é feito em Rust; TypeScript fica só para interface, desenho, rede e a ponte do WASM.
+
 ## Ainda não testado
 - Modo Online entre PCs/redes diferentes (testado só com duas abas no mesmo PC, pelo site publicado).
   Internet de celular e provedores com CGNAT podem bloquear o P2P direto.
@@ -657,6 +673,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
 - [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).
+- [ ] Conferir num PC de verdade se a moldura e o retrato do HUD aparecem sem atraso no primeiro clique.
 - [ ] Gerar os vídeos de `DADOS_ANIMACAO.md` e ligar no palco dos dados (converter para WebM com transparência).
 - [ ] Conferir num PC real o ritmo dos dados e do golpe (tempos em `present.ts`).
 - [ ] Conferir num PC real a câmera do jogador (troca de eixo no arrasto) e o Raio de Fogo.

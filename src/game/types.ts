@@ -443,7 +443,7 @@ export type Intent =
   | { t: 'dm.placeProp'; kind: PropKind; x: number; y: number }
   | { t: 'dm.removeAt'; x: number; y: number }
   | { t: 'dm.placeChest'; x: number; y: number }
-  | { t: 'dm.addItemToContainer'; container: string; itemId: string }
+  | { t: 'dm.addItemToContainer'; container: string; itemId: string; qty?: number }
   | { t: 'dm.setScene'; sceneId: string; movePlayers: boolean }
   | { t: 'dm.newScene'; name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] }
   | { t: 'dm.setWeather'; weather: SceneData['weather'] }

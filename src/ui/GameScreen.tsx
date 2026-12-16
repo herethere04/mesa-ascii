@@ -5,6 +5,7 @@ import { afterPaint } from './hooks';
 import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
 import { DiceStage, TurnBanner } from './DiceStage';
 import { fxClock } from './present';
+import { warmPortraits } from '../render/portrait';
 import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, ContextMenu, Toasts, HelpOverlay } from './Hud';
 import { SheetModal, LootModal, StealModal, CombatStartModal, RulesModal, SceneModal } from './Modals';
 
@@ -88,7 +89,18 @@ export function GameScreen() {
       else if (e.k === 'turn') onTurn(r, e.id, e.name, e.round);
     });
     let lastScene = app.get().game?.activeSceneId;
+    // fotos do HUD feitas com a tela ociosa (o primeiro clique numa criatura não espera o retrato)
+    let warmT = 0;
+    const warm = () => {
+      clearTimeout(warmT);
+      warmT = window.setTimeout(() => {
+        const gg = app.get().game;
+        if (gg) warmPortraits(Object.values(gg.creatures).filter((c) => c.sceneId === gg.activeSceneId && !c.dead));
+      }, 1200);
+    };
+    warm();
     const un4 = app.subscribe(() => {
+      warm();
       const gg = shownGame();
       if (gg && gg.activeSceneId !== lastScene) {
         lastScene = gg.activeSceneId;
@@ -124,7 +136,7 @@ export function GameScreen() {
     };
     window.addEventListener('keydown', onKey);
     setReady(true);
-    return () => { un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
+    return () => { clearTimeout(warmT); un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.dispose(); rRef.current = null; };
   }
 
   return (

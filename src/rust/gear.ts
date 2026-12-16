@@ -26,6 +26,9 @@ interface Plan {
   heal?: string;
   drop?: boolean;
   give?: 'box' | 'actor';
+  /** Dar/guardar: quantas instâncias e a quantidade de cada (pilha ou cópias). */
+  copies?: number;
+  each?: number;
 }
 
 interface Effects {
@@ -92,13 +95,14 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
   if (plan.event) events.push(plan.event);
   const ok = {ok:true,events};
   if (plan.give === 'box' && box && intent.t === 'dm.addItemToContainer') {
-    box.items.push(inst(intent.itemId));
+    for (let k = 0; k < (plan.copies ?? 1); k++) box.items.push(inst(intent.itemId, plan.each ?? 1));
     return ok;
   }
   if (!c) return {ok:false, error:'Inválido.', events:[]};
   if (plan.cost === 'action' && cb) { cb.actionUsed = true; cb.attacksLeft = 0; }
   if (plan.cost === 'bonus' && cb) cb.bonusUsed = true;
-  if (plan.give === 'actor' && intent.t === 'dm.giveItem') fx.addToInventory(c,inst(intent.itemId,intent.qty ?? 1));
+  if (plan.give === 'actor' && intent.t === 'dm.giveItem')
+    for (let k = 0; k < (plan.copies ?? 1); k++) fx.addToInventory(c,inst(intent.itemId,plan.each ?? 1));
   if (plan.open && box) box.open = true;
   if (plan.take && source) {
     if (plan.gold) {

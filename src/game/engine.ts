@@ -520,9 +520,12 @@ function removeFromInventory(c: Creature, uid: string): ItemInstance | null {
   return c.inventory.splice(i, 1)[0];
 }
 
+/** Tipos que empilham numa casa só do inventário. */
+const STACKABLE: string[] = ['food', 'potion', 'ammo', 'treasure', 'misc'];
+
 function addToInventory(c: Creature, it: ItemInstance) {
   const def = ITEMS[it.itemId];
-  const stackable = def && ['food', 'potion', 'ammo', 'treasure', 'misc'].includes(def.type);
+  const stackable = def && STACKABLE.includes(def.type);
   const same = stackable ? c.inventory.find((x) => x.itemId === it.itemId) : undefined;
   if (same) same.qty += it.qty;
   else c.inventory.push(it);
@@ -1983,8 +1986,11 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     case 'dm.giveItem': {
       const c = s.creatures[intent.id];
       if (!c || !ITEMS[intent.itemId]) return fail('?');
-      addToInventory(c, inst(intent.itemId, intent.qty ?? 1));
-      log(s, 'system', `${c.name} recebeu ${ITEMS[intent.itemId].name}.`);
+      const q = intent.qty ?? 1;
+      if (!Number.isInteger(q) || q < 1 || q > 99) return fail('Quantidade inválida (1 a 99).');
+      const stack = STACKABLE.includes(ITEMS[intent.itemId].type);
+      for (let k = 0; k < (stack ? 1 : q); k++) addToInventory(c, inst(intent.itemId, stack ? q : 1));
+      log(s, 'system', `${c.name} recebeu ${q > 1 ? `${q} × ` : ''}${ITEMS[intent.itemId].name}.`);
       return { ok: true, events };
     }
 
@@ -2022,7 +2028,10 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     case 'dm.addItemToContainer': {
       const b = s.containers[intent.container];
       if (!b || !ITEMS[intent.itemId]) return fail('?');
-      b.items.push(inst(intent.itemId));
+      const q = intent.qty ?? 1;
+      if (!Number.isInteger(q) || q < 1 || q > 99) return fail('Quantidade inválida (1 a 99).');
+      const stack = STACKABLE.includes(ITEMS[intent.itemId].type);
+      for (let k = 0; k < (stack ? 1 : q); k++) b.items.push(inst(intent.itemId, stack ? q : 1));
       return { ok: true, events };
     }
 

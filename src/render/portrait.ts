@@ -23,6 +23,22 @@ function renderer(w: number, h: number) {
   return gl;
 }
 
+// Fila de retratos feitos com o navegador ocioso: quando o mestre clica numa criatura, a foto já está pronta.
+const warmQueue: Creature[] = [];
+let warming = false;
+const idle = (fn: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 60));
+function warmNext() {
+  const c = warmQueue.shift();
+  if (!c) { warming = false; return; }
+  try { portrait(c); } catch { /* sem WebGL: o HUD mostra sem foto */ }
+  idle(warmNext);
+}
+/** Prepara as fotos dessas criaturas aos poucos, sem travar a tela. */
+export function warmPortraits(list: Creature[]) {
+  for (const c of list) if (!cache.has(`${lookKey(c)}|320x440`) && !warmQueue.includes(c)) warmQueue.push(c);
+  if (!warming && warmQueue.length) { warming = true; idle(warmNext); }
+}
+
 /** Imagem (data URL) do personagem de corpo inteiro; null se o navegador não tiver WebGL. */
 export function portrait(c: Creature, w = 320, h = 440): string | null {
   const key = `${lookKey(c)}|${w}x${h}`;

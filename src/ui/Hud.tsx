@@ -21,6 +21,7 @@ import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState, ItemDef, PropKind, TileCode } from '../game/types';
 import { attackItem } from './Ficha';
 import { Ic, UiIcon } from './icones';
+import { ItemGlossary } from './Glossario';
 import { chestThumb, portrait, propThumb } from '../render/portrait';
 
 // ------------------------------------------------------------------ barra superior
@@ -77,7 +78,7 @@ let npcFigure: string | null | undefined;
 const npcThumb = () => (npcFigure === undefined ? (npcFigure = portrait(creatureFromTemplate('skeleton', '', 0, 0), 72, 96)) : npcFigure);
 const PROPS: [PropKind, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
 
-type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest' | 'horror';
+type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest' | 'horror' | 'items';
 
 const TOOL_LABEL: Record<Tool, string> = { select: 'Selecionar', paint: 'Terreno', prop: 'Objetos', npc: 'Criaturas', chest: 'Baú', erase: 'Apagar' } as Record<Tool, string>;
 
@@ -240,6 +241,7 @@ export function DmPanel() {
   );
 
   else if (menu === 'horror') fly = <HorrorMenu g={g} sel={sel} scenePcs={scenePcs} />;
+  else if (menu === 'items') fly = <><h4>Glossário de itens</h4><ItemGlossary g={g} /></>;
 
   const misty = scenePcs.filter((c) => c.inMist).length;
   return (
@@ -252,9 +254,10 @@ export function DmPanel() {
         {B('scene', '☾', 'Cena', `${sc.name} · ${AMBIENT[sc.ambient] ?? sc.ambient}${sc.weather === 'rain' ? ' · chuva' : ''}`)}
         {B('rest', '☕', 'Descanso', 'curto ou longo')}
         {B('horror', '☠', 'Horror', misty ? `${misty} na névoa` : 'medo, estresse, névoa, cartas')}
+        {B('items', '⚱', 'Itens', `glossário · ${Object.keys(ITEMS).length} itens`)}
       </div>
       {fly && (
-        <div className={`dm-fly ${menu === 'tools' ? 'tools' : ''}`}>
+        <div className={`dm-fly ${menu === 'tools' ? 'tools' : ''} ${menu === 'items' ? 'glossary' : ''}`}>
           <button className="dm-x link" onClick={() => setMenu(null)} title="fechar (Esc)">✕</button>
           {fly}
         </div>
@@ -527,6 +530,15 @@ function HandSlot({ c, slot }: { c: Creature; slot: 'mainHand' | 'offHand' }) {
 const HUD_IMG = import.meta.glob('../assets/hud/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const HUD_DM = HUD_IMG['../assets/hud/hud_mestre.webp'];
 const HUD_PJ = HUD_IMG['../assets/hud/hud_jogador.webp'];
+// as duas molduras já carregam e decodificam ao abrir a mesa: o primeiro clique numa criatura mostra o HUD na hora
+const HUD_READY = [HUD_DM, HUD_PJ].filter(Boolean).map((url) => {
+  const im = new Image();
+  im.decoding = 'async';
+  im.src = url;
+  im.decode?.().catch(() => undefined);
+  return im;
+});
+void HUD_READY;
 
 /** Coração da barra de vida. */
 const Heart = () => (
@@ -568,7 +580,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
     ? <button className="hud-end" onClick={() => send({ t: 'endTurn', id: c.id })}>Fim do turno ›</button> : null;
   return (
     <div className={`hud ${myTurn ? 'myturn' : ''}`}>
-      <img className="hud-frame" src={isDm ? HUD_DM : HUD_PJ} alt="" draggable={false} />
+      <img className="hud-frame" src={isDm ? HUD_DM : HUD_PJ} alt="" draggable={false} decoding="sync" />
       <div className="hud-portrait" onClick={() => renderer.focus(c.x, c.y)} title="centralizar">
         {photo && <img src={photo} alt="" draggable={false} />}
       </div>

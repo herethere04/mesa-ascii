@@ -33,12 +33,12 @@ const SECTION_OF = (d: ItemDef): Exclude<Cat, 'all'> => (CATS.find((c) => c.id !
 type Sort = 'tipo' | 'nome' | 'valor' | 'peso';
 const SORT_LABEL: Record<Sort, string> = { tipo: 'tipo', nome: 'nome', valor: 'valor', peso: 'peso' };
 
-const RARITY_LABEL: Record<string, string> = {
+export const RARITY_LABEL: Record<string, string> = {
   comum: 'Item comum', incomum: 'Item mágico incomum', rara: 'Item mágico raro', 'muito rara': 'Item mágico muito raro',
   lendária: 'Item lendário', artefato: 'Artefato',
 };
-const rarityOf = (d: ItemDef) => d.rarity ?? (d.bonus || d.extraDamage ? 'incomum' : 'comum');
-const rcls = (d: ItemDef) => 'r-' + rarityOf(d).replace(/\s|á/g, (x) => (x === 'á' ? 'a' : '-'));
+export const rarityOf = (d: ItemDef) => d.rarity ?? (d.bonus || d.extraDamage ? 'incomum' : 'comum');
+export const rcls = (d: ItemDef) => 'r-' + rarityOf(d).replace(/\s|á/g, (x) => (x === 'á' ? 'a' : '-'));
 
 /** Média de uma expressão de dados simples ("2d6+1"). */
 function avg(expr?: string): number {

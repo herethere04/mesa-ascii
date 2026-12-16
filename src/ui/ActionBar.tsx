@@ -145,12 +145,15 @@ function spellDesc(sp: SpellDef): ReactNode {
 const SAVE_NAME: Record<string, string> = { str: 'Força', dex: 'Destreza', con: 'Constituição', int: 'Inteligência', wis: 'Sabedoria', cha: 'Carisma' };
 
 /** Página de uma magia: imagem grande, dados completos, conjurar e voltar à lista. */
-function SpellDetail({ sp, c, back, notes, actions }: { sp: SpellDef; c: Creature; back: () => void; notes?: ReactNode; actions?: ReactNode }) {
-  const st = c.spellcasting ? castingStats(c, sp) : null;
+/** Página da magia: ícone grande, dados e descrição. Sem `c` (criação de personagem), usa o nível `level`. */
+export function SpellDetail({ sp, c, level = 1, back, backLabel = '← Voltar às magias', notes, actions }: {
+  sp: SpellDef; c?: Creature; level?: number; back: () => void; backLabel?: string; notes?: ReactNode; actions?: ReactNode;
+}) {
+  const st = c?.spellcasting ? castingStats(c, sp) : null;
   const k = spellKind(sp);
   const school = sp.school[0].toUpperCase() + sp.school.slice(1);
   const kind = sp.level ? `${school} de ${sp.level}º nível` : `Truque de ${sp.school}`;
-  const dmg = spellDamage(sp, c, Math.max(1, sp.level));
+  const dmg = spellDamage(sp, c ?? ({ level } as Creature), Math.max(1, sp.level));
   const heal = spellHeal(sp, Math.max(1, sp.level));
   const facts: [string, ReactNode][] = [
     ['Conjuração', <>{sp.castingTime}{sp.ritual ? ' ou ritual (+10 min)' : ''}</>],
@@ -161,9 +164,9 @@ function SpellDetail({ sp, c, back, notes, actions }: { sp: SpellDef; c: Creatur
     ...(k === 'attack' && st ? [['Ataque', `${sp.attack === 'melee' ? 'corpo a corpo' : 'à distância'} ${fmtMod(st.attack)}`] as [string, ReactNode]] : []),
     ...(sp.save ? [['Resistência', `${SAVE_NAME[sp.save]}${st ? ` · CD ${st.dc}` : ''}`] as [string, ReactNode]] : []),
     ...(dmg ? [['Dano', `${dmg} ${sp.damageType ?? ''}`.trim()] as [string, ReactNode]] : []),
-    ...(heal ? [['Cura', `${heal}${healAddsMod(sp) && st ? fmtMod(mod(abilityScore(c, st.ability as Ability))) : ''}`] as [string, ReactNode]] : []),
+    ...(heal ? [['Cura', `${heal}${healAddsMod(sp) && st && c ? fmtMod(mod(abilityScore(c, st.ability as Ability))) : healAddsMod(sp) ? ' + mod. de conjuração' : ''}`] as [string, ReactNode]] : []),
   ];
-  const slots = sp.level ? slotChoices(c, sp.level) : [];
+  const slots = c && sp.level ? slotChoices(c, sp.level) : [];
   return (
     <div className="sd">
       <div className="sd-head">
@@ -185,7 +188,7 @@ function SpellDetail({ sp, c, back, notes, actions }: { sp: SpellDef; c: Creatur
       )}
       {notes && <div className="sd-notes">{notes}</div>}
       <div className="sd-bar">
-        <button className="sd-back" onClick={back}>← Voltar às magias</button>
+        <button className="sd-back" onClick={back}>{backLabel}</button>
         <span className="sd-acts">{actions}</span>
       </div>
     </div>
