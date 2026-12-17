@@ -8,7 +8,8 @@ import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
 import { forestProp, modelPiece, pieceMesh } from './models';
-import { disposeCharacterModel, hasCharacterModel, makeCharacterModel } from './characterModels';
+import { disposeCharacterModel, hasCharacterModel, hasColossalSword, makeCharacterModel, makeColossalSword } from './characterModels';
+import { holdColossalSword } from './twoHandGrip';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
 // Silhuetas fortes leem bem de cima: por isso capas, ombreiras,
@@ -309,6 +310,7 @@ export interface Figure {
   /** Marcas sem malha na ponta da arma e na empunhadura (no punho, sem arma): o golpe lê daqui. */
   tip: THREE.Object3D | null;
   grip: THREE.Object3D | null;
+  twoHandedWeapon?: THREE.Group;
   /** Grupos dos joelhos (dobram ao andar). */
   knees: THREE.Object3D[];
   /** Capa (balança com o vento e ao andar). */
@@ -324,7 +326,8 @@ export interface Figure {
 
 export function lookKey(c: Creature): string {
   const eq = Object.entries(c.equipment).map(([k, v]) => `${k}:${v?.itemId ?? ''}`).join(',');
-  return `${c.look.body}|${c.look.skin}|${c.look.hair}|${c.look.scale}|${c.look.model ?? ''}|${hasCharacterModel(c.look.model)}|${eq}|${c.dead ? 1 : 0}|${c.boss ? 1 : 0}`;
+  const sword = !!ITEMS[c.equipment.mainHand?.itemId ?? '']?.requiresFreeHands && hasColossalSword();
+  return `${c.look.body}|${c.look.skin}|${c.look.hair}|${c.look.scale}|${c.look.model ?? ''}|${hasCharacterModel(c.look.model)}|${eq}|${sword}|${c.dead ? 1 : 0}|${c.boss ? 1 : 0}`;
 }
 
 const CLOAKS = ['#5e2226', '#323a48', '#4c3b26', '#34472e', '#48324e', '#444240'];
@@ -413,6 +416,7 @@ export function buildCreature(c: Creature): Figure {
     }
   });
   if (!model) batchFigure(F);
+  if (!F.dead) holdColossalSword(F, false);
   F.height *= c.look.scale;
   return F;
 }
@@ -456,7 +460,7 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
   F.head = bone('Head');
   F.longDress = c.look?.model === '03-elfa-solar';
   F.cape = bone('Cape');
-  F.height = 1.28;
+  F.height = c.look.model === '06-lord-black-sabaath' ? 1.84 / 1.5 : 1.28;
   addHeldEquipment(c, F, F.hands, F.elbows[0], shieldOffset);
 }
 
@@ -464,11 +468,11 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
   const main = c.equipment.mainHand && ITEMS[c.equipment.mainHand.itemId];
   const off = c.equipment.offHand && ITEMS[c.equipment.offHand.itemId];
   if (main) {
-    const w = weaponMesh(main);
+    const w = main.requiresFreeHands ? makeColossalSword() : weaponMesh(main);
     if (w) {
       // marcas do golpe: empunhadura na origem da arma, ponta no fim da lâmina (+y local)
       const top = new THREE.Box3().setFromObject(w).max.y;
-      w.position.set(0, -0.03, 0.01);
+      if (!main.requiresFreeHands) w.position.set(0, -0.03, 0.01);
       const sh = main.look?.shape;
       w.rotation.x = sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
       F.grip = new THREE.Object3D();
@@ -476,6 +480,7 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
       F.tip.position.y = Math.max(0.1, top);
       w.add(F.grip, F.tip);
       hands[1].add(w);
+      if (main.requiresFreeHands) F.twoHandedWeapon = w;
       if (w.userData.fire) {
         F.fires.push(w);
         const l = new THREE.PointLight('#ff7a2a', 1.2, 3, 1.6);

@@ -7,10 +7,12 @@ import { ITEMS_MAGIC } from './dnd/itens_magicos';
 // O mestre pode dar qualquer um destes a um personagem, NPC ou baú.
 
 const W = (d: ItemDef) => d;
+export const COLOSSAL_SWORD = 'colossal_sword';
 
 export const ITEMS: Record<string, ItemDef> = Object.fromEntries(
   [
     // ---------- armas ----------
+    W({ id: COLOSSAL_SWORD, name: 'Espada Colossal', type: 'weapon', slot: 'mainHand', icon: '|', weight: 6, value: 50, damage: '2d6', damageType: 'cortante', props: ['heavy', 'twoHanded'], requiresFreeHands: true, desc: 'Montante de Lord Black Sabaath. Exige os dois espaços de mão livres e ocupa ambos enquanto equipado.', look: { material: 'steel', color: '#9ea7b3', shape: 'greatsword' } }),
     W({ id: 'dagger', name: 'Adaga', type: 'weapon', slot: 'mainHand', icon: '-', weight: 1, value: 2, damage: '1d4', damageType: 'perfurante', props: ['finesse', 'light', 'thrown'], range: 4, desc: 'Lâmina curta e fácil de esconder. Leve, de acuidade e arremessável (6/18 m).', look: { material: 'steel', color: '#c9d1d9', shape: 'dagger' } }),
     W({ id: 'shortsword', name: 'Espada Curta', type: 'weapon', slot: 'mainHand', icon: '/', weight: 2, value: 10, damage: '1d6', damageType: 'perfurante', props: ['finesse', 'light'], desc: 'Arma favorita de ladinos e duelistas. Leve e de acuidade.', look: { material: 'steel', color: '#d0d7de', shape: 'sword' } }),
     W({ id: 'longsword', name: 'Espada Longa', type: 'weapon', slot: 'mainHand', icon: '/', weight: 3, value: 15, damage: '1d8', damageType: 'cortante', props: ['versatile'], desc: 'Lâmina reta de dois gumes. Versátil (1d10 com as duas mãos).', look: { material: 'steel', color: '#e6edf3', shape: 'longsword' } }),

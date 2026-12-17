@@ -12,6 +12,7 @@ import { useFigurePortrait } from './useFigurePortrait';
 import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 import { CloseBtn } from './botoes';
+import { LIGHT_SOURCES } from '../game/vision';
 
 const COLS = 5;
 
@@ -87,6 +88,11 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const atk = attackOptions(c)[0]?.info;
   // "foto" do modelo 3D com o equipamento atual (refeita quando a aparência ou o equipamento mudam)
   const photo = useFigurePortrait(c);
+  const reserved = item(c.equipment.mainHand)?.requiresFreeHands;
+  const handsBusy = !!(c.equipment.mainHand || c.equipment.offHand || (c.light && LIGHT_SOURCES[c.light]?.item));
+  const equipBlock = (d: ItemDef) => d.requiresFreeHands && handsBusy
+    ? 'Libere os dois espaços de mão para equipar a espada.'
+    : reserved && d.slot && isHand(d.slot) ? 'Guarde a arma de duas mãos primeiro.' : undefined;
 
   // sem useMemo: no computador do host o motor altera o inventário no lugar (mesma referência),
   // e a lista em cache não mostrava o item recém-guardado até reabrir a ficha
@@ -150,7 +156,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
     if (drag.from === 'inv') {
       const it = c.inventory.find((i) => i.uid === drag.uid);
       const d = item(it);
-      if (it && d && fits(d, slot)) equip(it, slot);
+      if (it && d && fits(d, slot) && !equipBlock(d)) equip(it, slot);
     } else if (handSwapOk(drag.slot, slot)) send({ t: 'swapHands', id: c.id });
     setDrag(null);
   };
@@ -164,7 +170,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const slotBox = (slot: Slot, label?: string) => {
     const it = c.equipment[slot];
     const d = item(it);
-    const ok = (!!dragItem && fits(dragItem, slot)) || (drag?.from === 'slot' && handSwapOk(drag.slot, slot));
+    const support = slot === 'offHand' && !!reserved;
+    const ok = (!!dragItem && fits(dragItem, slot) && !equipBlock(dragItem)) || (drag?.from === 'slot' && handSwapOk(drag.slot, slot));
     return (
       <div key={slot} className={`w3-slot ${d ? 'filled ' + rcls(d) : ''} ${ok ? 'can' : ''} ${over === slot ? 'over' : ''} ${sel?.slot === slot ? 'sel' : ''} ${it && attuneState(c, it) === 'idle' ? 'asleep' : ''} ${slot === 'mainHand' || slot === 'offHand' || slot === 'chest' || slot === 'legs' || slot === 'hands' || slot === 'feet' ? 'tall' : ''} ${MAGIC_SLOTS.includes(slot) ? 'small' : ''}`}
         draggable={!!d && ctrl}
@@ -173,9 +180,9 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         onMouseEnter={(e) => d && it && tip(e, d, it, slot)} onMouseLeave={() => setHover(null)}
         onClick={() => d && it && setSel({ d, it, slot })}
         onDoubleClick={() => stash(slot)}>
-        <ItemIcon d={d} />
+        <ItemIcon d={support ? item(c.equipment.mainHand) : d} />
         {it && <AttuneMark c={c} it={it} />}
-        <span className="w3-sl">{label ?? SLOT_LABEL[slot]}</span>
+        <span className="w3-sl">{support ? 'Mão esquerda ocupada' : label ?? SLOT_LABEL[slot]}</span>
       </div>
     );
   };
@@ -328,9 +335,9 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
             </> : <>
               {(show.d.type === 'food' || show.d.type === 'potion') && <button onClick={() => { primary(show.it); setSel(null); }}>{show.d.type === 'food' ? 'Comer' : 'Beber'}</button>}
               {show.d.slot && (show.d.slot === 'mainHand' || show.d.slot === 'offHand') && show.d.armor?.kind !== 'shield' && !show.d.props?.includes('twoHanded') ? <>
-                <button onClick={() => { equip(show.it, 'mainHand'); setSel(null); }}>Mão direita</button>
-                <button onClick={() => { equip(show.it, 'offHand'); setSel(null); }}>Mão esquerda</button>
-              </> : show.d.slot && <button onClick={() => { equip(show.it); setSel(null); }}>Equipar</button>}
+                <button disabled={!!equipBlock(show.d)} title={equipBlock(show.d)} onClick={() => { equip(show.it, 'mainHand'); setSel(null); }}>Mão direita</button>
+                <button disabled={!!equipBlock(show.d)} title={equipBlock(show.d)} onClick={() => { equip(show.it, 'offHand'); setSel(null); }}>Mão esquerda</button>
+              </> : show.d.slot && <button disabled={!!equipBlock(show.d)} title={equipBlock(show.d)} onClick={() => { equip(show.it); setSel(null); }}>Equipar</button>}
               <button className="danger" onClick={() => drop(show.it)}>Largar</button>
             </>}
             {show.d.attune && (() => {

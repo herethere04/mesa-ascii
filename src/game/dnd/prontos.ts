@@ -1,5 +1,6 @@
 import { syncSheet, XP_TABLE, type CharacterSheet } from './ficha';
 import { CHARACTER_VISUALS, type CharacterVisualId } from '../visuals';
+import { COLOSSAL_SWORD } from '../items';
 
 const LEVEL = 4;
 
@@ -34,6 +35,24 @@ function readySheet({ subclass, ...s }: Premade): CharacterSheet {
 
 /** Grupo de teste: fichas completas de 4º nível e miniaturas selecionadas. */
 export const PREMADE_SHEETS: CharacterSheet[] = [
+  readySheet({
+    race: 'dhampir',
+    subrace: 'medio',
+    classId: 'paladin',
+    subclass: 'vengeance',
+    background: 'noble',
+    alignment: 'Neutro',
+    base: { str: 15, dex: 10, con: 13, int: 8, wis: 12, cha: 14 },
+    asiPicks: ['str', 'str', 'con'],
+    asis: { 'paladin:4': { plus: ['str', 'cha'] } },
+    skills: ['athletics', 'intimidation', 'insight', 'perception'],
+    choices: { 'paladin:Estilo de Luta': ['Combate com Armas Grandes'] },
+    spells: { paladin: ['bless', 'cure_wounds', 'divine_favor', 'shield_of_faith'] },
+    equipPicks: [0, 0, 1],
+    wildcards: { '0:0:0': COLOSSAL_SWORD },
+    languages: ['Comum', 'Infernal', 'Celestial'],
+    look: { skin: '#d9cfc6', hair: '#0d0b0b', model: '06-lord-black-sabaath' },
+  }),
   readySheet({
     race: 'elf',
     subrace: 'wood',

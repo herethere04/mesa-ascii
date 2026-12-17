@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import type { Figure } from './builders';
 import { core, numbers } from '../rust/core';
 import { animateFigure, applyPose, type Motion } from './motion';
+import { holdColossalSword } from './twoHandGrip';
 
 export interface AnimatedView {
   fig: Figure;
@@ -125,6 +126,7 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
       v.stun = out[i+50];
       if (!out[i+51]) v.posed = false;
     }
+    if (!fig.dead) holdColossalSword(fig, !!v.strike);
     fig.root.position.set(out[i+36], lift * fig.root.scale.x + dip, out[i+37]);
     i += STRIDE;
   }
@@ -174,6 +176,7 @@ function advanceSingle(v: AnimatedView, dt: number, t: number) {
     fig.root.rotation.y = cur;
   }
   const lift=animateFigure(fig,v.motion,dt,t,distance,v.lunge,v.cast??0,v.shake);
+  if (!fig.dead) holdColossalSword(fig, v.lunge > 0);
 
   const cur = fig.root.rotation.y;
   const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;

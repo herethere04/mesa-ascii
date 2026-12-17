@@ -1,7 +1,7 @@
 import type { Creature, Effect, GameState, Intent, LogEntry } from '../game/types';
 import type { Ctx, GameEvent, Result } from '../game/engine';
 import { LIGHT_SOURCES, lightOptions } from '../game/vision';
-import { ITEMS } from '../game/items';
+import { ITEMS, item } from '../game/items';
 import { core, request } from './core';
 
 interface Effects {
@@ -58,6 +58,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
     const src = intent.source && LIGHT_SOURCES[intent.source];
     if (src && intent.source) input.source = {
       name:src.name, item:src.item && ITEMS[src.item]?.name,
+      handsReserved: !!src.item && !!item(c.equipment.mainHand)?.requiresFreeHands,
       available:ctx.isDm || lightOptions(c).includes(intent.source),
       bright:(src.bright*0.3).toLocaleString('pt-BR'), dim:(src.dim*0.3).toLocaleString('pt-BR'),
     };

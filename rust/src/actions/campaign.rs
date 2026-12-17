@@ -183,6 +183,9 @@ fn decide(input: &V, dm: bool) -> V {
             if l.is_null() {
                 return fail("Fonte de luz desconhecida.");
             }
+            if l["handsReserved"] == true {
+                return fail("Guarde a arma de duas mãos para segurar a luz.");
+            }
             if !dm && l["available"] != true {
                 if let Some(item) = l["item"].as_str() {
                     return fail(&format!("{who} não tem {item}."));
