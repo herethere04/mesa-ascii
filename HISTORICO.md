@@ -242,6 +242,9 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-17: vídeos em tela cheia
+- O menu e a entrada preenchem a janela com os MP4 originais, com corte nas bordas quando a proporção da tela difere. O botão de áudio foi removido.
+
 ### 2026-12-17: transição dos vídeos e preparo da mesa
 - Os vídeos aparecem inteiros sobre fundo que preenche a janela. O menu permanece visível até o vídeo de entrada começar. O carregamento só cobre a entrada quando o vídeo termina e a cena ainda não está pronta.
 - O preparo dos shaders cede tempo ao navegador entre lotes menores e limita a densidade de pixels da mesa em telas de alta resolução.

@@ -12,7 +12,6 @@ export function App() {
   const inGame = screen !== 'menu';
   const [intro, setIntro] = useState(false);
   const [firstFrame, setFirstFrame] = useState(false);
-  const [soundBlocked, setSoundBlocked] = useState(false);
   const menuVideo = useRef<HTMLVideoElement>(null);
   const introVideo = useRef<HTMLVideoElement>(null);
 
@@ -31,13 +30,12 @@ export function App() {
     let active = true;
     void video.play().catch(error => {
       if (!active || error.name !== 'NotAllowedError') return;
-      setSoundBlocked(true);
       video.muted = true;
       void video.play().catch(() => {});
     });
     const enableSound = () => {
       video.muted = false;
-      void video.play().then(() => setSoundBlocked(false)).catch(() => { video.muted = true; });
+      void video.play().catch(() => { video.muted = true; });
     };
     window.addEventListener('pointerdown', enableSound, { once: true });
     window.addEventListener('keydown', enableSound, { once: true });
@@ -80,11 +78,6 @@ export function App() {
         <GameScreen intro={intro} playIntro={() => setIntro(true)} />
       </Suspense>
     ) : <Menu />}
-    {!inGame && soundBlocked && <button className="menu-sound" onClick={() => {
-      const video = menuVideo.current!;
-      video.muted = false;
-      void video.play().then(() => setSoundBlocked(false)).catch(() => { video.muted = true; });
-    }}>Ativar som</button>}
     <div className={'intro-video video-backdrop' + (intro && firstFrame ? ' playing' : '')}
       inert={!intro} aria-hidden="true">
       <video ref={introVideo} src={videoRoot + 'entrada.mp4'} playsInline preload="auto"
