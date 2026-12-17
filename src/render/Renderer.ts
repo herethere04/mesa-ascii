@@ -109,7 +109,7 @@ function reflectionSky() {
 /** Programa do three (WebGLProgram) visto pelo preparo: estado da compilação e contagem de uso. */
 interface WarmProgram { usedTimes: number; isReady(): boolean }
 /** Programas novos compilando ao mesmo tempo no preparo. */
-const WARM_BATCH = 6;
+const WARM_BATCH = 2;
 /** Objetos por desenho de aquecimento. */
 const WARM_DRAW = 6;
 /** Máximo de programas presos (variantes de luz/relevo acumulam; acima disso o three volta a apagar). */
@@ -252,7 +252,7 @@ export class Renderer {
 
   constructor(private container: HTMLElement) {
     this.gl = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.scene.environment = reflectionSky();
@@ -1217,8 +1217,8 @@ export class Renderer {
       this.chestfx.warm(false);
       gl.setRenderTarget(prev);
       collect(o);
-      if (pending.length >= WARM_BATCH) { report(); compiled = 0; await flush(); t0 = performance.now(); }
-      else if (performance.now() - t0 > 12) { report(); compiled = 0; await breathe(); t0 = performance.now(); }
+      if (pending.length >= WARM_BATCH) { report(); compiled = 0; await flush(); await breathe(); t0 = performance.now(); }
+      else if (performance.now() - t0 > 5) { report(); compiled = 0; await breathe(); t0 = performance.now(); }
     }
     // passadas do acabamento (post.ts)
     const before = known.size;

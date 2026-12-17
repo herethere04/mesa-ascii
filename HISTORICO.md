@@ -242,6 +242,10 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-17: transição dos vídeos e preparo da mesa
+- Os vídeos aparecem inteiros sobre fundo que preenche a janela. O menu permanece visível até o vídeo de entrada começar. O carregamento só cobre a entrada quando o vídeo termina e a cena ainda não está pronta.
+- O preparo dos shaders cede tempo ao navegador entre lotes menores e limita a densidade de pixels da mesa em telas de alta resolução.
+
 ### 2026-12-17: vídeos de menu e entrada
 - O menu usa o vídeo fornecido em repetição. A entrada e a troca de mapa exibem o segundo vídeo enquanto a mesa prepara a cena, seguido de carregamento quando necessário. O volume é reduzido.
 

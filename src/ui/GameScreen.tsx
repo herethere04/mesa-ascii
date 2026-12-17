@@ -10,19 +10,10 @@ import { warmPortraits } from '../render/portrait';
 import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, ContextMenu, Toasts, HelpOverlay } from './Hud';
 import { SheetModal, LootModal, StealModal, CombatStartModal, RulesModal, SceneModal } from './Modals';
 
-export function GameScreen() {
+export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const rRef = useRef<Renderer | null>(null);
   const [ready, setReady] = useState(false);
-  const [intro, setIntro] = useState(true);
-  const introVideo = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (!intro) return;
-    const video = introVideo.current;
-    if (!video) return;
-    video.volume = 0.2;
-    void video.play().catch(() => { video.muted = true; void video.play().catch(() => setIntro(false)); });
-  }, [intro]);
   // véu de carregamento: cobre a cena enquanto ela é montada, os shaders compilam e as texturas chegam
   // (sem ele a página parecia travada e o mapa aparecia com cores provisórias)
   const [veil, setVeil] = useState<{ on: boolean; text: string; failed?: boolean }>({ on: true, text: 'Preparando a mesa…' });
@@ -78,7 +69,7 @@ export function GameScreen() {
       if (!g) return;
       if (builtScene !== null && g.activeSceneId !== builtScene) {
         switching = true;
-        setIntro(true);
+        playIntro();
         setVeil({ on: true, text: 'preparando o mapa…' });
         r.hold(true);
         shown = false;
@@ -175,9 +166,8 @@ export function GameScreen() {
   }
 
   return (
-    <div className="game">
+    <div className="game" inert={intro}>
       <div className="viewport" ref={host} />
-      {intro && <div className="intro-video"><video ref={introVideo} src={`${import.meta.env.BASE_URL}videos/entrada.mp4`} playsInline preload="auto" onEnded={() => setIntro(false)} onError={() => setIntro(false)} /></div>}
       {!intro && veil.on && <LoadingScreen title={veil.text} progress={!veil.failed} failed={veil.failed} />}
       {ready && rRef.current && (
         <>
