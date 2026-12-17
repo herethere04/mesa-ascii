@@ -31,7 +31,7 @@ export function BackBtn({ onClick, title = 'voltar', className = '', disabled, s
   );
 }
 
-/** Ícone redondo (ataque, magias, inventário, itens, fechar) para listas e menus. */
-export function RoundIcon({ name, className = '' }: { name: 'ataque' | 'magias' | 'inventario' | 'itens' | 'fechar'; className?: string }) {
+/** Ícone redondo (ataque, magias, inventário, fechar) para listas e menus. */
+export function RoundIcon({ name, className = '' }: { name: 'ataque' | 'magias' | 'inventario' | 'fechar'; className?: string }) {
   return <img className={`art-round ${className}`} src={HUD_ART('redondo_' + name)} alt="" draggable={false} />;
 }

@@ -825,8 +825,8 @@ export function HelpOverlay() {
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
   clique direito ......... ações no alvo (atacar, magias, furtar, saquear)
-  abas do painel ......... Ações, Ataque, Magias, Inventário e Itens:
-                           clique para ver as opções
+  abas do painel ......... Ações (atacar, ação bônus, movimento), Magias
+                           e Inventário: clique para ver as opções
   arrastar c/ direito .... girar e inclinar a câmera   Q / E ... girar
   roda do mouse .......... zoom
   I ...................... ficha e inventário

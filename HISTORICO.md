@@ -72,8 +72,8 @@ npm run build      # checagem de tipos + build de produção em dist/
   acaba se o item sair das mãos ou o portador morrer. Antes de sintonizar o item vale como comum (propriedades
   riscadas no cartão, ícone apagado); depois somam CA, resistências, atributos fixos, bônus e dano extra.
 - HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/moldura.webp`): abas em placa
-  (Ações, Ataque, Magias, Inventário, Itens) na borda de cima, em dois grupos para deixar o cristal livre; quem não
-  conjura não tem a aba Magias, e criaturas com ataque natural não têm Itens. Retrato redondo, nome, nível, barra de
+  na borda de cima, no máximo duas de cada lado do cristal: Ações e Magias à esquerda, Inventário à direita.
+  Ações abre Atacar, Ação bônus e Outras ações (movimento); quem não conjura não tem a aba Magias. Retrato redondo, nome, nível, barra de
   vida com coração e, à direita, "Condições e efeitos" (medo, veneno, concentração, maldição, exaustão...). O mestre
   tem o X pequeno para soltar o personagem. As opções abrem numa caixa acima das abas.
 - Botões pequenos desenhados (`src/ui/botoes.tsx`: `CloseBtn` e `BackBtn`) em todas as janelas com fechar/voltar.
@@ -259,6 +259,8 @@ transmite o novo `GameState` → todos re-renderizam.
   "Fim do turno" fica ao lado direito da moldura.
 - Todos os botões de fechar (janelas, ficha, bestiário, saque, item, painéis do mestre) e de voltar (magias,
   criador, menus de campanha) usam o X e a seta desenhados. Molduras antigas (`hud_jogador`/`hud_mestre`) removidas.
+- Abas Ataque e Itens retiradas: atacar voltou para dentro de Ações, e as poções continuam em Ação bônus/Outras
+  ações; a moldura só tem lugar para duas abas de cada lado do cristal.
 - Nos menus, o voltar é só a seta (sem "início"/"campanhas" ao lado); o destino fica na dica do botão.
 
 ### 2026-12-17: visão em círculo, flanqueamento, adaga arremessada e volta à mesa

@@ -3,7 +3,7 @@ import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { dualWielder, weaponProficient } from '../game/armas';
-import { Coin, Ic, SpellIcon } from './icones';
+import { Ic, SpellIcon } from './icones';
 import { ITEMS, item } from '../game/items';
 import { dist } from '../game/grid';
 import { fmtMod } from '../game/dice';
@@ -27,9 +27,9 @@ import { BackBtn, CloseBtn, HUD_ART } from './botoes';
 // (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
 // aparece a lista de alvos ao alcance.
 
-type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items';
+type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions';
 // abas da moldura do HUD: cada uma agrupa menus (Ações tem abas internas: Atacar, Ação bônus, Outras ações, Mãos)
-const ACOES: Menu[] = ['bonus', 'actions'];
+const ACOES: Menu[] = ['attack', 'bonus', 'actions'];
 const MAGIAS: Menu[] = ['spells', 'cantrips'];
 
 type Step =
@@ -531,46 +531,6 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
         ))}
       </div>
     );
-  } else if (menu === 'items') {
-    const usable = c.inventory.filter((it) => ['potion', 'food'].includes(ITEMS[it.itemId]?.type ?? ''));
-    const gear = c.inventory.filter((it) => ITEMS[it.itemId]?.slot);
-    const rest = c.inventory.filter((it) => !usable.includes(it) && !gear.includes(it));
-    const potionCost = potionBonus ? bonusFree : actionFree;
-    body = (
-      <div className="ab-list">
-        {usable.length > 0 && <div className="ab-lvl">Consumíveis</div>}
-        {usable.map((it) => {
-          const d = ITEMS[it.itemId];
-          const potion = d.type === 'potion';
-          return <Opt key={it.uid} label={<><Ic d={d} /> {potion ? 'Beber' : 'Comer'} {d.name}{it.qty > 1 ? ` (x${it.qty})` : ''}</>} desc={itemDesc(d)}
-            off={inFight ? why(potion ? potionCost : actionFree) : ''}
-            sub={`${d.heal && (potion || g.rules.foodHeals) ? `cura ${d.heal} · ` : ''}${inFight ? (potion && potionBonus ? 'ação bônus' : 'ação') : 'fora de combate'}`}
-            onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />;
-        })}
-        {gear.length > 0 && <div className="ab-lvl">Armas e equipamento</div>}
-        {gear.map((it) => {
-          const d = ITEMS[it.itemId];
-          const hand = d.slot === 'mainHand' || d.slot === 'offHand';
-          return (
-            <div key={it.uid} className="ab-spell">
-              <Opt label={<><Ic d={d} /> {d.name}{it.qty > 1 ? ` (x${it.qty})` : ''}</>} desc={itemDesc(d)} sub={d.damage ? `${d.damage} ${d.damageType ?? ''}${d.props?.includes('light') ? ' · leve' : ''}${d.props?.includes('twoHanded') ? ' · duas mãos' : ''}` : d.armor ? `CA ${d.armor.kind === 'shield' ? '+' : ''}${d.armor.base}` : d.desc}
-                off={waiting ? notTurn : inFight && !hand && !isDm ? 'não dá no combate' : ''}
-                onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid }); close(); }} />
-              {hand && d.type === 'weapon' && !d.props?.includes('twoHanded') && !waiting && (
-                <span className="ab-up">
-                  <button title="empunhar na mão direita" onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'mainHand' }); close(); }}>dir.</button>
-                  <button title="empunhar na mão esquerda" onClick={() => { send({ t: 'equip', id: c.id, itemUid: it.uid, slot: 'offHand' }); close(); }}>esq.</button>
-                </span>
-              )}
-            </div>
-          );
-        })}
-        {rest.length > 0 && <div className="ab-lvl">Outros</div>}
-        {rest.map((it) => <div key={it.uid} className="ab-note"><Ic d={ITEMS[it.itemId]} /> {ITEMS[it.itemId]?.name}{it.qty > 1 ? ` x${it.qty}` : ''}</div>)}
-        {c.inventory.length === 0 && <div className="dim">Mochila vazia.</div>}
-        <div className="dim small">{(c.gold ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} po <Coin /> · ficha completa no botão “ficha [I]”</div>
-      </div>
-    );
   }
 
   // abas internas dentro da janela de opções
@@ -578,7 +538,6 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     <button className={`${menu === id ? 'on' : ''} ${cls}`} title={title} onClick={() => { setStep(null); setPicked([]); setMenu(id); }}>{label}</button>
   );
   const hasSpells = !!sc && (cantrips.length > 0 || spells.length > 0);
-  const gearOk = !c.stat?.attacks.length;
   const dead = c.dead || !ctrl;
   const inAcoes = !!menu && ACOES.includes(menu);
   const inMagias = !!menu && MAGIAS.includes(menu);
@@ -588,6 +547,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   };
   const strip = step ? null : inAcoes ? (
     <div className="ab-sub">
+      {S('attack', 'Atacar', attackFree && !waiting ? 'ready' : '', 'ataques com arma')}
       {S('bonus', 'Ação bônus', bonusFree && !waiting && inFight ? 'ready' : '')}
       {S('actions', 'Outras ações', '', 'Disparada, Desengajar, Esquivar, Esconder, luz')}
     </div>
@@ -607,15 +567,13 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     <div className="cp-bar" ref={box}>
       {(menu || step) && <div className="ab-pop">{strip}{body}</div>}
       {extra}
-      {/* abas na borda de cima, em dois grupos: o cristal do meio da moldura fica livre */}
+      {/* abas na borda de cima: duas de cada lado do cristal do meio da moldura */}
       <div className="hud-tabs l">
-        <Tab k="acoes" on={inAcoes} off={dead} cls={myTurn && bonusFree && inFight ? 'ready' : ''} title="Ações: ação bônus, Disparada, Desengajar, Esquivar, Esconder, luz" onClick={() => toggle(ACOES, 'bonus')} />
-        <Tab k="ataque" on={menu === 'attack'} off={dead} cls={myTurn && attackFree ? 'ready' : ''} title="Ataque: golpes e disparos com arma" onClick={() => toggle(['attack'], 'attack')} />
+        <Tab k="acoes" on={inAcoes} off={dead} cls={myTurn && (attackFree || bonusFree) ? 'ready' : ''} title="Ações: atacar, ação bônus, Disparada, Desengajar, Esquivar, Esconder, luz" onClick={() => toggle(ACOES, 'attack')} />
         {hasSpells && <Tab k="magias" on={inMagias} off={dead} title="Magias e truques" onClick={() => toggle(MAGIAS, spells.length ? 'spells' : 'cantrips')} />}
       </div>
       <div className="hud-tabs r">
         <Tab k="inventario" title="Inventário e ficha [I]" onClick={() => { close(); ui.set({ panel: 'sheet', sheetId: c.id }); }} />
-        {gearOk && <Tab k="itens" on={menu === 'items'} off={dead} title="Itens: poções, comida e equipamento" onClick={() => toggle(['items'], 'items')} />}
       </div>
       {isDm && <CloseBtn className="hud-x" title="desselecionar (Esc)" onClick={() => { close(); ui.set({ selectedId: null, contextMenu: null }); }} />}
     </div>
