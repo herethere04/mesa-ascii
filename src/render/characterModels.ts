@@ -49,11 +49,12 @@ export function makeCharacterModel(id?: CharacterVisualId) {
     if (!(object instanceof THREE.SkinnedMesh)) return;
     const material = object.material as THREE.MeshStandardMaterial;
     const adopted = adopt(material.clone(), MAT.cloth);
+    if (adopted.map) adopted.map.anisotropy = 4;
     const shader = adopted.onBeforeCompile;
     adopted.onBeforeCompile = (params, renderer) => {
       shader(params, renderer);
       params.fragmentShader = params.fragmentShader.replace('#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n#if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)\n totalEmissiveRadiance *= vColor.rgb;\n#endif');
+        '#include <emissivemap_fragment>\n totalEmissiveRadiance *= diffuseColor.rgb;');
     };
     adopted.customProgramCacheKey = () => 'miniatura-colorida';
     object.material = adopted;

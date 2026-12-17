@@ -241,6 +241,12 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-17: texturas e articulações das cinco miniaturas
+- Os cinco GLBs agora levam texturas UV de frente e costas. O brilho próprio acompanha a cor do tecido e da pele. Foram mantidos a marca do bardo e os retalhos de pele do guerreiro.
+- Mechas em 3D acompanham a cabeça do elfo, da elfa, do bardo e do pistoleiro. O guerreiro permanece encapuzado. O bardo usa coque, mecha clara e marca preta sobre o olho esquerdo.
+- Ajustados ombros, cotovelos, dedos, caimento das capas e pesos dos ossos. Os 13 ossos mantêm os nomes usados pelo jogo. A pose de repouso aproxima os braços do corpo.
+- Conferidas prévias em Three.js com os construtores do jogo em repouso e em poses de combate. Ainda pode haver estiramento em vistas laterais e nas mangas largas.
+
 ### 2026-12-17: grupo de teste com as miniaturas novas
 - Substituídas as quatro fichas de teste por cinco do 4º nível, com os visuais coloridos e escolhas completas de classe, equipamento e magia. O Pistoleiro usa besta leve e o estilo Arquearia.
 - A biblioteca arquiva somente as quatro fichas de teste antigas no navegador. Fichas pessoais e campanhas existentes ficam fora da migração.

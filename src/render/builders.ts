@@ -431,7 +431,7 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
     const arm = bone('Arm' + suffix);
     const elbow = bone('Elbow' + suffix);
     const hand = bone('Hand' + suffix);
-    const rest = -side * 1.25;
+    const rest = -side * 1.43;
     const shoulder = F.body.worldToLocal(arm.getWorldPosition(new THREE.Vector3()));
     const forearm = elbow.position.clone().applyAxisAngle(z, rest);
     const wrist = hand.position.clone().applyAxisAngle(z, rest);
