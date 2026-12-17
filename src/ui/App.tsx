@@ -12,7 +12,7 @@ export function App() {
   const inGame = screen !== 'menu';
   const [intro, setIntro] = useState(false);
   const [firstFrame, setFirstFrame] = useState(false);
-  const menuVideo = useRef<HTMLVideoElement>(null);
+  const menuAudio = useRef<HTMLAudioElement>(null);
   const introVideo = useRef<HTMLVideoElement>(null);
 
   useLayoutEffect(() => {
@@ -21,21 +21,21 @@ export function App() {
   }, [inGame]);
 
   useEffect(() => {
-    const video = menuVideo.current!;
+    const audio = menuAudio.current!;
     if (inGame && (!intro || firstFrame)) {
-      video.pause();
+      audio.pause();
       return;
     }
-    video.volume = 0.2;
+    audio.volume = 0.2;
     let active = true;
-    void video.play().catch(error => {
+    void audio.play().catch(error => {
       if (!active || error.name !== 'NotAllowedError') return;
-      video.muted = true;
-      void video.play().catch(() => {});
+      audio.muted = true;
+      void audio.play().catch(() => {});
     });
     const enableSound = () => {
-      video.muted = false;
-      void video.play().catch(() => { video.muted = true; });
+      audio.muted = false;
+      void audio.play().catch(() => { audio.muted = true; });
     };
     window.addEventListener('pointerdown', enableSound, { once: true });
     window.addEventListener('keydown', enableSound, { once: true });
@@ -69,10 +69,11 @@ export function App() {
   }, [intro]);
 
   return <>
-    <div className={'menu-bg video-backdrop' + (inGame && intro && !firstFrame ? ' video-bridge' : '')}
+    <div className={'menu-bg' + (inGame && intro && !firstFrame ? ' video-bridge' : '')}
       hidden={inGame && (!intro || firstFrame)}>
-      <video ref={menuVideo} src={videoRoot + 'menu.mp4'} loop playsInline preload="auto" aria-hidden="true" />
+      <img src={videoRoot + 'menu.gif'} alt="" />
     </div>
+    <audio ref={menuAudio} src={videoRoot + 'menu-audio.m4a'} loop preload="auto" />
     {inGame ? (
       <Suspense fallback={intro ? null : <LoadingScreen title="Abrindo a mesa…" />}>
         <GameScreen intro={intro} playIntro={() => setIntro(true)} />
