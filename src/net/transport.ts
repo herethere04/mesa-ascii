@@ -43,14 +43,32 @@ export function makeLocalTransport(room: string, isHost: boolean): Promise<Trans
 export function makePeerTransport(room: string, isHost: boolean): Promise<Transport> {
   return new Promise((resolve, reject) => {
     const peer = isHost ? new Peer(PREFIX + room) : new Peer();
+    let ready = false;
+    const fail = (error: Error) => {
+      if (ready) return;
+      clearTimeout(timer);
+      reject(error);
+      peer.destroy();
+    };
+    const timer = window.setTimeout(() => fail(new Error('Tempo esgotado ao conectar na sala.')), 15000);
+    const opened = () => {
+      ready = true;
+      clearTimeout(timer);
+      resolve(api);
+    };
     const conns = new Map<string, DataConnection>();
     let msgCb: (m: Msg, from: string) => void = () => {};
     let leaveCb: (p: string) => void = () => {};
     const wire = (c: DataConnection) => {
       conns.set(c.peer, c);
       c.on('data', (d) => msgCb(d as Msg, c.peer));
-      c.on('close', () => { conns.delete(c.peer); leaveCb(c.peer); });
-      c.on('error', () => { conns.delete(c.peer); leaveCb(c.peer); });
+      const drop = () => {
+        if (conns.get(c.peer) !== c) return;
+        conns.delete(c.peer);
+        leaveCb(c.peer);
+      };
+      c.on('close', drop);
+      c.on('error', drop);
     };
     const api: Transport = {
       get id() { return peer.id; },
@@ -62,16 +80,66 @@ export function makePeerTransport(room: string, isHost: boolean): Promise<Transp
       onPeerLeave: (cb) => { leaveCb = cb; },
       close: () => peer.destroy(),
     };
-    peer.on('error', (e) => reject(new Error(e.type === 'unavailable-id' ? 'Essa sala já existe. Escolha outro código.' : e.type === 'peer-unavailable' ? 'Sala não encontrada. Confira o código e se o mestre está online.' : `Erro de conexão: ${e.type}`)));
+    peer.on('error', (e) => fail(new Error(e.type === 'unavailable-id' ? 'Essa sala já existe. Escolha outro código.' : e.type === 'peer-unavailable' ? 'Sala não encontrada. Confira o código e se o mestre está online.' : `Erro de conexão: ${e.type}`)));
     peer.on('open', () => {
       if (isHost) {
         peer.on('connection', wire);
-        resolve(api);
+        opened();
       } else {
         const c = peer.connect(PREFIX + room, { reliable: true });
-        c.on('open', () => { wire(c); resolve(api); });
-        setTimeout(() => reject(new Error('Tempo esgotado ao conectar na sala.')), 15000);
+        c.on('error', fail);
+        c.on('open', () => { wire(c); opened(); });
       }
     });
   });
+}
+
+// Quando o mestre já está neste navegador, a sala online não precisa
+// negociar uma conexão WebRTC para cada aba. Outros aparelhos usam PeerJS.
+export async function makeOnlineTransport(room: string, isHost: boolean): Promise<Transport> {
+  if (typeof BroadcastChannel === 'undefined') return makePeerTransport(room, isHost);
+  const localRoom = 'online:' + room;
+  if (!isHost) {
+    const local = await makeLocalTransport(localRoom, false);
+    const found = await new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => resolve(false), 450);
+      local.onMessage((msg) => {
+        if (msg.type === '__here') {
+          clearTimeout(timer);
+          resolve(true);
+        }
+      });
+      local.send({ type: '__find' });
+    });
+    if (found) return local;
+    local.close();
+    return makePeerTransport(room, false);
+  }
+
+  const remote = await makePeerTransport(room, true);
+  const local = await makeLocalTransport(localRoom, true);
+  const tabs = new Set<string>();
+  return {
+    id: remote.id,
+    send(msg, to) {
+      if (!to || tabs.has(to)) local.send(msg, to);
+      if (!to || !tabs.has(to)) remote.send(msg, to);
+    },
+    onMessage(cb) {
+      remote.onMessage(cb);
+      local.onMessage((msg, from) => {
+        if (msg.type === '__find') {
+          local.send({ type: '__here' }, from);
+          return;
+        }
+        tabs.add(from);
+        cb(msg, from);
+      });
+    },
+    onPeerLeave(cb) {
+      remote.onPeerLeave(cb);
+      local.onPeerLeave((from) => { if (tabs.delete(from)) cb(from); });
+    },
+    close() { local.close(); remote.close(); },
+  };
 }

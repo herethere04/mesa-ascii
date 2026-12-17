@@ -48,7 +48,7 @@ export function makeCharacterModel(id?: CharacterVisualId) {
   model.traverse((object) => {
     if (!(object instanceof THREE.SkinnedMesh)) return;
     const material = object.material as THREE.MeshStandardMaterial;
-    const adopted = adopt(material.clone(), MAT.cloth);
+    const adopted = adopt(material.clone(), MAT.cloth, true);
     if (adopted.map) adopted.map.anisotropy = 4;
     const shader = adopted.onBeforeCompile;
     adopted.onBeforeCompile = (params, renderer) => {

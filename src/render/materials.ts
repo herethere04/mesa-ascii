@@ -30,7 +30,7 @@ export interface LitOpts {
   flatShading?: boolean;
 }
 
-function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number, pattern: Pattern, hasNormal: boolean, flag: { value: number }, emit = 1, transparent = false) {
+function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number, pattern: Pattern, hasNormal: boolean, flag: { value: number }, emit = 1, transparent = false, painted = false) {
   shader.uniforms.uMatId = { value: matId };
   shader.uniforms.uObjFlag = flag; // 128 = criatura
   // As texturas das peças giram com os ossos em vez de deslizarem sobre eles.
@@ -61,7 +61,7 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number,
     .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;\nuniform float uMatId;\nuniform float uObjFlag;\nvarying vec3 vLocal;\n${NOISE}\nvoid main() {`)
     .replace('#include <color_fragment>', `#include <color_fragment>\n${patternCode[pattern]}`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      ${hasNormal ? `
+      ${hasNormal && !painted ? `
         vec2 grainUV = vec2(vLocal.x + vLocal.z * 0.63, vLocal.y + vLocal.z * 0.29);
         float detail = 1. - smoothstep(0.003,0.022,length(fwidth(grainUV)));
         if (uMatId == ${MAT.plate}. || uMatId == ${MAT.gold}.) {
@@ -79,7 +79,7 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number,
         }` : ''}
     `)
     .replace('#include <opaque_fragment>', `
-      ${hasNormal ? `
+      ${painted ? 'outgoingLight = totalDiffuse + totalEmissiveRadiance + 0.06 * totalSpecular;' : hasNormal ? `
         // Reflexo rasante de fibras e luz de recorte nas miniaturas.
         if (uObjFlag >= 128.) {
           float edge = pow(1. - clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
@@ -114,12 +114,12 @@ export function lit(o: LitOpts): THREE.MeshStandardMaterial {
 }
 
 /** Adota um material PBR vindo de um modelo pronto (.glb): passa a escrever gInfo como os outros. */
-export function adopt(m: THREE.MeshStandardMaterial, matId: number): THREE.MeshStandardMaterial {
+export function adopt(m: THREE.MeshStandardMaterial, matId: number, painted = false): THREE.MeshStandardMaterial {
   const flag = { value: 0 };
   m.userData.objFlag = flag;
   m.userData.matId = matId;
   m.userData.baseEmissive = new THREE.Color(0x000000);
-  m.onBeforeCompile = (sh) => inject(sh, matId, 'none', true, flag);
+  m.onBeforeCompile = (sh) => inject(sh, matId, 'none', true, flag, 1, false, painted);
   m.customProgramCacheKey = () => 'lit-none';
   return m;
 }

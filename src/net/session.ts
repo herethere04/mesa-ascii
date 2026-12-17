@@ -9,7 +9,7 @@ import { blockGrid } from '../game/grid';
 import { migrateState, refreshFromSheet } from '../game/migrar';
 import { app, events, ui } from '../store';
 import { freezeAt, present, resetStage } from '../ui/present';
-import { makeLocalTransport, makePeerTransport, type Msg, type Transport } from './transport';
+import { makeLocalTransport, makeOnlineTransport, type Msg, type Transport } from './transport';
 
 // Sessão de rede. O mestre é o anfitrião e dono do estado ("autoridade").
 // Jogadores mandam intenções; o mestre valida com as regras e devolve o estado novo.
@@ -149,6 +149,21 @@ function freeSpot(g: GameState): { x: number; y: number } {
   return sc.spawn;
 }
 
+// Abas compartilham o armazenamento do navegador. A primeira mantém a
+// chave da campanha antiga. As demais podem reocupar uma vaga ao voltar.
+function playerSlot(g: GameState, base: string, name: string, preferred: unknown): string {
+  const active = new Set(peerToKey.values());
+  const prefix = base + '\u001f';
+  const free = Object.keys(g.players).filter(k => (k === base || k.startsWith(prefix)) && !active.has(k));
+  if (typeof preferred === 'string' && free.includes(preferred)) return preferred;
+  const sameName = free.find(k => g.players[k].name === name);
+  if (sameName) return sameName;
+  if (!active.has(base)) return base;
+  let slot = 2;
+  while (g.players[prefix + slot] || active.has(prefix + slot)) slot++;
+  return prefix + slot;
+}
+
 function onHostMessage(msg: Msg, from: string) {
   const g = app.get().game;
   if (!g) return;
@@ -159,8 +174,9 @@ function onHostMessage(msg: Msg, from: string) {
   if (msg.type === 'hello') {
     if (msg.delta === 1) incremental.add(from);
     else incremental.delete(from);
-    const key = String(msg.playerKey);
     const name = String(msg.name || 'Aventureiro').slice(0, 32);
+    const base = String(msg.playerKey);
+    const key = peerToKey.get(from) ?? (msg.slots === 1 ? playerSlot(g, base, name, msg.preferred) : base);
     peerToKey.set(from, key);
     g.players[key] = { key, name, online: true };
     const owned = Object.values(g.creatures).some((c) => c.ownerKey === key);
@@ -182,8 +198,12 @@ function onHostMessage(msg: Msg, from: string) {
     }
     g.rev = core ? core.revision(g.rev) : g.rev + 1;
     app.set({ game: g });
-    transport?.send({ type: 'welcome', state: g }, from);
-    broadcastState();
+    transport?.send({ type: 'welcome', state: g, playerKey: key }, from);
+    // Quem acabou de entrar já recebeu a mesa completa.
+    for (const peer of peerToKey.keys()) {
+      if (peer !== from) transport?.send({ type: 'state', state: g }, peer);
+    }
+    needSnapshot = false;
     events.emit({ k: 'toast', to: 'dm', text: `${name} entrou na mesa`, tone: 'info' });
     autosave();
     return;
@@ -200,7 +220,7 @@ export async function hostGame(state: GameState, room: string, online: boolean) 
   app.set({ connecting: true, error: null });
   try {
     closeSession();
-    transport = online ? await makePeerTransport(room, true) : await makeLocalTransport(room, true);
+    transport = online ? await makeOnlineTransport(room, true) : await makeLocalTransport(room, true);
     const channel = transport;
     channel.onMessage((msg, from) => {
       if (channel === transport) onHostMessage(msg, from);
@@ -236,9 +256,10 @@ export async function joinGame(room: string, name: string, charName: string, cla
   // e abas com nomes diferentes viram jogadores diferentes (útil para testar).
   const base = localStorage.getItem('mesa-player-key') ?? 'pk';
   app.set({ playerKey: `${base}:${charName.trim().toLowerCase()}` });
+  const slotKey = 'mesa-vaga:' + JSON.stringify([online, room, app.get().playerKey]);
   try {
     closeSession();
-    transport = online ? await makePeerTransport(room, false) : await makeLocalTransport(room, false);
+    transport = online ? await makeOnlineTransport(room, false) : await makeLocalTransport(room, false);
     const channel = transport;
     let welcomed = false;
     let syncing = false;
@@ -255,6 +276,10 @@ export async function joinGame(room: string, name: string, charName: string, cla
       } else if (msg.type === 'welcome' || msg.type === 'state') {
         const incoming = msg.state as GameState;
         if (!incoming || !accepts(welcomed, msg.type === 'welcome', app.get().game?.rev ?? -1, incoming.rev)) return;
+        if (msg.type === 'welcome' && typeof msg.playerKey === 'string') {
+          app.set({ playerKey: msg.playerKey });
+          sessionStorage.setItem(slotKey, msg.playerKey);
+        }
         app.set({ game: incoming, ...(msg.type === 'welcome' ? { screen: 'game' as const, connecting: false } : {}) });
         clearTimeout(joinTimer);
         welcomed = true;
@@ -270,9 +295,12 @@ export async function joinGame(room: string, name: string, charName: string, cla
       events.emit({ k: 'toast', to: 'all', text: 'O mestre saiu da mesa.', tone: 'bad' });
     });
     app.set({ role: 'player', roomCode: room, online });
-    transport.send({ type: 'hello', delta: core?.delta_mode ? 1 : 0, playerKey: app.get().playerKey, name, charName, classId, sheet });
+    transport.send({ type: 'hello', slots: 1, preferred: sessionStorage.getItem(slotKey), delta: core?.delta_mode ? 1 : 0, playerKey: app.get().playerKey, name, charName, classId, sheet });
     joinTimer = window.setTimeout(() => {
-      if (channel === transport && !welcomed) app.set({ connecting: false, error: 'O mestre não respondeu. Confira o código da sala e se o mestre está com a mesa aberta.' });
+      if (channel === transport && !welcomed) {
+        closeSession();
+        app.set({ connecting: false, error: 'O mestre não respondeu. Confira o código da sala e se o mestre está com a mesa aberta.' });
+      }
     }, online ? 12000 : 2500);
   } catch (e) {
     app.set({ connecting: false, error: (e as Error).message });

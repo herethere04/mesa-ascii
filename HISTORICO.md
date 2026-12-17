@@ -241,6 +241,11 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-17: acabamento das miniaturas e entradas simultâneas
+- Retirados o brilho de recorte e as fibras procedurais das cinco miniaturas pintadas. Reduzidos reflexos e realces já presentes nas texturas das capas.
+- Abas do mesmo navegador procuram o mestre online por BroadcastChannel em um canal separado do modo Local. Outros dispositivos continuam usando PeerJS. O mestre atribui vagas diferentes a abas com a mesma ficha, com preferência pela vaga anterior ao voltar. Mantida a chave original da primeira ficha.
+- Testados mestre e cinco jogadores em Chrome com sinalização local, inclusive fichas repetidas, nova tentativa após código inválido, reconexão e sala mista com WebRTC. Falta validar em redes externas.
+
 ### 2026-12-17: texturas e articulações das cinco miniaturas
 - Os cinco GLBs agora levam texturas UV de frente e costas. O brilho próprio acompanha a cor do tecido e da pele. Foram mantidos a marca do bardo e os retalhos de pele do guerreiro.
 - Mechas em 3D acompanham a cabeça do elfo, da elfa, do bardo e do pistoleiro. O guerreiro permanece encapuzado. O bardo usa coque, mecha clara e marca preta sobre o olho esquerdo.
