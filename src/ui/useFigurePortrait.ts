@@ -4,7 +4,7 @@ import { characterModelsRevision, subscribeCharacterModels } from '../render/cha
 import { portrait } from '../render/portrait';
 
 /** Reavalia o retrato quando o carregamento troca a figura provisória pelo GLB. */
-export function useFigurePortrait(creature: Creature) {
+export function useFigurePortrait(creature: Creature | null | undefined) {
   useSyncExternalStore(subscribeCharacterModels, characterModelsRevision);
-  return portrait(creature);
+  return creature ? portrait(creature) : null;
 }

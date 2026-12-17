@@ -560,9 +560,9 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const g = useGame();
   const isDm = useIsDm();
   const selectedId = useStore(ui, (s) => s.selectedId);
-  if (!g) return null;
-  const c = panelCreature(g, selectedId, isDm);
-  if (!c) return null;
+  const c = g ? panelCreature(g, selectedId, isDm) : null;
+  const photo = useFigurePortrait(c);
+  if (!g || !c) return null;
   const ctrl = controllable(g, c.id);
   const budget = moveBudget(g, c.id);
   const sc = g.scenes[c.sceneId];
@@ -573,7 +573,6 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
   const natural = c.stat?.attacks.length ? attackOptions(c) : [];
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
-  const photo = useFigurePortrait(c);
   const lightTip = `${LIGHT_LABEL[lv]}${lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}${lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''} · ${sensesText(senses)}`;
   const endTurn = ctrl && myTurn && !c.dead
     ? <button className="hud-end" onClick={() => send({ t: 'endTurn', id: c.id })}>Fim do turno ›</button> : null;

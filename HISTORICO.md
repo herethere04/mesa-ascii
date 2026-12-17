@@ -240,6 +240,9 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-17: tela preta ao selecionar na visão do mestre
+- Corrigido o painel do personagem para manter a assinatura do retrato ativa antes e depois da seleção. O mestre pode selecionar, trocar e desselecionar uma criatura sem derrubar a interface.
+
 ### 2026-12-17: cinco miniaturas coloridas
 - O criador de personagem e o editor do bestiário agora têm a opção **Modelo 3D**. A escolha é salva na aparência e independe dos atributos e das regras de combate.
 - Os GLBs em `src/assets/characters/` foram reconstruídos a partir de referências em T-pose, reduzidos no Blender e coloridos a partir das vistas de frente e de costas. Cada um tem um esqueleto para as animações atuais, com pontos para os itens das mãos.
