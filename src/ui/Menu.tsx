@@ -8,17 +8,16 @@ export function Menu() {
   const error = useStore(app, s => s.error);
   const connecting = useStore(app, s => s.connecting);
   const [view, setView] = useState<View>(() => (sessionStorage.getItem('mesa-menu-view') as View) || 'home');
-  const [previewReady, setPreviewReady] = useState(false);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    let cancelled = false;
-    let dispose: (() => void) | undefined;
-    import('../render/dungeon').then(({ drawDungeon }) => {
-      if (!cancelled && canvas.current) dispose = drawDungeon(canvas.current);
-    }).catch(err => console.warn('Prévia indisponível', err)).finally(() => {
-      if (!cancelled) setPreviewReady(true);
-    });
-    return () => { cancelled = true; dispose?.(); };
+    const v = video.current;
+    if (!v) return;
+    v.volume = 0.2;
+    const play = () => { v.muted = false; void v.play().catch(() => { v.muted = true; void v.play().catch(() => {}); }); };
+    play();
+    const enableAudio = () => { v.muted = false; v.volume = 0.2; void v.play().catch(() => {}); };
+    window.addEventListener('pointerdown', enableAudio, { once: true });
+    return () => window.removeEventListener('pointerdown', enableAudio);
   }, []);
   const go = (v: View) => {
     setView(v);
@@ -29,9 +28,8 @@ export function Menu() {
   return (
     <div className="menu">
       <div className="menu-bg">
-        <canvas ref={canvas} aria-hidden="true" />
+        <video ref={video} src={`${import.meta.env.BASE_URL}videos/menu.mp4`} autoPlay loop playsInline preload="auto" aria-hidden="true" />
       </div>
-      {!previewReady && <LoadingScreen title="Abrindo o menu…" />}
       {connecting && <LoadingScreen title="Conectando à mesa…" />}
       <Suspense fallback={<LoadingScreen title="Preparando o menu…" />}>
         <div className={'menu-panel' + (view === 'dm' ? ' wide' : '')}>

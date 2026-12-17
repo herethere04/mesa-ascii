@@ -242,6 +242,9 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-17: vídeos de menu e entrada
+- O menu usa o vídeo fornecido em repetição. A entrada e a troca de mapa exibem o segundo vídeo enquanto a mesa prepara a cena, seguido de carregamento quando necessário. O volume é reduzido.
+
 ### 2026-12-17: personagens, visão individual e masmorra do menu
 - Os cinco GLBs receberam cores mais sólidas. A elfa tem botas e grevas articuladas independentes da capa e passada reduzida na animação Rust e TS. O pistoleiro tem aba de chapéu com UV própria.
 - A visão acompanha a casa exibida do personagem ativo e respeita os sentidos da ficha, iluminação e obstáculos. Sem personagem vivo na cena a visão do jogador é vazia. O mestre mantém visão livre ou pode assumir uma perspectiva.

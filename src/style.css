@@ -1352,3 +1352,7 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .gl-qty input { width: 62px; text-align: center; }
 .gl-qty button { width: 24px; padding: 1px 0; }
 .gl-to select { flex: 1; min-width: 0; }
+
+.menu-bg video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.intro-video { position: fixed; inset: 0; z-index: 99999; background: #080609; }
+.intro-video video { width: 100%; height: 100%; object-fit: cover; }
