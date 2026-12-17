@@ -13,3 +13,7 @@ estão em português e as descrições são resumos próprios, adaptados para es
 Algumas criaturas do bestiário (marcadas como "Manual dos Monstros") usam as estatísticas de jogo do
 Monster Manual de D&D 5e (Wizards of the Coast). O texto do livro não é reproduzido: nomes em português e
 descrições curtas escritas para esta mesa. Dungeons & Dragons é marca da Wizards of the Coast LLC.
+
+## Miniaturas dos personagens
+As cinco miniaturas em `src/assets/characters/` foram reconstruídas com TripoSG a partir
+das referências fornecidas pelo dono do projeto e preparadas para a mesa no Blender.

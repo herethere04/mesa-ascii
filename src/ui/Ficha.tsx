@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { send } from '../net/session';
 import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, saveBonus, skillBonus } from '../game/templates';
@@ -13,8 +13,7 @@ import { DARK_GIFT } from '../game/dnd/ravenloft';
 import { LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
 import { ITEMS, SLOT_LABEL, item } from '../game/items';
 import { SLOTS, type Ability, type AttackKey, type Creature, type GameState, type ItemDef, type Skill } from '../game/types';
-import { portrait } from '../render/portrait';
-import { lookKey } from '../render/builders';
+import { useFigurePortrait } from './useFigurePortrait';
 import { MonsterEditor } from './bestiario/MonsterEditor';
 import { StatBlock } from './bestiario/StatBlock';
 import { Ic, SpellIcon, UiIcon } from './icones';
@@ -55,8 +54,7 @@ const Sec = ({ title, icon, children, className }: { title: string; icon?: strin
 
 export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; canSee: boolean }) {
   const [editStat, setEditStat] = useState(false);
-  const lk = lookKey(c);
-  const photo = useMemo(() => portrait(c), [lk]); // eslint-disable-line react-hooks/exhaustive-deps
+  const photo = useFigurePortrait(c);
   const atks = attackOptions(c);
   const players = Object.values(g.players);
   const roll = (expr: string, label: string) => ctrl && send({ t: 'roll', expr, label: `${label} (${c.name})` });

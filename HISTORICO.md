@@ -4,8 +4,8 @@
 
 ## O que é
 Uma mesa de RPG para jogar D&D com os amigos pelo navegador, em **3D** com clima **dark fantasy**
-(começou como arte ASCII sobre 3D; o ASCII foi abandonado em 2026-12-10). Os modelos ainda são
-procedurais; os definitivos virão do Tripo (GLB). Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
+(começou como arte ASCII sobre 3D; o ASCII foi abandonado em 2026-12-10). Há miniaturas
+procedurais e cinco visuais opcionais do TripoSG em GLB. Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
 mexer; os **jogadores** controlam seus personagens. Sem servidor: conexão P2P.
 
 ## Onde jogar
@@ -233,15 +233,24 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
+| 2026-12-17 | Miniaturas GLB selecionáveis como parte da aparência | Conserva os cálculos em Rust e usa o mesmo movimento, equipamento e iluminação das figuras do tabuleiro. |
 
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-17: cinco miniaturas coloridas
+- O criador de personagem e o editor do bestiário agora têm a opção **Modelo 3D**. A escolha é salva na aparência e independe dos atributos e das regras de combate.
+- Os GLBs em `src/assets/characters/` foram reconstruídos a partir de referências em T-pose, reduzidos no Blender e coloridos a partir das vistas de frente e de costas. Cada um tem um esqueleto para as animações atuais, com pontos para os itens das mãos.
+- As roupas fazem parte do modelo. Armas e escudos seguem o equipamento da ficha. O modelo padrão cobre fichas sem seleção e falhas de carregamento.
+- Conferidos no navegador o seletor, os cinco retratos e os cinco modelos no tabuleiro. A validação também exercitou a troca de visual da ficha, a caminhada, o golpe em Rust e os pontos de equipamento.
+
 ### 2026-12-16: migração do núcleo para Rust
 - Migrados cálculos de trajetos, iniciativa, turnos, combate e magias para Rust/WASM, preservando o caminho TypeScript de compatibilidade.
 - Testados movimentos, visão, ataques, sessões, 361 conjurações e 3.888 áreas de magia. Build de produção concluído.
 - A migração do motor visual e das regras restantes continua pendente.
+
 ### 2026-12-03: fase 1 + polimento visual
 - Criada a base: menu, saves, cenas, grade, iniciativa, inventário, baús, NPCs, roubo, regras da casa.
 - Testado no navegador: turnos, ataque/erro, morte de NPC e saque, equipar/comer, troca de cena.
@@ -730,7 +739,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Conferir a visão no escuro num corredor sem nenhuma tocha.
 - [ ] Mais modelos prontos CC0 (barris, caixotes, baú, estátua gótica, fogueira de pedra) com o mesmo
       carregador de `models.ts`; o baú precisa da tampa separada para abrir.
-- [ ] Revisar de perto cada modelo em 3D e ajustar proporções (até chegarem os modelos do Tripo).
+- [ ] Revisar as deformações das capas e as proporções das miniaturas em uma sessão com os jogadores.
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
 - [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
 - [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).

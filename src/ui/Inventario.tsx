@@ -8,8 +8,7 @@ import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
 import { ABILITY_LABEL } from '../game/templates';
 import { attuneBlock, attuneState, MAGIC_SLOTS, magicActive, MAX_ATTUNED } from '../game/sintonia';
-import { portrait } from '../render/portrait';
-import { lookKey } from '../render/builders';
+import { useFigurePortrait } from './useFigurePortrait';
 import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 
@@ -85,9 +84,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const cap = capacity(c);
   const load = loadOf(c, rules.encumbrance ?? 'basic');
   const atk = attackOptions(c)[0]?.info;
-  const lk = lookKey(c);
   // "foto" do modelo 3D com o equipamento atual (refeita quando a aparência ou o equipamento mudam)
-  const photo = useMemo(() => portrait(c), [lk]); // eslint-disable-line react-hooks/exhaustive-deps
+  const photo = useFigurePortrait(c);
 
   // sem useMemo: no computador do host o motor altera o inventário no lugar (mesma referência),
   // e a lista em cache não mostrava o item recém-guardado até reabrir a ficha

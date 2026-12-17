@@ -19,6 +19,7 @@ import {
   BG_FEATURES, DARK_GIFT, DARK_GIFTS, FEAR_SEEDS, GOTHIC_TRINKETS, HORROR_BONDS, HORROR_FLAWS, HORROR_IDEALS, HORROR_TRAITS, HORROR_TRINKETS, LINEAGE_ABILITIES,
 } from '../../game/dnd/ravenloft';
 import { FichaView } from './FichaView';
+import { CharacterVisualSelect } from '../CharacterVisualSelect';
 import { Progressao } from './Progressao';
 
 // Criador de personagem (D&D 5e, Livro do Jogador 2014), em etapas. Aceita nível inicial
@@ -218,7 +219,7 @@ function RaceStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
   const pick = (id: string) => {
     const r = RACES.find((x) => x.id === id)!;
     const sr = r.subraces?.[0];
-    patch({ race: id, subrace: sr?.id, asiPicks: [], skills: [], raceCantrip: undefined, feat: undefined, look: { skin: r.look.skins[0], hair: r.look.hairs[0] }, languages: [...r.languages] });
+    patch({ race: id, subrace: sr?.id, asiPicks: [], skills: [], raceCantrip: undefined, feat: undefined, look: { ...s.look, skin: r.look.skins[0], hair: r.look.hairs[0] }, languages: [...r.languages] });
   };
   return (
     <div>
@@ -999,7 +1000,10 @@ function DetailStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
       <div className="cr-align">
         {ALIGNMENTS.map((a) => <button key={a} className={s.alignment === a ? 'on' : ''} onClick={() => patch({ alignment: a })}>{a}</button>)}
       </div>
-      {race && (
+      <label>Modelo 3D</label>
+      <CharacterVisualSelect value={s.look.model} onChange={(model) => patch({ look: { ...s.look, model } })} />
+      {s.look.model && <div className="hint">A roupa faz parte do visual. Armas e escudos seguem o equipamento da ficha.</div>}
+      {race && !s.look.model && (
         <>
           <label>Pele / escamas</label>
           <div className="row">

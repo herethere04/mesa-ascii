@@ -82,6 +82,7 @@ export type BodyKind = 'human' | 'elf' | 'dwarf' | 'goblin' | 'orc' | 'skeleton'
 
 export interface Look {
   body: BodyKind;
+  model?: import('./visuals').CharacterVisualId;
   skin: string;
   hair: string;
   scale: number;

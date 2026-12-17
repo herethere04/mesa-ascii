@@ -5,6 +5,8 @@ import rocks from './fx/rocks.json';
 import { MAT } from './glyphs';
 import { adopt } from './materials';
 import { loading } from './loading';
+import { loadCharacterModels } from './characterModels';
+import { CHARACTER_VISUALS } from '../game/visuals';
 
 // Modelos prontos (Poly Haven, CC0), comprimidos com gltf-transform (meshopt + webp 512).
 // Carregam em segundo plano; até chegarem, os objetos usam os modelos procedurais de builders.ts.
@@ -37,7 +39,8 @@ export function loadModels(cb: () => void) {
   state = 'loading';
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const total = (Object.keys(SOURCES) as Kind[]).reduce((a, k) => a + SOURCES[k].files.length, 0);
-  loading.set({ models: [0, total] });
+  loading.set({ models: [0, total + CHARACTER_VISUALS.length] });
+  const onModelSettled = () => loading.set((s) => ({ models: [s.models[0] + 1, s.models[1]] }));
   const jobs = (Object.keys(SOURCES) as Kind[]).flatMap((k) => SOURCES[k].files.map(async (f) => {
     const u = url(f);
     if (!u) return;
@@ -69,8 +72,8 @@ export function loadModels(cb: () => void) {
       }
       out.push({ geo, far, mat, size: geo.boundingBox!.getSize(new THREE.Vector3()) });
     });
-  }).map((p) => p.finally(() => loading.set((s) => ({ models: [s.models[0] + 1, s.models[1]] as [number, number] })))));
-  Promise.allSettled(jobs).then((r) => {
+  }).map((p) => p.finally(onModelSettled)));
+  Promise.allSettled([...jobs, loadCharacterModels(onModelSettled)]).then((r) => {
     r.forEach((x) => { if (x.status === 'rejected') console.warn('modelo 3D não carregou', x.reason); });
     state = 'ready';
     waiters.splice(0).forEach((f) => f());

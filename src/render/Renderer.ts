@@ -211,6 +211,7 @@ export class Renderer {
   private propsKey = '';
   private tilesKey = '';
   private sceneData: SceneData | null = null;
+  private gameData: GameState | null = null;
   private labelLayer: HTMLDivElement;
   private floatLayer: HTMLDivElement;
   private lastFrame = 0;
@@ -306,7 +307,13 @@ export class Renderer {
     // modelos prontos chegam depois: refaz os objetos de cena com eles
     let modelsDone: () => void = () => {};
     const models = new Promise<void>((ok) => { modelsDone = ok; });
-    loadModels(() => { if (!this.disposed && this.sceneData) this.buildProps(this.sceneData); modelsDone(); });
+    loadModels(() => {
+      if (!this.disposed && this.sceneData) {
+        this.buildProps(this.sceneData);
+        if (this.gameData) this.syncCreatures(this.gameData, this.sceneData);
+      }
+      modelsDone();
+    });
     // tudo carregado (texturas e modelos), com limite de tempo para não prender a tela numa rede lenta
     this.assetsReady = Promise.race([
       Promise.all([texturesLoaded(), models]).then(() => undefined),
@@ -578,6 +585,7 @@ export class Renderer {
   // ------------------------------------------------------------------ sincronização com o estado
 
   sync(g: GameState) {
+    this.gameData = g;
     const sc = g.scenes[g.activeSceneId];
     if (!sc) return;
     const sceneChanged = this.sceneKey !== sc.id;
@@ -784,9 +792,14 @@ export class Renderer {
 
   private removeView(v: CreatureView) {
     this.creatureGroup.remove(v.fig.root);
-    this.flickerLights = this.flickerLights.filter(f=>!v.fig.lights.includes(f.l));
-    v.fig.root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-    for (const mat of v.fig.materials) if (!(mat instanceof THREE.ShaderMaterial)) mat.dispose();
+    this.flickerLights = this.flickerLights.filter(f => !v.fig.lights.includes(f.l));
+    const imported = new Set<THREE.Material>();
+    v.fig.root.traverse(o => {
+      if (o instanceof THREE.SkinnedMesh) imported.add(o.material as THREE.Material);
+      else if (o instanceof THREE.Mesh) o.geometry.dispose();
+    });
+    for (const mat of v.fig.materials) if (!(mat instanceof THREE.ShaderMaterial) && !imported.has(mat)) mat.dispose();
+    v.fig.dispose?.();
     v.label.remove();
   }
 
@@ -1444,6 +1457,8 @@ export class Renderer {
   }
 
   dispose() {
+    this.gameData = null;
+    for (const view of this.views.values()) view.fig.dispose?.();
     this.disposed = true;
     this.gl.setAnimationLoop(null);
     this.observer.disconnect();

@@ -23,6 +23,7 @@ import { attackItem } from './Ficha';
 import { Ic, UiIcon } from './icones';
 import { ItemGlossary } from './Glossario';
 import { chestThumb, portrait, propThumb } from '../render/portrait';
+import { useFigurePortrait } from './useFigurePortrait';
 
 // ------------------------------------------------------------------ barra superior
 
@@ -572,7 +573,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
   const natural = c.stat?.attacks.length ? attackOptions(c) : [];
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
-  const photo = portrait(c);
+  const photo = useFigurePortrait(c);
   const lightTip = `${LIGHT_LABEL[lv]}${lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}${lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''} · ${sensesText(senses)}`;
   const endTurn = ctrl && myTurn && !c.dead
     ? <button className="hud-end" onClick={() => send({ t: 'endTurn', id: c.id })}>Fim do turno ›</button> : null;

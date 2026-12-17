@@ -72,4 +72,5 @@ export function refreshFromSheet(c: Creature, fresh: Creature) {
   c.weaponProfs = fresh.weaponProfs;
   c.feats = fresh.feats;
   c.styles = fresh.styles;
+  c.look.model = fresh.look.model;
 }

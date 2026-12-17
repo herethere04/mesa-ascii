@@ -75,6 +75,7 @@ export function portrait(c: Creature, w = 320, h = 440): string | null {
   r.render(scene, cam);
   const url = r.domElement.toDataURL('image/png');
   scene.remove(fig.root);
+  fig.dispose?.();
   if (cache.size > 40) cache.clear();
   cache.set(key, url);
   return url;

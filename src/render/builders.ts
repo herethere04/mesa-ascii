@@ -8,6 +8,7 @@ import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
 import { modelPiece, pieceMesh } from './models';
+import { disposeCharacterModel, hasCharacterModel, makeCharacterModel } from './characterModels';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
 // Silhuetas fortes leem bem de cima: por isso capas, ombreiras,
@@ -317,11 +318,12 @@ export interface Figure {
   lights: THREE.PointLight[];
   fires: THREE.Object3D[];
   height: number;
+  dispose?: () => void;
 }
 
 export function lookKey(c: Creature): string {
   const eq = Object.entries(c.equipment).map(([k, v]) => `${k}:${v?.itemId ?? ''}`).join(',');
-  return `${c.look.body}|${c.look.skin}|${c.look.hair}|${c.look.scale}|${eq}|${c.dead ? 1 : 0}|${c.boss ? 1 : 0}`;
+  return `${c.look.body}|${c.look.skin}|${c.look.hair}|${c.look.scale}|${c.look.model ?? ''}|${hasCharacterModel(c.look.model)}|${eq}|${c.dead ? 1 : 0}|${c.boss ? 1 : 0}`;
 }
 
 const CLOAKS = ['#5e2226', '#323a48', '#4c3b26', '#34472e', '#48324e', '#444240'];
@@ -383,7 +385,9 @@ function batchRigid(pivots: Set<THREE.Object3D>) {
 
 export function buildCreature(c: Creature): Figure {
   const F = emptyFigure();
-  if (c.look.body === 'spider') buildSpider(c, F);
+  const model = makeCharacterModel(c.look.model);
+  if (model) buildSkinnedHumanoid(c, F, model);
+  else if (c.look.body === 'spider') buildSpider(c, F);
   else if (c.look.body === 'wolf') buildWolf(c, F);
   else buildHumanoid(c, F);
 
@@ -407,9 +411,101 @@ export function buildCreature(c: Creature): Figure {
       }
     }
   });
-  batchFigure(F);
+  if (!model) batchFigure(F);
   F.height *= c.look.scale;
   return F;
+}
+
+/**
+ * O GLB usa T-pose. Os controles do jogo formam uma cadeia em repouso
+ * com os braços abaixados, nos mesmos eixos do modelo procedural.
+ * O Rust lê as translações locais dessa cadeia para calcular o golpe.
+ */
+function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
+  F.body.add(model);
+  F.dispose = () => disposeCharacterModel(model);
+  const bone = (name: string) => model.getObjectByName(name)!;
+  const shieldOffset = Math.abs(bone('HandL').position.x) * 0.5;
+  const z = new THREE.Vector3(0, 0, 1);
+  for (const [suffix, side] of [['L', 1], ['R', -1]] as const) {
+    const arm = bone('Arm' + suffix);
+    const elbow = bone('Elbow' + suffix);
+    const hand = bone('Hand' + suffix);
+    const rest = -side * 1.25;
+    const shoulder = F.body.worldToLocal(arm.getWorldPosition(new THREE.Vector3()));
+    const forearm = elbow.position.clone().applyAxisAngle(z, rest);
+    const wrist = hand.position.clone().applyAxisAngle(z, rest);
+    const joint = (parent: THREE.Object3D, part: THREE.Object3D, offset: THREE.Vector3) => {
+      const pivot = new THREE.Group();
+      pivot.position.copy(offset);
+      parent.add(pivot);
+      pivot.add(part);
+      part.position.set(0, 0, 0);
+      part.rotation.z = rest;
+      return pivot;
+    };
+    const armPivot = joint(F.body, arm, shoulder);
+    const elbowPivot = joint(armPivot, elbow, forearm);
+    F.arms.push(armPivot);
+    F.elbows.push(elbowPivot);
+    F.hands.push(joint(elbowPivot, hand, wrist));
+    F.legs.push(bone('Leg' + suffix));
+    F.knees.push(bone('Knee' + suffix));
+  }
+  F.head = bone('Head');
+  F.cape = bone('Cape');
+  F.height = 1.28;
+  addHeldEquipment(c, F, F.hands, F.elbows[0], shieldOffset);
+}
+
+function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shieldMount: THREE.Object3D, shieldOffset: number) {
+  const main = c.equipment.mainHand && ITEMS[c.equipment.mainHand.itemId];
+  const off = c.equipment.offHand && ITEMS[c.equipment.offHand.itemId];
+  if (main) {
+    const w = weaponMesh(main);
+    if (w) {
+      // marcas do golpe: empunhadura na origem da arma, ponta no fim da lâmina (+y local)
+      const top = new THREE.Box3().setFromObject(w).max.y;
+      w.position.set(0, -0.03, 0.01);
+      const sh = main.look?.shape;
+      w.rotation.x = sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
+      F.grip = new THREE.Object3D();
+      F.tip = new THREE.Object3D();
+      F.tip.position.y = Math.max(0.1, top);
+      w.add(F.grip, F.tip);
+      hands[1].add(w);
+      if (w.userData.fire) {
+        F.fires.push(w);
+        const l = new THREE.PointLight('#ff7a2a', 1.2, 3, 1.6);
+        l.position.set(0, 0.4, 0);
+        w.add(l);
+        F.lights.push(l);
+      }
+    }
+  }
+  if (!F.tip) {
+    // sem arma: o golpe sai do punho (garras/soco curtos)
+    F.grip = new THREE.Object3D();
+    F.grip.position.set(0, -0.03, 0);
+    F.tip = new THREE.Object3D();
+    F.tip.position.set(0, -0.2, 0.05);
+    hands[1].add(F.grip, F.tip);
+  }
+  if (off?.type === 'weapon') {
+    // segunda arma (Combater com Duas Armas) na mão esquerda
+    const w = weaponMesh(off);
+    if (w) {
+      w.position.set(0, -0.03, 0.01);
+      w.rotation.x = 1.15;
+      hands[0].add(w);
+      if (w.userData.fire) F.fires.push(w);
+    }
+  } else if (off?.type === 'shield') {
+    const sg = shieldMesh(off);
+    sg.position.set(0.055, -shieldOffset, 0.03);
+    sg.rotation.y = 1.15;
+    shieldMount.add(sg);
+  }
 }
 
 function buildHumanoid(c: Creature, F: Figure) {
@@ -771,53 +867,7 @@ function buildHumanoid(c: Creature, F: Figure) {
     F.body.add(mesh(sph(0.018, 6, 4), brass, 0.07 * bw, top - 0.01, 0.07)); // broche
   }
 
-  // ---- armas, escudo, amuleto
-  const main = eq('mainHand'), off = eq('offHand');
-  if (main) {
-    const w = weaponMesh(main);
-    if (w) {
-      // marcas do golpe: empunhadura na origem da arma, ponta no fim da lâmina (+y local)
-      const top = new THREE.Box3().setFromObject(w).max.y;
-      w.position.set(0, -0.03, 0.01);
-      const sh = main.look?.shape;
-      w.rotation.x = sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
-      F.grip = new THREE.Object3D();
-      F.tip = new THREE.Object3D();
-      F.tip.position.y = Math.max(0.1, top);
-      w.add(F.grip, F.tip);
-      hands[1].add(w);
-      if (w.userData.fire) {
-        F.fires.push(w);
-        const l = new THREE.PointLight('#ff7a2a', 1.2, 3, 1.6);
-        l.position.set(0, 0.4, 0);
-        w.add(l);
-        F.lights.push(l);
-      }
-    }
-  }
-  if (!F.tip) {
-    // sem arma: o golpe sai do punho (garras/soco curtos)
-    F.grip = new THREE.Object3D();
-    F.grip.position.set(0, -0.03, 0);
-    F.tip = new THREE.Object3D();
-    F.tip.position.set(0, -0.2, 0.05);
-    hands[1].add(F.grip, F.tip);
-  }
-  if (off?.type === 'weapon') {
-    // segunda arma (Combater com Duas Armas) na mão esquerda
-    const w = weaponMesh(off);
-    if (w) {
-      w.position.set(0, -0.03, 0.01);
-      w.rotation.x = 1.15;
-      hands[0].add(w);
-      if (w.userData.fire) F.fires.push(w);
-    }
-  } else if (off?.type === 'shield') {
-    const sg = shieldMesh(off);
-    sg.position.set(0.055, -foreL * 0.5, 0.03);
-    sg.rotation.y = 1.15;
-    elbows[0].add(sg);
-  }
+  addHeldEquipment(c, F, hands, elbows[0], foreL * 0.5);
   if (neckI) {
     const chain = mesh(new THREE.TorusGeometry(0.07 * bw, 0.004, 4, 16), brass, 0, neckY - 0.03, 0.02);
     chain.rotation.x = Math.PI / 2 - 0.5;

@@ -5,6 +5,7 @@ import { MARTIAL_RANGED, MARTIAL_WEAPONS, SIMPLE_RANGED, SIMPLE_WEAPONS } from '
 import type { ClassChoice, ClassDefFull, RaceDef, SpellcastingDef, Subclass, Subrace } from './tipos';
 import { BACKGROUND, DND_CLASS, FEAT, RACE, SPELL } from './dados';
 import { BG_FEATURES, DARK_GIFT } from './ravenloft';
+import { characterVisual } from '../visuals';
 
 // Ficha de personagem (D&D 5e, Livro do Jogador 2014) e tudo que se calcula a partir dela:
 // atributos finais, PV, proficiência, perícias, espaços de magia, CD, multiclasse e a conversão
@@ -79,7 +80,7 @@ export interface CharacterSheet {
   /** Arma escolhida para cada curinga: chave `${escolha}:${opção}:${item}`. */
   wildcards: Record<string, string>;
   languages: string[];
-  look: { skin: string; hair: string };
+  look: Pick<Creature['look'], 'skin' | 'hair' | 'model'>;
   personality?: string;
   ideals?: string;
   bonds?: string;
@@ -621,7 +622,7 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     ownerKey,
     className: isMulticlass(s) ? classLabel(s) : first?.name ?? s.classId,
     level: s.level,
-    look: { body: race?.look.body ?? 'human', skin: s.look.skin, hair: s.look.hair, scale: (race?.look.scale ?? 1) * (raceOf(s).sub?.id === 'pequeno' ? 0.8 : 1) },
+    look: { body: race?.look.body ?? 'human', skin: s.look.skin, hair: s.look.hair, model: characterVisual(s.look.model), scale: (race?.look.scale ?? 1) * (raceOf(s).sub?.id === 'pequeno' ? 0.8 : 1) },
     abilities,
     prof: profBonus(s.level),
     skills: allSkills(s),
