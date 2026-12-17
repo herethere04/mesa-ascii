@@ -11,6 +11,7 @@ import { attuneBlock, attuneState, MAGIC_SLOTS, magicActive, MAX_ATTUNED } from 
 import { useFigurePortrait } from './useFigurePortrait';
 import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
+import { CloseBtn } from './botoes';
 
 const COLS = 5;
 
@@ -339,7 +340,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
               const why = attuneBlock(c, show.it);
               return <button className="att" disabled={!!why} title={why ?? 'Descanso curto (1 hora) em contato com o item'} onClick={() => send({ t: 'attune', id: c.id, itemUid: show.it.uid })}>✦ Sintonizar</button>;
             })()}
-            <button className="link" onClick={() => setSel(null)}>fechar</button>
+            <CloseBtn onClick={() => setSel(null)} />
           </div>
         ) : null} />}
 

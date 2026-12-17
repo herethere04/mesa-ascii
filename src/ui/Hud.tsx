@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
-import { currentCombatant, attackInfo, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
+import { currentCombatant, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
 import { castTime, EFFECTS, knownSpells, slotChoices, spellArea, spellFriendly, spellKind, spellRange, targetMode } from '../game/magia';
@@ -16,14 +16,14 @@ import { Bestiario } from './bestiario/Bestiario';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe } from './controller';
-import { rangedField, laneHint, LIGHT_LABEL, LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
+import { rangedField, laneHint, LIGHT_LABEL, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
-import type { Creature, GameState, ItemDef, PropKind, TileCode } from '../game/types';
-import { attackItem } from './Ficha';
-import { Ic, UiIcon } from './icones';
+import type { Creature, GameState, PropKind, TileCode } from '../game/types';
+import { UiIcon } from './icones';
 import { ItemGlossary } from './Glossario';
 import { chestThumb, portrait, propThumb } from '../render/portrait';
 import { useFigurePortrait } from './useFigurePortrait';
+import { CloseBtn, HUD_ART } from './botoes';
 
 // ------------------------------------------------------------------ barra superior
 
@@ -259,13 +259,13 @@ export function DmPanel() {
       </div>
       {fly && (
         <div className={`dm-fly ${menu === 'tools' ? 'tools' : ''} ${menu === 'items' ? 'glossary' : ''}`}>
-          <button className="dm-x link" onClick={() => setMenu(null)} title="fechar (Esc)">✕</button>
+          <CloseBtn className="dm-x" onClick={() => setMenu(null)} title="fechar (Esc)" />
           {fly}
         </div>
       )}
       {sub && (
         <div className="dm-fly dm-sub">
-          <button className="dm-x link" onClick={() => ui.set({ tool: 'select' })} title="voltar para Selecionar">✕</button>
+          <CloseBtn className="dm-x" onClick={() => ui.set({ tool: 'select' })} title="voltar para Selecionar" />
           {sub}
         </div>
       )}
@@ -509,37 +509,35 @@ function panelCreature(g: GameState, selectedId: string | null, isDm: boolean): 
   return myCreatures(g).find((c) => c.sceneId === g.activeSceneId) ?? myCreatures(g)[0] ?? null;
 }
 
-function HandSlot({ c, slot }: { c: Creature; slot: 'mainHand' | 'offHand' }) {
-  const it = c.equipment[slot];
-  const d = it ? ITEMS[it.itemId] : undefined;
-  const side = slot === 'mainHand' ? 'r' : 'l';
-  let extra = '';
-  if (d?.type === 'weapon' && d.damage) {
-    const a = attackInfo(c, slot === 'mainHand' ? 'main' : 'off');
-    extra = `${a.damage}${a.dmgMod ? fmtMod(a.dmgMod) : ''} ${a.damageType}`;
-  } else if (d?.armor?.kind === 'shield') extra = `+${d.armor.base} CA`;
-  // a mão esquerda livre segura a luz acesa
-  const lit = !d && slot === 'offHand' && c.light ? LIGHT_SOURCES[c.light] : undefined;
-  const twoHanded = slot === 'offHand' && !d && item(c.equipment.mainHand)?.props?.includes('twoHanded');
-  if (d) return <HudHand side={side} d={d} name={d.name} sub={extra} />;
-  if (lit) return <HudHand side={side} d={ITEMS[lit.item ?? '']} name={`${lit.name} acesa`} />;
-  return <HudHand side={side} name={twoHanded ? 'duas mãos' : 'vazia'} empty />;
+/** Resumo de cada condição, para a dica ao passar o mouse no HUD. */
+const CONDITION_TIP: Record<string, string> = {
+  amedrontado: 'Amedrontado: desvantagem em ataques e testes enquanto vê a fonte do medo; não se aproxima dela',
+  envenenado: 'Envenenado: desvantagem em jogadas de ataque e testes de atributo',
+  caído: 'Caído: só rasteja; ataques corpo a corpo contra ele têm vantagem',
+  agarrado: 'Agarrado: deslocamento 0',
+  contido: 'Contido: deslocamento 0, desvantagem nos ataques, ataques contra ele com vantagem',
+  cego: 'Cego: não enxerga; desvantagem nos ataques, ataques contra ele com vantagem',
+  surdo: 'Surdo: não ouve',
+  enfeitiçado: 'Enfeitiçado: não ataca quem o enfeitiçou',
+  atordoado: 'Atordoado: incapacitado, falha em Força e Destreza',
+  paralisado: 'Paralisado: incapacitado; golpes de perto contra ele são críticos',
+  inconsciente: 'Inconsciente: incapacitado, caído, não percebe nada',
+  incapacitado: 'Incapacitado: sem ações nem reações',
+  invisível: 'Invisível: vantagem nos ataques, ataques contra ele com desvantagem',
+  petrificado: 'Petrificado: transformado em pedra',
+  esquivando: 'Esquivando: ataques contra ele com desvantagem',
+};
+
+/** Tem alguma condição ou efeito para mostrar no HUD? */
+function hasFx(c: Creature) {
+  return c.dead || c.conditions.length > 0 || !!c.effects?.length || !!c.concentration || !!c.stress || !!c.exhaustion
+    || !!c.inMist || !!c.curses?.length || !!c.attuning;
 }
 
-// Moldura do HUD (imagens do dono em src/assets/hud; originais no branch icones-originais).
-// A do mestre tem o X para desselecionar e trocar de personagem.
-const HUD_IMG = import.meta.glob('../assets/hud/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-const HUD_DM = HUD_IMG['../assets/hud/hud_mestre.webp'];
-const HUD_PJ = HUD_IMG['../assets/hud/hud_jogador.webp'];
-// as duas molduras já carregam e decodificam ao abrir a mesa: o primeiro clique numa criatura mostra o HUD na hora
-const HUD_READY = [HUD_DM, HUD_PJ].filter(Boolean).map((url) => {
-  const im = new Image();
-  im.decoding = 'async';
-  im.src = url;
-  im.decode?.().catch(() => undefined);
-  return im;
-});
-void HUD_READY;
+// Moldura do HUD (src/assets/hud/moldura.webp): já carrega e decodifica ao abrir a mesa,
+// para o primeiro clique numa criatura mostrar o HUD na hora.
+const HUD_FRAME = HUD_ART('moldura');
+if (HUD_FRAME) { const im = new Image(); im.src = HUD_FRAME; im.decode?.().catch(() => undefined); }
 
 /** Coração da barra de vida. */
 const Heart = () => (
@@ -571,14 +569,13 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const cb = g.combat;
   const inCombat = !!cb?.order.some((o) => o.creatureId === c.id);
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
-  const natural = c.stat?.attacks.length ? attackOptions(c) : [];
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
   const lightTip = `${LIGHT_LABEL[lv]}${lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}${lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''} · ${sensesText(senses)}`;
   const endTurn = ctrl && myTurn && !c.dead
     ? <button className="hud-end" onClick={() => send({ t: 'endTurn', id: c.id })}>Fim do turno ›</button> : null;
   return (
     <div className={`hud ${myTurn ? 'myturn' : ''}`}>
-      <img className="hud-frame" src={isDm ? HUD_DM : HUD_PJ} alt="" draggable={false} decoding="sync" />
+      <img className="hud-frame" src={HUD_FRAME} alt="" draggable={false} decoding="sync" />
       <div className="hud-portrait" onClick={() => renderer.focus(c.x, c.y)} title="centralizar">
         {photo && <img src={photo} alt="" draggable={false} />}
       </div>
@@ -592,53 +589,32 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         </div>
         <div className="hud-chips">
           <span title="Classe de Armadura">CA <b>{armorClass(c)}</b></span>
-          {c.attuning && <AttuneChip c={c} />}
           <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : c.speed)}</span>
           {inCombat && cb && (myTurn ? <>
             <span className={`eco ${cb.actionUsed && !cb.attacksLeft ? 'used' : ''}`} title="Ação: atacar, conjurar, Disparada, Esquivar...">ação{cb.attacksLeft ? ` +${cb.attacksLeft}` : ''}</span>
             <span className={`eco ${cb.bonusUsed ? 'used' : ''}`} title="Ação bônus">bônus</span>
           </> : <span className="dim">aguardando a vez</span>)}
           <span className={`lv lv${lv}`} title={lightTip}>{lv === 2 ? 'luz' : lv === 1 ? 'penumbra' : 'escuro'}</span>
-          {c.conditions.map((k) => <span key={k} className="cond">{k}</span>)}
+        </div>
+      </div>
+      {/* lado direito do painel: condições e efeitos (medo, veneno, concentração, maldição...) */}
+      <div className="hud-fx">
+        <div className="hud-fx-t">Condições e efeitos</div>
+        <div className="hud-fx-l">
+          {c.dead && <span className="cond">morto</span>}
+          {c.effects?.map((e, i) => <span key={'e' + i} className={e.cond ? 'cond' : 'eff'} title={e.cond ? CONDITION_TIP[e.cond] ?? e.cond : e.name}>{e.name}{e.cond ? ` · ${e.cond}` : ''}</span>)}
+          {c.conditions.filter((k) => !c.effects?.some((e) => e.cond === k)).map((k) => <span key={k} className="cond" title={CONDITION_TIP[k] ?? k}>{k}</span>)}
+          {c.attuning && <AttuneChip c={c} />}
           {c.concentration && <span className="conc" title="Concentração: sofrer dano pede teste de Constituição">{SPELL[c.concentration]?.name ?? c.concentration}</span>}
           {c.stress ? <span className="cond" title="Estresse: penalidade nas jogadas de ataque, testes e resistências">estresse {c.stress}</span> : null}
           {c.exhaustion ? <span className="cond" title="Exaustão: 1 desvantagem em testes · 2 deslocamento pela metade · 3 desvantagem em ataques e resistências · 4 PV máx. pela metade · 5 deslocamento 0 · 6 morte">exaustão {c.exhaustion}</span> : null}
           {c.inMist ? <span className="cond" title="Na névoa mortal: Con CD 20 todo turno">névoa</span> : null}
           {c.curses?.length ? <span className="cond" title={c.curses.map((k) => `${k.name}: ${k.burden}`).join('\n')}>maldição ×{c.curses.length}</span> : null}
+          {!hasFx(c) && <span className="none">nenhuma</span>}
         </div>
       </div>
-      {natural.length > 0
-        ? <>
-          {natural.slice(0, 2).map(({ key, info }, i) => (
-            <HudHand key={String(key)} side={i === 0 ? 'r' : 'l'} d={attackItem(c, key, info.name)} name={info.name}
-              natural={!attackItem(c, key, info.name)} tip={info.extra ? `${info.name}: ${info.extra}` : info.name}
-              sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType}`} />
-          ))}
-          {/* um ataque só: a mão esquerda mostra o que está nela (escudo, tocha) ou "vazia" */}
-          {natural.length === 1 && <HandSlot c={c} slot="offHand" />}
-        </>
-        : <>
-          <HandSlot c={c} slot="mainHand" />
-          <HandSlot c={c} slot="offHand" />
-        </>}
       <ActionBar g={g} c={c} isDm={isDm} ctrl={ctrl} renderer={renderer} extra={endTurn} />
     </div>
-  );
-}
-
-/** Uma das duas mãos na moldura: ícone no quadro e o nome com o dano ao lado. */
-function HudHand({ side, d, name, sub, empty, natural, tip }: {
-  side: 'r' | 'l'; d?: ItemDef; name: string; sub?: ReactNode; empty?: boolean; natural?: boolean; tip?: string;
-}) {
-  return (
-    <>
-      {/* ataque natural sem item (toque, sopro, golpe): ícone de mão desarmada */}
-      <div className={`hud-slot s-${side}`} title={tip}>{d ? <Ic d={d} /> : natural ? <UiIcon id="unarmed" className="hud-nat" /> : null}</div>
-      <div className={`hud-hand h-${side} ${empty ? 'empty' : ''}`} title={tip ?? name}>
-        <b className={name.length > 15 ? 'long' : ''}>{name}</b>
-        {sub && <span>{sub}</span>}
-      </div>
-    </>
   );
 }
 
@@ -849,8 +825,8 @@ export function HelpOverlay() {
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
   clique direito ......... ações no alvo (atacar, magias, furtar, saquear)
-  barra de baixo ......... Atacar, Truques, Magias, Ação bônus, Ações,
-                           Itens e Mãos: clique para ver as opções
+  abas do painel ......... Ações, Ataque, Magias, Inventário e Itens:
+                           clique para ver as opções
   arrastar c/ direito .... girar e inclinar a câmera   Q / E ... girar
   roda do mouse .......... zoom
   I ...................... ficha e inventário

@@ -9,6 +9,7 @@ import { CharacterCreator } from './criador/CharacterCreator';
 import { FichaView } from './criador/FichaView';
 import { Progressao } from './criador/Progressao';
 import { Crumbs, Mode } from './menuParts';
+import { CloseBtn } from './botoes';
 
 // Menu do jogador: seus personagens (fichas), criar personagem e entrar na mesa de um mestre.
 
@@ -103,7 +104,7 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
             <div className="cr-head">
               <span className="gold serif">Ficha</span>
               <span className="grow" />
-              <button className="link" onClick={() => setViewing(null)}>fechar</button>
+              <CloseBtn onClick={() => setViewing(null)} />
             </div>
             <div className="cr-body solo">
               <FichaView s={viewing} />

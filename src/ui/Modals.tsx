@@ -14,6 +14,7 @@ import type { ItemDef, ItemInstance, Rules, TileCode } from '../game/types';
 import { Inventario } from './Inventario';
 import { Ficha } from './Ficha';
 import { Coin, Ic } from './icones';
+import { CloseBtn } from './botoes';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
@@ -21,7 +22,7 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
       <div className={`modal ${wide ? 'wide' : ''}`}>
         <div className="mhead">
           <span>┌─ {title} ─</span>
-          <button onClick={onClose}>[x]</button>
+          <CloseBtn onClick={onClose} />
         </div>
         <div className="mbody">{children}</div>
       </div>
@@ -63,7 +64,7 @@ export function SheetModal() {
     <div className="w3-block" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()} onWheel={(e) => e.stopPropagation()} />
     <div className="w3-screen" tabIndex={-1} ref={(el) => { if (el && !el.contains(document.activeElement)) el.focus(); }}
       onKeyDown={(e) => { if (e.key === 'Tab' || e.key === 'q' || e.key === 'e') { if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return; e.preventDefault(); setTab(e.key === 'q' ? prev.id : next.id); } }}>
-      <button className="w3-x" onClick={close} title="fechar e voltar ao mapa (Esc)" aria-label="fechar" />
+      <CloseBtn className="w3-x" onClick={close} title="fechar e voltar ao mapa (Esc)" />
       <div className="w3-top">
         <div className="w3-top-l">{c.raceName ? `${c.raceName} · ` : ''}{c.className}</div>
         <div className="w3-title">
@@ -155,7 +156,7 @@ export function LootModal() {
         <div className="tipbox">{hover ? <ItemTip d={hover} /> : null}</div>
         <div className="row">
           <button className="primary" disabled={!items.length && gold <= 0} onClick={() => send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: 'all' })}>pegar tudo</button>
-          <button onClick={close}>fechar</button>
+          <CloseBtn onClick={close} />
         </div>
       </div>
     </Modal>

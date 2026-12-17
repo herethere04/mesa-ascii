@@ -21,6 +21,7 @@ import {
 import { FichaView } from './FichaView';
 import { CharacterVisualSelect } from '../CharacterVisualSelect';
 import { Progressao } from './Progressao';
+import { BackBtn } from '../botoes';
 
 // Criador de personagem (D&D 5e, Livro do Jogador 2014), em etapas. Aceita nível inicial
 // acima do 1º (mesas em andamento) e multiclasse. Subir de nível durante o jogo é decisão do mestre.
@@ -163,7 +164,7 @@ export function CharacterCreator({ initial, onCancel, onSave }: {
             </>
           )}
           <div className="cr-nav">
-            <button disabled={idx <= 0} onClick={() => setStep(steps[idx - 1])}>‹ voltar</button>
+            <BackBtn disabled={idx <= 0} onClick={() => setStep(steps[idx - 1])} title="etapa anterior" />
             <span className="grow" />
             {step !== 'sheet'
               ? <button className="primary" onClick={() => setStep(steps[idx + 1])}>avançar ›</button>
@@ -960,7 +961,7 @@ function SpellGrid({ list, chosen, onToggle, level }: { list: SpellDef[]; chosen
       {view && (
         <div className="cr-sd-veil" onClick={() => setView(null)}>
           <div className="cr-sd" onClick={(e) => e.stopPropagation()}>
-            <SpellDetail sp={view} level={level} back={() => setView(null)} backLabel="← Voltar à escolha"
+            <SpellDetail sp={view} level={level} back={() => setView(null)} backLabel="voltar à escolha"
               actions={<button className={viewOn ? '' : 'primary'} onClick={() => { onToggle(view.id); setView(null); }}>{viewOn ? 'Tirar da lista' : 'Escolher esta magia'}</button>} />
           </div>
         </div>

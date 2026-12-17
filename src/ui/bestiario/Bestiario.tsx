@@ -3,6 +3,7 @@ import { blankMonster, crLabel, CR_TABLE, type MonsterDef, SIZE_LABEL } from '..
 import { deleteMonster, duplicateMonster, exportBestiary, importBestiary, listMonsters, saveMonster, type MonsterEntry } from '../../net/bestiary';
 import { MonsterEditor } from './MonsterEditor';
 import { StatBlock } from './StatBlock';
+import { CloseBtn } from '../botoes';
 
 // Bestiário do mestre: criaturas prontas (SRD) e as dele. Ver, criar, duplicar, editar,
 // restaurar a original, exportar/importar. Pode também escolher uma para pôr na mesa.
@@ -62,7 +63,7 @@ export function Bestiario({ onClose, onPick, pickLabel = 'pôr na mesa' }: {
         <span className="grow" />
         <button className="link" onClick={exportBestiary} title="Baixa as criaturas que você criou ou alterou">exportar</button>
         <label className="link file-link">importar<input type="file" accept=".json" onChange={(e) => onImport(e.target.files?.[0])} /></label>
-        <button className="link" onClick={onClose}>fechar</button>
+        <CloseBtn onClick={onClose} />
       </div>
       <div className="cr-main">
         <nav className="bs-list">

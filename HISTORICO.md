@@ -71,9 +71,12 @@ npm run build      # checagem de tipos + build de produção em dist/
   curto ou longo dado pelo mestre; combate interrompe; máximo 3; pré-requisito de classe;
   acaba se o item sair das mãos ou o portador morrer. Antes de sintonizar o item vale como comum (propriedades
   riscadas no cartão, ícone apagado); depois somam CA, resistências, atributos fixos, bônus e dano extra.
-- HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/`; a do mestre tem o X para soltar o
-  personagem): abas Ações, Magias, Inventário e Itens; retrato redondo, nome, nível, barra de vida com coração e
-  as duas mãos com ícone e dano/CA. As opções abrem numa caixa acima da moldura.
+- HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/moldura.webp`): abas em placa
+  (Ações, Ataque, Magias, Inventário, Itens) na borda de cima, em dois grupos para deixar o cristal livre; quem não
+  conjura não tem a aba Magias, e criaturas com ataque natural não têm Itens. Retrato redondo, nome, nível, barra de
+  vida com coração e, à direita, "Condições e efeitos" (medo, veneno, concentração, maldição, exaustão...). O mestre
+  tem o X pequeno para soltar o personagem. As opções abrem numa caixa acima das abas.
+- Botões pequenos desenhados (`src/ui/botoes.tsx`: `CloseBtn` e `BackBtn`) em todas as janelas com fechar/voltar.
 - Ícones das 361 magias (`src/assets/magias/<id>.webp`) no menu, na ficha e no criador; o `?` abre a página da
   magia com imagem grande, todos os dados, Conjurar e Voltar.
 - Animação de conjuração para todas as magias (`render/spellfx.ts`, partículas na GPU): canalização na mão e o efeito
@@ -235,7 +238,9 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-11 | Câmera do jogador troca de eixo no meio do arrasto, mas nunca gira e inclina juntos | Mantém o controle simples de um eixo só, sem obrigar a soltar o botão para mudar de movimento. |
 | 2026-12-11 | Magias utilitárias viram efeitos com condição visível (`EFFECTS`), o resto fica com o mestre | Dá retorno na mesa sem implementar 361 regras; invocações, adivinhações e muralhas continuam narradas. |
 | 2026-12-11 | Ícones de magia em webp 256 px no jogo; originais fora do jogo | 256 px fica nítido na página da magia e soma só ~6 MB; as PNGs de 1024 px (647 MB) não precisam ir no site. |
-| 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
+| 2026-12-17 | HUD com moldura vazia e peças separadas (abas, X, voltar, ícones redondos) | Cada peça é uma imagem própria em `src/assets/hud/`; o React decide quais abas aparecem (sem Magias para quem não conjura). Substitui as molduras com as abas pintadas. |
+| 2026-12-17 | Condições e efeitos no lugar das mãos no HUD | O que está nas mãos já aparece em Ataque e no inventário; o estado do personagem (medo, veneno, concentração) importa mais durante o turno. |
+| 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem (substituída em 2026-12-17) | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
@@ -245,6 +250,15 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-17: HUD novo e botões desenhados
+- Peças enviadas pelo dono recortadas em arquivos separados (`src/assets/hud/`): moldura vazia, abas em placa,
+  X e seta de voltar pequenos e cinco ícones redondos (reservados para menus futuros).
+- HUD refeito: abas Ações (ação bônus e outras ações), Ataque, Magias (só para quem conjura), Inventário e Itens,
+  na borda de cima em dois grupos sem cobrir o cristal. As mãos saíram; no lugar ficam condições e efeitos com dica.
+  "Fim do turno" fica ao lado direito da moldura.
+- Todos os botões de fechar (janelas, ficha, bestiário, saque, item, painéis do mestre) e de voltar (magias,
+  criador, menus de campanha) usam o X e a seta desenhados. Molduras antigas (`hud_jogador`/`hud_mestre`) removidas.
 
 ### 2026-12-17: visão em círculo, flanqueamento, adaga arremessada e volta à mesa
 - Visão: dentro do alcance da ficha a tela fica nítida; fora, penumbra que escurece com a distância, com borda
@@ -260,6 +274,8 @@ transmite o novo `GameState` → todos re-renderizam.
   Voltar à mesa (reenvia a entrada e recria a peça pela ficha) ou Sair. O jogador marca a entrada como aceita
   antes de montar a tela, para o prazo de resposta não fechar a conexão numa máquina lenta.
 - Testes: `tests/mesa.mjs` compara TS e Rust em 113 casos; conferido no navegador (mestre + jogador).
+- O botão "Fim do turno" some enquanto a lista de magias/ações, o menu de contexto, uma janela ou a ajuda
+  estiver aberta na frente dele (só CSS, `.game:has(...)`).
 
 ### 2026-12-17: GIF no menu
 - O GIF fornecido substitui o vídeo de fundo do menu e ocupa a janela em loop. O menu fica sem áudio. O vídeo de entrada continua na transição para a mesa.
@@ -790,6 +806,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
+- [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.
 - [ ] Flanqueamento de criaturas grandes (hoje conta só as casas vizinhas da posição da criatura).
 - [ ] Completar regras, persistência e sessão em Rust e validar todas as ações e magias em partidas reais.

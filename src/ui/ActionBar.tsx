@@ -21,6 +21,7 @@ import type { Renderer } from '../render/Renderer';
 import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
 import { DND_CLASS } from '../game/dnd/dados';
 import { LIGHT_SOURCES, lightOptions, rangedField, laneHint } from '../game/vision';
+import { BackBtn, CloseBtn, HUD_ART } from './botoes';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
 // (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
@@ -28,7 +29,7 @@ import { LIGHT_SOURCES, lightOptions, rangedField, laneHint } from '../game/visi
 
 type Menu = 'attack' | 'cantrips' | 'spells' | 'bonus' | 'actions' | 'items';
 // abas da moldura do HUD: cada uma agrupa menus (Ações tem abas internas: Atacar, Ação bônus, Outras ações, Mãos)
-const ACOES: Menu[] = ['attack', 'bonus', 'actions'];
+const ACOES: Menu[] = ['bonus', 'actions'];
 const MAGIAS: Menu[] = ['spells', 'cantrips'];
 
 type Step =
@@ -146,7 +147,7 @@ const SAVE_NAME: Record<string, string> = { str: 'Força', dex: 'Destreza', con:
 
 /** Página de uma magia: imagem grande, dados completos, conjurar e voltar à lista. */
 /** Página da magia: ícone grande, dados e descrição. Sem `c` (criação de personagem), usa o nível `level`. */
-export function SpellDetail({ sp, c, level = 1, back, backLabel = '← Voltar às magias', notes, actions }: {
+export function SpellDetail({ sp, c, level = 1, back, backLabel = 'voltar às magias', notes, actions }: {
   sp: SpellDef; c?: Creature; level?: number; back: () => void; backLabel?: string; notes?: ReactNode; actions?: ReactNode;
 }) {
   const st = c?.spellcasting ? castingStats(c, sp) : null;
@@ -188,7 +189,7 @@ export function SpellDetail({ sp, c, level = 1, back, backLabel = '← Voltar à
       )}
       {notes && <div className="sd-notes">{notes}</div>}
       <div className="sd-bar">
-        <button className="sd-back" onClick={back}>{backLabel}</button>
+        <BackBtn className="sd-back" onClick={back} title={backLabel} />
         <span className="sd-acts">{actions}</span>
       </div>
     </div>
@@ -282,7 +283,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     body = (
       <>
         <div className="ab-head">
-          <button className="link" onClick={() => { setStep(null); setSpecial(null); setMate(false); }}>‹ voltar</button>
+          <BackBtn onClick={() => { setStep(null); setSpecial(null); setMate(false); }} />
           <b>{def.icon} Promover a {def.name}</b>
           <span className="dim">{cost} ponto{cost > 1 ? 's' : ''} · você tem {left}</span>
         </div>
@@ -339,7 +340,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     body = (
       <>
         <div className="ab-head">
-          <button className="link" onClick={() => { setStep(null); setPicked([]); }}>‹ voltar</button>
+          <BackBtn onClick={() => { setStep(null); setPicked([]); }} />
           <b>{step.kind === 'attack' ? step.label + (step.empower === 'heal' ? ' (+PV)' : step.empower === 'boost' ? ' (+bônus)' : '') : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
           <span className="dim">{sp && targetMode(sp) === 'area' ? 'mire numa criatura (centro da área)' : max > 1 ? `escolha até ${max} alvos` : 'escolha o alvo'}</span>
           <button className={`ab-info ${stepDesc ? 'on' : ''}`} style={{ marginLeft: 'auto' }} title={stepDesc ? 'esconder a descrição' : 'ver a descrição'} onClick={() => setStepDesc(!stepDesc)}>{stepDesc ? '−' : '?'}</button>
@@ -587,7 +588,6 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   };
   const strip = step ? null : inAcoes ? (
     <div className="ab-sub">
-      {S('attack', 'Atacar', attackFree && !waiting ? 'ready' : '', 'ataques com arma')}
       {S('bonus', 'Ação bônus', bonusFree && !waiting && inFight ? 'ready' : '')}
       {S('actions', 'Outras ações', '', 'Disparada, Desengajar, Esquivar, Esconder, luz')}
     </div>
@@ -597,19 +597,27 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
       {S('cantrips', 'Truques')}
     </div>
   ) : null;
-  // áreas clicáveis em cima das abas desenhadas na moldura (posições em CSS: .hud-tab.t-*)
+  // abas em placa (src/assets/hud/aba_*.webp) em cima da moldura; quem não conjura não tem a aba Magias
   const Tab = ({ k, on, off, title, onClick, cls = '' }: { k: string; on?: boolean; off?: boolean; title: string; onClick: () => void; cls?: string }) => (
-    <button className={`hud-tab t-${k} ${on ? 'on' : ''} ${off ? 'off' : ''} ${cls}`} title={title} aria-label={title} disabled={off} onClick={onClick} />
+    <button className={`hud-tab ${on ? 'on' : ''} ${off ? 'off' : ''} ${cls}`} title={title} aria-label={title} disabled={off} onClick={onClick}>
+      <img src={HUD_ART('aba_' + k)} alt="" draggable={false} />
+    </button>
   );
   return (
     <div className="cp-bar" ref={box}>
       {(menu || step) && <div className="ab-pop">{strip}{body}</div>}
       {extra}
-      <Tab k="acoes" on={inAcoes} off={dead} cls={myTurn && attackFree ? 'ready' : ''} title="Ações: atacar, ação bônus, outras ações e mãos" onClick={() => toggle(ACOES, 'attack')} />
-      <Tab k="magias" on={inMagias} off={dead || !hasSpells} title={hasSpells ? 'Magias e truques' : `${c.name} não conjura magias`} onClick={() => toggle(MAGIAS, spells.length ? 'spells' : 'cantrips')} />
-      <Tab k="inv" title="Inventário e ficha [I]" onClick={() => { close(); ui.set({ panel: 'sheet', sheetId: c.id }); }} />
-      <Tab k="itens" on={menu === 'items'} off={dead || !gearOk} title={gearOk ? 'Itens: poções, comida e equipamento' : 'esta criatura não usa itens'} onClick={() => toggle(['items'], 'items')} />
-      {isDm && <Tab k="x" title="desselecionar (Esc)" onClick={() => { close(); ui.set({ selectedId: null, contextMenu: null }); }} />}
+      {/* abas na borda de cima, em dois grupos: o cristal do meio da moldura fica livre */}
+      <div className="hud-tabs l">
+        <Tab k="acoes" on={inAcoes} off={dead} cls={myTurn && bonusFree && inFight ? 'ready' : ''} title="Ações: ação bônus, Disparada, Desengajar, Esquivar, Esconder, luz" onClick={() => toggle(ACOES, 'bonus')} />
+        <Tab k="ataque" on={menu === 'attack'} off={dead} cls={myTurn && attackFree ? 'ready' : ''} title="Ataque: golpes e disparos com arma" onClick={() => toggle(['attack'], 'attack')} />
+        {hasSpells && <Tab k="magias" on={inMagias} off={dead} title="Magias e truques" onClick={() => toggle(MAGIAS, spells.length ? 'spells' : 'cantrips')} />}
+      </div>
+      <div className="hud-tabs r">
+        <Tab k="inventario" title="Inventário e ficha [I]" onClick={() => { close(); ui.set({ panel: 'sheet', sheetId: c.id }); }} />
+        {gearOk && <Tab k="itens" on={menu === 'items'} off={dead} title="Itens: poções, comida e equipamento" onClick={() => toggle(['items'], 'items')} />}
+      </div>
+      {isDm && <CloseBtn className="hud-x" title="desselecionar (Esc)" onClick={() => { close(); ui.set({ selectedId: null, contextMenu: null }); }} />}
     </div>
   );
 }
