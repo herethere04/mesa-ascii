@@ -21,10 +21,11 @@ export function Crumbs({ items }: { items: [string, (() => void) | null][] }) {
     <div className="crumbs">
       {items.map(([label, fn], i) => (
         <span key={i}>
-          {i > 0 && <span className="sep"> / </span>}
+          {/* depois do botão de voltar não vai barra: a seta já separa */}
+          {i > 0 && !items[i - 1][0].startsWith('‹') && <span className="sep"> / </span>}
           {fn ? (label.startsWith('‹')
-            // volta: o botão pequeno de voltar com o nome de para onde vai
-            ? <span className="crumb-back"><BackBtn onClick={fn} title={`voltar: ${label.slice(1).trim()}`} /><button className="link" onClick={fn}>{label.slice(1).trim()}</button></span>
+            // volta: só a seta desenhada; para onde ela leva fica na dica
+            ? <BackBtn className="crumb-back" onClick={fn} title={`voltar: ${label.slice(1).trim()}`} />
             : <button className="link" onClick={fn}>{label}</button>) : <span className="gold">{label}</span>}
         </span>
       ))}

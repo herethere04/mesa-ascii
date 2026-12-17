@@ -1369,5 +1369,4 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .art-btn:active:not(:disabled) { transform: scale(0.95); }
 .art-btn:disabled { opacity: 0.35; cursor: default; }
 .art-round { width: 22px; height: 22px; vertical-align: middle; object-fit: contain; }
-.crumb-back { display: inline-flex; align-items: center; gap: 4px; }
-.crumb-back .art-btn { width: 22px; height: 22px; }
+.art-btn.crumb-back { width: 24px; height: 24px; margin-right: 8px; }

@@ -259,6 +259,7 @@ transmite o novo `GameState` → todos re-renderizam.
   "Fim do turno" fica ao lado direito da moldura.
 - Todos os botões de fechar (janelas, ficha, bestiário, saque, item, painéis do mestre) e de voltar (magias,
   criador, menus de campanha) usam o X e a seta desenhados. Molduras antigas (`hud_jogador`/`hud_mestre`) removidas.
+- Nos menus, o voltar é só a seta (sem "início"/"campanhas" ao lado); o destino fica na dica do botão.
 
 ### 2026-12-17: visão em círculo, flanqueamento, adaga arremessada e volta à mesa
 - Visão: dentro do alcance da ficha a tela fica nítida; fora, penumbra que escurece com a distância, com borda
