@@ -276,14 +276,16 @@ export async function joinGame(room: string, name: string, charName: string, cla
       } else if (msg.type === 'welcome' || msg.type === 'state') {
         const incoming = msg.state as GameState;
         if (!incoming || !accepts(welcomed, msg.type === 'welcome', app.get().game?.rev ?? -1, incoming.rev)) return;
+        // Aceita a entrada antes de montar a tela: montar a mesa segura a página e o prazo de
+        // resposta do mestre não pode vencer depois que ele já respondeu.
+        clearTimeout(joinTimer);
+        welcomed = true;
+        syncing = false;
         if (msg.type === 'welcome' && typeof msg.playerKey === 'string') {
           app.set({ playerKey: msg.playerKey });
           sessionStorage.setItem(slotKey, msg.playerKey);
         }
         app.set({ game: incoming, ...(msg.type === 'welcome' ? { screen: 'game' as const, connecting: false } : {}) });
-        clearTimeout(joinTimer);
-        welcomed = true;
-        syncing = false;
       } else if (msg.type === 'event') {
         present(msg.event as GameEvent);
       } else if (msg.type === 'error') {
@@ -295,7 +297,8 @@ export async function joinGame(room: string, name: string, charName: string, cla
       events.emit({ k: 'toast', to: 'all', text: 'O mestre saiu da mesa.', tone: 'bad' });
     });
     app.set({ role: 'player', roomCode: room, online });
-    transport.send({ type: 'hello', slots: 1, preferred: sessionStorage.getItem(slotKey), delta: core?.delta_mode ? 1 : 0, playerKey: app.get().playerKey, name, charName, classId, sheet });
+    hello = () => ({ type: 'hello', slots: 1, preferred: sessionStorage.getItem(slotKey), delta: core?.delta_mode ? 1 : 0, playerKey: app.get().playerKey, name, charName, classId, sheet });
+    transport.send(hello());
     joinTimer = window.setTimeout(() => {
       if (channel === transport && !welcomed) {
         closeSession();
@@ -305,6 +308,19 @@ export async function joinGame(room: string, name: string, charName: string, cla
   } catch (e) {
     app.set({ connecting: false, error: (e as Error).message });
   }
+}
+
+/** Último "olá" do jogador: reenviado para voltar à mesa depois que o mestre retirou o personagem. */
+let hello: (() => Msg) | null = null;
+
+/**
+ * O mestre retirou o personagem (ou ele sumiu da mesa): o jogador volta sem sair da sala.
+ * O anfitrião trata como uma entrada nova e cria a peça de novo a partir da ficha.
+ */
+export function rejoinTable() {
+  if (app.get().role !== 'player' || !transport || !hello) return false;
+  transport.send(hello());
+  return true;
 }
 
 // ------------------------------------------------------------------ enviar ação
@@ -325,6 +341,7 @@ export function leaveGame() {
     if (!window.confirm('Falha ao salvar. Cancele para exportar uma cópia ou confirme para sair sem salvar as mudanças.')) return;
   }
   closeSession();
+  hello = null;
   resetStage();
   app.set({ screen: 'menu', game: null, role: null });
   ui.set({ selectedId: null, panel: 'none', sheetId: null, lootId: null });

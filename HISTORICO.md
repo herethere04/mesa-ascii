@@ -142,6 +142,10 @@ transmite o novo `GameState` → todos re-renderizam.
 ## Decisões
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-17 | Visão clara num círculo em volta do personagem; além dele, penumbra cada vez mais escura | Pedido do dono. O alcance vem da ficha (`senses.sight`, editável pelo mestre); sem ele, o maior sentido, no mínimo 18 m. Só muda o desenho (shader), não as regras de ver. |
+| 2026-12-17 | Flanqueamento como regra da casa ligada por padrão: 2+ adversários em volta do alvo dão vantagem a quem ataca corpo a corpo colado nele | Pedido do dono; vale para jogadores e inimigos. À distância não conta. |
+| 2026-12-17 | Arma arremessada: no acerto vai para o inventário do alvo, no erro se perde; a mão saca outra igual da mochila | Pedido do dono; dá para recuperar a arma saqueando ou furtando o alvo. |
+| 2026-12-17 | Jogador sem personagem na mesa vê "Fora da mesa" com Voltar à mesa (recria pela ficha) ou Sair | Antes a tela ficava preta sem saída quando o mestre retirava o personagem. |
 | 2026-12-17 | Masmorra 3D fixa no menu | O menu desenha um cenário simples sem carregar a campanha. A cena só aparece após o primeiro quadro real. |
 | 2026-12-03 | Vite + React + TypeScript + Three.js + PeerJS | Roda no navegador, sem instalar nada; P2P dispensa servidor pago. |
 | 2026-12-03 | Host autoritativo | Evita trapaça e conflito de estado: só o mestre aplica regras. |
@@ -179,7 +183,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-08 | Magias resolvidas pelo motor a partir dos campos de `SpellDef` (ataque, resistência, dano, cura, área); as só descritivas vão para o registro e o mestre aplica | Cobre a maioria das magias de combate sem código por magia; efeitos contínuos aplicam uma vez ao conjurar. |
 | 2026-12-08 | Ataque de oportunidade automático com a reação de quem é deixado para trás; Desengajar evita; regra da casa desliga | Pedido do dono; resolver na hora evita o mestre ter que lembrar e não trava o turno. |
 | 2026-12-08 | Painel do mestre em botões com as opções abrindo ao lado | Pedido do dono; ocupa menos a tela e mostra o estado de cada seção no botão. |
-| 2026-12-08 | Arma arremessada vai para o chão ao lado do alvo (saco "Itens no chão") | Segue a regra de que a arma sai da mão; recuperar é saquear o chão, sem mecânica nova. |
+| 2026-12-08 | Arma arremessada vai para o chão ao lado do alvo (saco "Itens no chão") | (Substituída em 2026-12-17: acerto = fica com o alvo, erro = perdida.) Segue a regra de que a arma sai da mão; recuperar é saquear o chão, sem mecânica nova. |
 | 2026-12-08 | Criaturas do mestre seguem a mesma economia de turno dos jogadores | Pedido do dono: o monstro faz só o que a ficha permite. |
 | 2026-12-08 | Ataques Múltiplos contam a quantidade pelo texto do bloco, sem conferir quais ataques | Cobre todo o bestiário sem campo novo; a combinação (mordida + garras) fica com o mestre. |
 | 2026-12-09 | Mestre do Tabuleiro com 2 pontos de feitiçaria no 1º nível; promoção dura 10 turnos de quem promove; Xeque-Mate volta em 7 rodadas | O homebrew não dá pontos no 1º nível e sem eles a subclasse não faz nada; tempos em rodadas cabem no motor de turnos. |
@@ -241,6 +245,21 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-17: visão em círculo, flanqueamento, adaga arremessada e volta à mesa
+- Visão: dentro do alcance da ficha a tela fica nítida; fora, penumbra que escurece com a distância, com borda
+  suave, acompanhando a figura ao andar (`uEye` em `post.ts`). Alcance decidido em Rust (`sight_radius`); a ficha
+  mostra "Visão clara" e o mestre edita o alcance.
+- Registro com uma linha separando cada entrada.
+- Flanqueamento (`flanking` em `rust/src/combat.rs`): vantagem no ataque corpo a corpo de arma ou magia quando o alvo
+  tem 2+ adversários em volta; regra da casa "Flanqueamento". A tela de regras mostra o padrão das regras que a
+  campanha ainda não tinha.
+- Arma arremessada (`thrown` em `rust/src/combat.rs`): acerto vai para o inventário do alvo, erro se perde; a mão
+  saca a próxima igual da mochila (pilhas são divididas).
+- Mestre retirando um personagem de jogador: registro avisa, e o jogador ganha o aviso "Fora da mesa" com
+  Voltar à mesa (reenvia a entrada e recria a peça pela ficha) ou Sair. O jogador marca a entrada como aceita
+  antes de montar a tela, para o prazo de resposta não fechar a conexão numa máquina lenta.
+- Testes: `tests/mesa.mjs` compara TS e Rust em 113 casos; conferido no navegador (mestre + jogador).
 
 ### 2026-12-17: GIF no menu
 - O GIF fornecido substitui o vídeo de fundo do menu e ocupa a janela em loop. O menu fica sem áudio. O vídeo de entrada continua na transição para a mesa.
@@ -771,6 +790,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
+- [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.
+- [ ] Flanqueamento de criaturas grandes (hoje conta só as casas vizinhas da posição da criatura).
 - [ ] Completar regras, persistência e sessão em Rust e validar todas as ações e magias em partidas reais.
 - [ ] Integrar o renderizador wgpu após comparar materiais, efeitos, névoa, seleção e personagens com o jogo atual.
 - [ ] Ampliar as medições com e sem chuva na resolução de jogo, incluindo memória, inventário e sessões prolongadas.

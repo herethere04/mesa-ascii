@@ -447,3 +447,28 @@ fn reaction_priority_and_reentry() {
     assert_eq!(crossings(&mut path, 5), 4);
     assert_eq!(&path[..4], &[4., 5., 8., 9.]);
 }
+
+// Alcance da visão clara, em pés: o círculo em volta do personagem que a tela
+// mostra nítido; além dele tudo aparece como penumbra, cada vez mais escuro.
+// Vale o alcance escrito na ficha (`sight`); sem ele, o maior sentido da ficha
+// (visão no escuro, visão verdadeira, percepção às cegas), e no mínimo 18 m.
+pub const SIGHT_DEFAULT: f64 = 60.;
+
+#[no_mangle]
+pub extern "C" fn sight_radius(sight: f64, dark: f64, truth: f64, blind: f64) -> f64 {
+    if sight.is_finite() && sight > 0. {
+        return sight;
+    }
+    [dark, truth, blind]
+        .into_iter()
+        .filter(|v| v.is_finite())
+        .fold(SIGHT_DEFAULT, f64::max)
+}
+
+#[test]
+fn sight_radius_follows_the_sheet() {
+    assert_eq!(sight_radius(0., 0., 0., 0.), 60.);
+    assert_eq!(sight_radius(0., 120., 0., 10.), 120.);
+    assert_eq!(sight_radius(30., 120., 0., 0.), 30.);
+    assert_eq!(sight_radius(f64::NAN, 0., 0., 0.), 60.);
+}

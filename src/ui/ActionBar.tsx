@@ -108,7 +108,7 @@ function attackDesc(c: Creature, key: AttackKey, info: ReturnType<typeof attackI
   return (
     <>
       {key === 'thrown'
-        ? `Joga ${w.name.toLowerCase()} no alvo: ${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}. A arma cai no chão ao lado do alvo; pegue de volta saqueando o chão.`
+        ? `Joga ${w.name.toLowerCase()} no alvo: ${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}. Se acertar, a arma fica com o alvo (recupere saqueando ou furtando); se errar, ela se perde. Se houver outra igual na mochila, a mão saca na hora.`
         : `${fmtMod(info.toHit)} para acertar, ${reach}, ${dmg}.${key === 'off' && !c.styles?.includes('Combate com Duas Armas') ? ' A segunda arma não soma o atributo ao dano.' : ''}`}
       {!weaponProficient(c, (key === 'off' ? c.equipment.offHand : c.equipment.mainHand)?.itemId) && <div style={{ color: "#e0857a" }}>Sem proficiência com esta arma: o ataque não soma o bônus de proficiência ({fmtMod(c.prof)}).</div>}
       {w.desc && <><br /><span className="dim">{w.desc}</span></>}

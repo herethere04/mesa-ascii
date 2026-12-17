@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
-import { leaveGame, exportSave, trySave, send } from '../net/session';
+import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
 import { currentCombatant, attackInfo, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
@@ -799,6 +799,43 @@ export function Toasts() {
   return (
     <div className="toasts">
       {items.map((t) => <div key={t.id} className={`toast ${t.tone ?? ''}`}>{t.text}</div>)}
+    </div>
+  );
+}
+
+/**
+ * Jogador sem personagem na mesa (o mestre retirou a peça): em vez de uma tela preta sem saída,
+ * oferece voltar à mesa (a peça é criada de novo pela ficha) ou sair para o menu.
+ */
+export function RemovedNotice({ renderer }: { renderer: Renderer }) {
+  const g = useGame();
+  const isDm = useIsDm();
+  const [asked, setAsked] = useState(false);
+  const mine = g && !isDm ? myCreatures(g) : [];
+  const gone = !!g && !isDm && mine.length === 0;
+  const firstId = mine[0]?.id;
+  // voltou: seleciona e mostra o personagem novo
+  useEffect(() => {
+    if (!asked || !firstId || !g) return;
+    const c = g.creatures[firstId];
+    ui.set({ selectedId: firstId, contextMenu: null, panel: 'none' });
+    if (c && c.sceneId === g.activeSceneId) renderer.focus(c.x, c.y, true);
+    setAsked(false);
+  }, [asked, firstId, g, renderer]);
+  if (!gone) return null;
+  return (
+    <div className="modal-bg removed-bg">
+      <div className="modal removed">
+        <div className="mhead"><span>┌─ FORA DA MESA ─</span></div>
+        <div className="mbody">
+          <p>Seu personagem não está mais na mesa: o mestre o retirou.</p>
+          <p className="dim small">Você continua na sala. Pode voltar quando quiser: o personagem entra de novo pela ficha, perto do ponto de chegada do mapa.</p>
+          <div className="row">
+            <button className="primary" style={{ marginTop: 0 }} disabled={asked} onClick={() => { if (rejoinTable()) setAsked(true); }}>{asked ? 'voltando…' : 'Voltar à mesa'}</button>
+            <button onClick={() => leaveGame()}>Sair para o menu</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

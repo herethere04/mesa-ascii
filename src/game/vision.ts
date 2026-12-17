@@ -17,6 +17,8 @@ export interface Senses {
   blindsight?: number;
   truesight?: number;
   tremorsense?: number;
+  /** Alcance da visão clara (pés), escrito na ficha. Sem ele, vale `sightRange`. */
+  sight?: number;
 }
 
 export type LightId = 'torch' | 'lantern' | 'lamp' | 'candle' | 'light_spell' | 'produce_flame';
@@ -92,6 +94,20 @@ export function sensesText(s: Senses): string {
     s.truesight ? `visão verdadeira ${m(s.truesight)}` : '',
     s.tremorsense ? `sentido sísmico ${m(s.tremorsense)}` : '',
   ].filter(Boolean).join(', ') || 'visão normal';
+}
+
+/** Visão clara padrão, em pés (18 m), quando a ficha não diz outra coisa. */
+export const SIGHT_DEFAULT = 60;
+
+/**
+ * Alcance da visão clara da criatura, em pés: dentro desse círculo a tela mostra tudo nítido,
+ * fora dele como penumbra. A decisão é do Rust (`sight_radius` em `rust/src/board.rs`).
+ */
+export function sightRange(c: Creature): number {
+  const s = sensesOf(c);
+  if (core?.sight_radius) return core.sight_radius(s.sight ?? 0, s.darkvision ?? 0, s.truesight ?? 0, s.blindsight ?? 0);
+  if (s.sight && s.sight > 0) return s.sight;
+  return Math.max(SIGHT_DEFAULT, s.darkvision ?? 0, s.truesight ?? 0, s.blindsight ?? 0);
 }
 
 export function ambientLight(sc: SceneData): LightLevel {

@@ -350,6 +350,8 @@ export interface Rules {
   potion?: 'bonus' | 'action';
   /** Sair do alcance de um inimigo provoca ataque de oportunidade (padrão: sim). */
   opportunityAttacks?: boolean;
+  /** Dois ou mais adversários em volta do alvo: quem ataca corpo a corpo colado nele tem vantagem (padrão: ligado). */
+  flanking?: boolean;
   /** Campanha gótica: magias não tiram ninguém do domínio (viagem planar, banimento... falham). */
   domainMagic?: boolean;
   /** Toque da Morte banido (Dom Sombrio). */

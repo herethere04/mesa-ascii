@@ -242,6 +242,8 @@ export class Renderer {
   // névoa de guerra: o que a tela enxerga em cada quadrado
   private visTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   private seenIds: Set<string> | null = null;
+  /** De quem são os olhos da tela e o raio da visão clara em quadrados (0 = sem círculo). */
+  private eye: { id: string | null; radius: number } = { id: null, radius: 0 };
   /** Chave da última névoa aplicada (o controlador evita reenviar a mesma). */
   visionKey = '';
   /** Chamado quando alguma figura entra num quadrado novo ao andar: a visão acompanha o passo. */
@@ -490,6 +492,11 @@ export class Renderer {
    * Névoa de guerra. grid = o que a tela vê (0 nada, 1 cinza/visão no escuro, 2 penumbra, 3 normal)
    * ou null para ver tudo (mestre), com a luz da cena (0 escuro, 1 penumbra, 2 plena) só marcada.
    */
+  /** Círculo da visão clara em volta do personagem (acompanha a figura andando). */
+  setEye(id: string | null, radius: number) {
+    this.eye = { id, radius: id ? radius : 0 };
+  }
+
   setVision(grid: Uint8Array | null, light: Uint8Array, seen: Set<string> | null) {
     const sc = this.sceneData;
     if (!sc) return;
@@ -1361,6 +1368,8 @@ export class Renderer {
     this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     this.post.u.uInvVP.value.copy(this.invVP);
     (this.post.u.uCamPos.value as THREE.Vector3).copy(this.camera.position);
+    const eyeView = this.eye.id ? this.views.get(this.eye.id) : undefined;
+    (this.post.u.uEye.value as THREE.Vector3).set(eyeView?.pos.x ?? 0, eyeView?.pos.z ?? 0, eyeView ? this.eye.radius : 0);
     this.dustCenter.value.copy(this.target);
 
     // chamas e luzes tremulando

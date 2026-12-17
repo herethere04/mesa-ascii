@@ -150,6 +150,8 @@ export class PostFX {
       uniform float uShafts;
       uniform float uTime, uRain, uGrid, uExposure, uVisMode, uBloom, uFlash, uDusk, uMist, uMistH;
       uniform vec3 uCamPos, uMistColor;
+      // personagem dono da visão (x, z no mundo) e o raio da visão clara da ficha em quadrados (0 = desligado)
+      uniform vec3 uEye;
       uniform mat4 uInvVP;
       ${HASH}
       // O ruído fractal periódico já vem calculado com FastNoise Lite.
@@ -217,9 +219,22 @@ export class PostFX {
         vec2 q = wp.xz - 0.5;
         vec2 i = floor(q);
         vec2 f = smoothstep(0.22, 0.78, fract(q));
-        vec3 a = visColor(c, levelAt(i), g2), b = visColor(c, levelAt(i + vec2(1.0, 0.0)), g2);
-        vec3 d = visColor(c, levelAt(i + vec2(0.0, 1.0)), g2), e = visColor(c, levelAt(i + vec2(1.0, 1.0)), g2);
-        return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+        vec4 lv = vec4(levelAt(i), levelAt(i + vec2(1.0, 0.0)), levelAt(i + vec2(0.0, 1.0)), levelAt(i + vec2(1.0, 1.0)));
+        vec3 a = visColor(c, lv.x, g2), b = visColor(c, lv.y, g2);
+        vec3 d = visColor(c, lv.z, g2), e = visColor(c, lv.w, g2);
+        vec3 near = mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+        // visão clara da ficha: um círculo em volta do personagem; fora dele, no máximo penumbra,
+        // escurecendo com a distância (borda suave de ~1 quadrado)
+        if (uVisMode > 1.5 || uEye.z <= 0.0) return near;
+        float de = length(wp.xz - uEye.xy);
+        float far = smoothstep(uEye.z - 0.5, uEye.z + 1.0, de);
+        if (far <= 0.0) return near;
+        lv = min(lv, vec4(3.0));
+        a = visColor(c, lv.x, g2); b = visColor(c, lv.y, g2);
+        d = visColor(c, lv.z, g2); e = visColor(c, lv.w, g2);
+        float dark = mix(0.6, 0.3, clamp((de - uEye.z) / max(uEye.z, 4.0), 0.0, 1.0));
+        vec3 dim = mix(mix(a, b, f.x), mix(d, e, f.x), f.y) * dark;
+        return mix(near, dim, far);
       }
 
       // chuva: riscos finos em três camadas (perto = maiores e mais rápidos)
@@ -356,6 +371,7 @@ export class PostFX {
       uMistH: { value: 0.45 },
       uMistColor: { value: new THREE.Vector3(0.1, 0.11, 0.13) },
       uCamPos: { value: new THREE.Vector3() },
+      uEye: { value: new THREE.Vector3() },
       uInvVP: { value: new THREE.Matrix4() },
     });
     this.u = this.comp.uniforms;

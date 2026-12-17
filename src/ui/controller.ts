@@ -5,7 +5,7 @@ import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
 import { currentCombatant, moveLeft } from '../game/engine';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt, type Reach } from '../game/grid';
-import { canSee, lightGrid, SEEN_GRAY, visionGrid } from '../game/vision';
+import { canSee, lightGrid, SEEN_GRAY, sightRange, visionGrid } from '../game/vision';
 import { TELEPORT } from '../game/magia';
 import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
@@ -112,6 +112,9 @@ export function applyVision(r: Renderer) {
   const g = shownGame();
   if (!g) return;
   const v = vision(g);
+  // círculo da visão clara da ficha em volta de quem é os olhos da tela (o mestre livre não tem)
+  const eye = v.grid ? viewers(g)?.[0] : undefined;
+  r.setEye(eye?.id ?? null, eye ? sightRange(eye) / 5 : 0);
   if (v.key === appliedKey && r.visionKey === appliedKey) return;
   appliedKey = v.key;
   r.visionKey = v.key;

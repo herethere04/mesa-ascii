@@ -108,3 +108,20 @@ export function tickEffects(s: GameState, ended: Creature | undefined, started: 
     }
   }
 }
+
+// Flanqueamento (regra da casa): o Rust decide; sem o núcleo, o mesmo cálculo em TS.
+// Conta os adversários do alvo que podem lutar nas casas em volta dele.
+export function flanking(s: GameState, a: Creature, t: Creature, melee: boolean) {
+  if (s.rules.flanking === false || !melee) return false;
+  const able = (o: Creature) => o.id !== a.id && o.id !== t.id && o.sceneId === t.sceneId && !o.dead
+    && o.hostile !== t.hostile && !o.conditions.includes('inconsciente') && !o.conditions.includes('paralisado');
+  const others = Object.values(s.creatures).filter(able);
+  if (core?.flanking) {
+    const data = numbers(4 + 2 * others.length);
+    data.set([t.x, t.y, a.x, a.y]);
+    others.forEach((o, i) => data.set([o.x, o.y], 4 + 2 * i));
+    return !!core.flanking(true);
+  }
+  const near = (x: number, y: number) => Math.max(Math.abs(x - t.x), Math.abs(y - t.y)) <= 1 && (x !== t.x || y !== t.y);
+  return near(a.x, a.y) && others.some((o) => near(o.x, o.y));
+}

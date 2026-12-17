@@ -225,6 +225,7 @@ await (await import('./partida.mjs')).checkCampaign(engine, instance, demo);
 (await import('./campaign.mjs')).checkRules(engine, instance, arena);
 (await import('./ability.mjs')).checkAbility(engine, instance, arena);
 (await import('./combat.mjs')).checkCombat(engine, instance, arena);
+(await import('./mesa.mjs')).checkHouse(engine, instance, arena);
 
 const editor = structuredClone(demo);
 const pcId = Object.keys(editor.creatures)[0];

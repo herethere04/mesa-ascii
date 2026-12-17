@@ -228,7 +228,8 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 .logpanel { position: relative; width: 330px; max-height: calc(100vh - 220px); flex-shrink: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); z-index: 4; }
 .logpanel.closed { width: 140px; }
 .log { flex: 1; overflow: auto; padding: 6px 9px; min-height: 96px; max-height: 36vh; }
-.le { margin: 2px 0; word-wrap: break-word; }
+.le { margin: 0; padding: 4px 0; word-wrap: break-word; border-bottom: 1px solid rgba(200, 160, 100, 0.22); }
+.le:last-child { border-bottom: none; }
 .le.system { color: var(--dim); }
 .le.combat { color: #e8b0a0; }
 .le.roll { color: var(--gold); }
@@ -1362,3 +1363,7 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 }
 .intro-video.playing { opacity: 1; visibility: visible; animation: intro-fade .22s ease-out; pointer-events: auto; }
 @keyframes intro-fade { from { opacity: .45; } to { opacity: 1; } }
+
+/* jogador cujo personagem o mestre retirou: deixa ver a mesa por trás e o registro ao lado */
+.removed-bg { z-index: 30; background: rgba(0, 0, 0, 0.35); }
+.removed p { margin: 0 0 10px; }

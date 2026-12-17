@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+
+const dm = { isDm: true, playerKey: 'dm' };
+
+// Regras da mesa: flanqueamento, arma arremessada e visão clara da ficha.
+// Cada caso roda no caminho TypeScript e no Rust com os mesmos dados.
+export function checkHouse(engine, instance, arena) {
+  const rng = crypto.getRandomValues, random = Math.random, now = Date.now;
+  let checked = 0;
+  function run(s, intent, seed) {
+    return [undefined, instance].map((wasm) => {
+      const copy = structuredClone(s);
+      let draws = 0, ties = 0;
+      engine.connect(wasm);
+      Date.now = () => 1800000000000;
+      Math.random = () => ((19 * ties++ + seed) % 31) / 31;
+      crypto.getRandomValues = (data) => { for (let i = 0; i < data.length; i++) data[i] = (draws++ * 7 + seed) % 60; return data; };
+      const result = engine.applyIntent(copy, intent, dm);
+      return { s: copy, result };
+    });
+  }
+  // atacante corpo a corpo com espada (sem o bloco do bestiário)
+  function melee() {
+    const { s, a, t, other } = arena();
+    a.stat = undefined;
+    a.equipment.mainHand = { uid: 'espada', itemId: 'longsword', qty: 1 };
+    Object.assign(a, { x: 6, y: 4 });
+    return { s, a, t, other };
+  }
+  try {
+    for (let seed = 0; seed < 12; seed++) {
+      for (const mode of ['flank', 'alone', 'far', 'down', 'off']) {
+        const { s, a, t, other } = melee();
+        // o aliado fica do outro lado do alvo (7,4)
+        Object.assign(other, { x: 8, y: 5, hostile: false, dead: false, conditions: [] });
+        if (mode === 'alone') other.hostile = true;
+        if (mode === 'far') other.x = 4;
+        if (mode === 'down') other.conditions = ['inconsciente'];
+        if (mode === 'off') s.rules.flanking = false;
+        const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'main' }, seed);
+        assert.deepEqual(rs.result, ts.result, 'flanqueamento ' + mode);
+        assert.deepEqual(rs.s, ts.s, 'flanqueamento ' + mode);
+        assert.ok(rs.result.ok, mode);
+        const dice = rs.result.events.find((e) => e.k === 'dice');
+        assert.equal(/flanqueado/.test(dice.detail), mode === 'flank', mode + ': ' + dice.detail);
+        checked++;
+      }
+      // inimigos cercando um jogador também ganham vantagem
+      {
+        const { s, a, t, other } = melee();
+        Object.assign(t, { x: 6, y: 4, hostile: true });
+        Object.assign(a, { x: 7, y: 4, hostile: false });
+        Object.assign(other, { x: 8, y: 3, hostile: true, dead: false, conditions: [] });
+        const [ts, rs] = run(s, { t: 'attack', id: t.id, target: a.id, weapon: 'main' }, seed);
+        assert.deepEqual(rs.s, ts.s, 'flanqueamento de inimigos');
+        const dice = rs.result.events.find((e) => e.k === 'dice');
+        if (dice) assert.ok(/flanqueado/.test(dice.detail), dice.detail);
+        checked++;
+      }
+      // adaga arremessada: acerto vai para o alvo, erro se perde; a mão saca outra da mochila
+      for (const pack of [0, 1, 2]) {
+        const { s, a, t } = melee();
+        Object.assign(a, { x: 3, y: 4 });
+        a.equipment.mainHand = { uid: 'adaga', itemId: 'dagger', qty: 1 };
+        a.inventory = [{ uid: 'pao', itemId: 'bread', qty: 1 }];
+        if (pack) a.inventory.push({ uid: 'mochila', itemId: 'dagger', qty: pack });
+        t.inventory = [];
+        const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'thrown' }, seed);
+        // a recarga tirada de uma pilha ganha um uid novo (o contador de uids não volta entre as execuções)
+        const noUid = (x) => JSON.parse(JSON.stringify(x, (k, v) => k === 'uid' ? undefined : v));
+        assert.deepEqual(rs.result, ts.result, 'arremesso ' + pack);
+        assert.deepEqual(noUid(rs.s), noUid(ts.s), 'arremesso ' + pack);
+        const after = rs.s.creatures;
+        const hit = rs.result.events.some((e) => e.k === 'hit' || (e.k === 'dice' && /^Dano/.test(e.label)));
+        const withTarget = after[t.id].inventory.filter((i) => i.itemId === 'dagger').length;
+        assert.equal(withTarget, hit ? 1 : 0, 'adaga com o alvo');
+        assert.ok(!Object.values(rs.s.containers).some((b) => b.items.some((i) => i.itemId === 'dagger')), 'nada no chão');
+        const hand = after[a.id].equipment.mainHand;
+        const left = after[a.id].inventory.filter((i) => i.itemId === 'dagger').reduce((n, i) => n + i.qty, 0);
+        assert.equal(hand?.itemId === 'dagger', pack > 0, 'saca outra');
+        assert.equal(left, Math.max(0, pack - 1), 'mochila');
+        checked++;
+      }
+    }
+    // visão clara: alcance da ficha, ou o maior sentido, no mínimo 18 m
+    const { a } = arena();
+    for (const senses of [{}, { darkvision: 120 }, { sight: 30, darkvision: 120 }, { blindsight: 10 }, { truesight: 90 }]) {
+      a.senses = senses;
+      engine.connect();
+      const ts = engine.sightRange(a);
+      engine.connect(instance);
+      assert.equal(engine.sightRange(a), ts, JSON.stringify(senses));
+      checked++;
+    }
+    engine.connect(instance);
+    a.senses = {};
+    assert.equal(engine.sightRange(a), 60);
+  } finally {
+    crypto.getRandomValues = rng; Math.random = random; Date.now = now;
+  }
+  console.log(`${checked} casos de flanqueamento, arma arremessada e visão clara idênticos OK`);
+}

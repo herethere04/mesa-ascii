@@ -317,3 +317,68 @@ fn extra_attack_and_bonus() {
     assert_eq!(attack_range(3., 1., false, true, 1., 2.), 1);
     assert_eq!(attack_range(3., 1., false, true, 2., 2.), -1);
 }
+
+// Flanqueamento (regra da casa da mesa): quem ataca corpo a corpo, colado ao
+// alvo, tem vantagem quando o alvo está cercado por dois ou mais adversários
+// nas casas em volta (o atacante incluído). Vale para os dois lados.
+// Buffer: [alvo x, alvo y, atacante x, atacante y, depois x, y de cada outro
+// adversário do alvo que pode lutar (vivo, consciente, na mesma cena)].
+fn flanked(data: &[f64], melee: bool) -> bool {
+    if !melee || data.len() < 4 {
+        return false;
+    }
+    let (tx, ty) = (data[0], data[1]);
+    let adjacent = |x: f64, y: f64| (x - tx).abs().max((y - ty).abs()) <= 1. && (x != tx || y != ty);
+    if !adjacent(data[2], data[3]) {
+        return false;
+    }
+    data[4..]
+        .chunks_exact(2)
+        .any(|p| adjacent(p[0], p[1]))
+}
+
+#[no_mangle]
+pub extern "C" fn flanking(melee: bool) -> bool {
+    let mut out = false;
+    buffer(|data| out = flanked(data, melee));
+    out
+}
+
+#[test]
+fn flanking_needs_two_around_the_target() {
+    // alvo em (5,5), atacante ao lado
+    assert!(!flanked(&[5., 5., 4., 5.], true));
+    assert!(flanked(&[5., 5., 4., 5., 6., 6.], true));
+    // o outro está longe
+    assert!(!flanked(&[5., 5., 4., 5., 8., 5.], true));
+    // à distância não conta
+    assert!(!flanked(&[5., 5., 4., 5., 6., 6.], false));
+    // atacante longe do alvo (arma de alcance) não flanqueia
+    assert!(!flanked(&[5., 5., 3., 5., 6., 6.], true));
+}
+
+// Arma arremessada: no acerto ela fica com o alvo (vai para o inventário dele e
+// pode ser recuperada depois, saqueando ou furtando); no erro ela se perde.
+// A mão é recarregada com a próxima arma igual do inventário.
+// Buffer: 1 para cada item do inventário que é a mesma arma, 0 nos demais.
+// Resultado: bit 0 = a arma vai para o alvo; o resto = índice da recarga + 1
+// (0 = nenhuma arma igual para sacar).
+fn thrown_plan(same: &[f64], hit: bool) -> i32 {
+    let reload = same.iter().position(|&f| f != 0.).map_or(0, |i| i as i32 + 1);
+    reload << 1 | i32::from(hit)
+}
+
+#[no_mangle]
+pub extern "C" fn thrown(hit: bool) -> i32 {
+    let mut out = 0;
+    buffer(|data| out = thrown_plan(data, hit));
+    out
+}
+
+#[test]
+fn thrown_weapon_goes_to_target_and_reloads() {
+    assert_eq!(thrown_plan(&[0., 1., 1.], true), (2 << 1) | 1);
+    assert_eq!(thrown_plan(&[0., 0.], false), 0);
+    assert_eq!(thrown_plan(&[], true), 1);
+    assert_eq!(thrown_plan(&[1.], false), 1 << 1);
+}

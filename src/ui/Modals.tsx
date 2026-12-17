@@ -8,7 +8,7 @@ import { stealableItems } from '../game/engine';
 import { crLabel } from '../game/dnd/monstros';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
-import { RULE_FIELDS, getPath, setPath } from '../game/rules';
+import { DEFAULT_RULES, RULE_FIELDS, getPath, setPath } from '../game/rules';
 import { controllable } from './controller';
 import type { ItemDef, ItemInstance, Rules, TileCode } from '../game/types';
 import { Inventario } from './Inventario';
@@ -272,7 +272,8 @@ export function RulesModal() {
   const [draft, setDraft] = useState<Rules | null>(null);
   const close = () => ui.set({ panel: 'none' });
   if (!g) return null;
-  const r = draft ?? g.rules;
+  // regras que a campanha ainda não tem aparecem com o valor padrão (o motor já as trata assim)
+  const r = draft ?? { ...DEFAULT_RULES, ...g.rules };
   return (
     <Modal title="REGRAS DA CASA" onClose={close} wide>
       <div className="rules">

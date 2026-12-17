@@ -10,7 +10,7 @@ import { fmtMod } from '../game/dice';
 import { crLabel, statPatch } from '../game/dnd/monstros';
 import { FEAT, SPELL } from '../game/dnd/dados';
 import { DARK_GIFT } from '../game/dnd/ravenloft';
-import { LIGHT_SOURCES, sensesOf, sensesText } from '../game/vision';
+import { LIGHT_SOURCES, sensesOf, sensesText, sightRange } from '../game/vision';
 import { ITEMS, SLOT_LABEL, item } from '../game/items';
 import { SLOTS, type Ability, type AttackKey, type Creature, type GameState, type ItemDef, type Skill } from '../game/types';
 import { useFigurePortrait } from './useFigurePortrait';
@@ -198,6 +198,15 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
                 visão no escuro
                 <input type="number" min={0} step={3} value={Math.round((sensesOf(c).darkvision ?? 0) * 0.3)}
                   onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), darkvision: Math.round((+e.target.value || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
+              </label>
+            )}
+          </p>
+          <p><span className="fa-lbl">Visão clara</span> até {(sightRange(c) * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m em volta; além disso, só penumbra
+            {isDm && (
+              <label className="fa-dv" title="Alcance da visão clara em metros (0 = padrão: o maior sentido da ficha, no mínimo 18 m)">
+                alcance
+                <input type="number" min={0} step={3} value={Math.round((sensesOf(c).sight ?? 0) * 0.3)}
+                  onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), sight: Math.round((+e.target.value || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
               </label>
             )}
           </p>

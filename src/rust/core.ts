@@ -111,6 +111,9 @@ interface Core {
   injury(hp: number, temp: number, amount: number, lethal: boolean, concentrating: boolean): void;
   dispatch(dm: boolean): number;
   advantage(pos: number, neg: number): number;
+  flanking?(melee: boolean): number;
+  thrown?(hit: boolean): number;
+  sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }
 

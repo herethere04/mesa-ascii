@@ -1,4 +1,4 @@
-import { advanceOrder, initiative, tickEffects } from '../rust/combat';
+import { advanceOrder, flanking, initiative, tickEffects } from '../rust/combat';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
@@ -576,6 +576,40 @@ function dropOnGround(s: GameState, sceneId: string, x: number, y: number, it: I
   sack.items.push(it);
 }
 
+/**
+ * Arma arremessada da mão direita. No acerto ela fica com o alvo (vai para o inventário dele, dá para
+ * recuperar saqueando ou furtando); no erro ela se perde. A mão saca a próxima arma igual do inventário.
+ * A decisão é do Rust (`thrown` em `rust/src/combat.rs`); devolve a linha do registro.
+ */
+function throwWeapon(a: Creature, t: Creature, hit: boolean): string {
+  const held = a.equipment.mainHand;
+  const def = item(held);
+  if (!held || !def) return '';
+  let flown: ItemInstance;
+  if (held.qty > 1) { held.qty--; flown = { uid: newUid(), itemId: held.itemId, qty: 1 }; }
+  else { flown = held; a.equipment.mainHand = null; }
+  const same = a.inventory.map((x) => Number(x.itemId === held.itemId));
+  let code: number;
+  if (core?.thrown) {
+    numbers(same.length).set(same);
+    code = core.thrown(hit);
+  } else code = ((same.indexOf(1) + 1) << 1) | Number(hit);
+  const parts = [(code & 1)
+    ? `${def.name} fica com ${t.name} (dá para recuperar depois).`
+    : `${def.name} se perdeu.`];
+  if (code & 1) addToInventory(t, flown);
+  const reload = (code >> 1) - 1;
+  if (!a.equipment.mainHand && reload >= 0 && a.inventory[reload]) {
+    const src = a.inventory[reload];
+    if (src.qty > 1) { src.qty--; a.equipment.mainHand = { uid: newUid(), itemId: src.itemId, qty: 1 }; }
+    else { a.inventory.splice(reload, 1); a.equipment.mainHand = src; }
+    parts.push(`${a.name} saca outra ${def.name.toLowerCase()} (${a.inventory.filter((x) => x.itemId === held.itemId).reduce((n, x) => n + x.qty, 0)} sobrando na mochila).`);
+  } else if (held.qty >= 1 && a.equipment.mainHand === held) {
+    parts.push(`${a.name} ainda tem ${held.qty} na mão.`);
+  }
+  return parts.join(' ');
+}
+
 /** Com que ataque corpo a corpo a criatura reage (null se só ataca à distância). */
 function meleeKey(o: Creature): 'main' | number | null {
   if (o.stat?.attacks.length) {
@@ -890,6 +924,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       }
       if (t.conditions.includes('inconsciente')) advWhy.push('alvo inconsciente');
       if (t.conditions.includes('paralisado')) advWhy.push('alvo paralisado');
+      if (flanking(s, a, t, !info.ranged)) advWhy.push('flanqueado');
       const mark = t.effects?.find((e) => e.adv);
       if (mark) { advWhy.push(mark.name); dropEffect(t, mark); }
       // luz e visão: atacar quem você não vê / ser atacado por quem você não vê
@@ -953,13 +988,11 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad',
         faces: d20Faces(r), mod: info.toHit + bl.v + extraMod, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
       });
-      if (intent.weapon === 'thrown') {
-        // a arma arremessada fica no chão, ao lado do alvo
-        const it = a.equipment.mainHand;
-        if (it) { a.equipment.mainHand = null; dropOnGround(s, t.sceneId, t.x, t.y, it); }
-      }
+      // arma arremessada: acerto = fica com o alvo; erro = perdida; a mão saca outra igual do inventário
+      const thrownNote = intent.weapon === 'thrown' ? throwWeapon(a, t, hit) : '';
       if (!hit) {
         log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
+        if (thrownNote) log(s, 'combat', thrownNote);
         events.push({ k: 'miss', id: t.id });
         return { ok: true, events };
       }
@@ -1034,6 +1067,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         extraText += ` (${save.text})`;
       }
       log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
+      if (thrownNote) log(s, 'combat', thrownNote);
       events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces),
         applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });
       damage(s, t, dmgTotal, events, crit);
@@ -1490,6 +1524,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (ranged && Object.values(s.creatures).some((o) => o.sceneId === c.sceneId && !o.dead && o.hostile !== c.hostile && o.id !== c.id && dist(o.x, o.y, c.x, c.y) <= 1)) disWhy.push('inimigo adjacente');
         if (t.conditions.includes('inconsciente')) advWhy.push('alvo inconsciente');
         if (t.conditions.includes('paralisado')) advWhy.push('alvo paralisado');
+        if (flanking(s, c, t, !ranged)) advWhy.push('flanqueado');
         const mark = t.effects?.find((e) => e.adv);
         if (mark) { advWhy.push(mark.name); dropEffect(t, mark); }
         const light = lightGrid(s, c.sceneId);
@@ -1996,10 +2031,16 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       return { ok: true, events };
     }
 
-    case 'dm.removeCreature':
+    case 'dm.removeCreature': {
+      const c = s.creatures[intent.id];
+      if (!c) return { ok: true, events };
       leaveCombat(s, intent.id, events);
       delete s.creatures[intent.id];
+      delete s.canMove[intent.id];
+      // personagem de jogador: o jogador continua na sala e pode voltar pela ficha
+      if (c.ownerKey) log(s, 'system', `O mestre retirou ${c.name} da mesa.`);
       return { ok: true, events };
+    }
 
     case 'dm.giveItem': {
       const c = s.creatures[intent.id];
