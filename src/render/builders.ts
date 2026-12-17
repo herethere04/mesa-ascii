@@ -311,6 +311,7 @@ export interface Figure {
   tip: THREE.Object3D | null;
   grip: THREE.Object3D | null;
   twoHandedWeapon?: THREE.Group;
+  gauntlets?: THREE.Object3D[];
   /** Grupos dos joelhos (dobram ao andar). */
   knees: THREE.Object3D[];
   /** Capa (balança com o vento e ao andar). */
@@ -457,6 +458,7 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
     F.legs.push(bone('Leg' + suffix));
     F.knees.push(bone('Knee' + suffix));
   }
+  if (c.look.model === '06-lord-black-sabaath') F.gauntlets = [bone('HandL'), bone('HandR')];
   F.head = bone('Head');
   F.longDress = c.look?.model === '03-elfa-solar';
   F.cape = bone('Cape');

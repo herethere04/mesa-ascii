@@ -818,6 +818,7 @@ export class Renderer {
         v.last = { x: c.x, y: c.y, sceneId: c.sceneId };
       }
       if (!v.queue.length && !v.strike) v.facing = c.facing;
+      v.inCombat = !!g.combat?.order.some(o => o.creatureId === c.id);
       v.hp = c.hp;
       v.maxHp = c.maxHp;
       this.setCarry(v, c, sc);
@@ -828,7 +829,7 @@ export class Renderer {
       v.label.classList.toggle('boss', !!c.boss);
       v.label.classList.toggle('dead', !!c.dead);
       v.label.classList.toggle('pc', c.kind === 'pc');
-      const showBar = !c.dead && (this.view.showHp || !!g.combat?.order.some((o) => o.creatureId === c.id));
+      const showBar = !c.dead && (this.view.showHp || v.inCombat);
       v.hpBar.style.display = showBar ? 'block' : 'none';
       (v.hpBar.firstChild as HTMLDivElement).style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
     }
