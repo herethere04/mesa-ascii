@@ -42,7 +42,8 @@ npm run build      # checagem de tipos + build de produção em dist/
     (detalhes e planta baixa colorida, renomear) → abrir a mesa (código da sala, Local/Online).
   - Jogador: seu nome, seus personagens (biblioteca no navegador), criar personagem pelo Livro do
     Jogador (ficha completa), ver/editar a ficha, entrar numa mesa com o personagem e o código da sala.
-    Quatro personagens prontos de teste no 3º nível: guerreiro, clériga, ladino e mago (alto elfo, Evocação).
+    Cinco fichas de teste no 4º nível com as miniaturas próprias: Elfo Encapuzado (Ladino), Bardo Solar
+    (Colégio da Bravura), Elfa Solar (Domínio da Luz), Guerreiro Costurado (Reborn) e Pistoleiro (Arquearia).
 - Criador de personagem D&D 5e (2014): raça e sub-raça, classe com nível inicial 1–20 e multiclasse,
   subclasse, atributos (arranjo padrão, compra de pontos, 4d6), incrementos/talentos, antecedente,
   perícias e especialização, escolhas de classe (invocações, estilos...), equipamento inicial,
@@ -239,6 +240,10 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-17: grupo de teste com as miniaturas novas
+- Substituídas as quatro fichas de teste por cinco do 4º nível, com os visuais coloridos e escolhas completas de classe, equipamento e magia. O Pistoleiro usa besta leve e o estilo Arquearia.
+- A biblioteca arquiva somente as quatro fichas de teste antigas no navegador. Fichas pessoais e campanhas existentes ficam fora da migração.
 
 ### 2026-12-17: tela preta ao selecionar na visão do mestre
 - Corrigido o painel do personagem para manter a assinatura do retrato ativa antes e depois da seleção. O mestre pode selecionar, trocar e desselecionar uma criatura sem derrubar a interface.

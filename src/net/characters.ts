@@ -55,6 +55,8 @@ const PREMADE_KEY = 'mesa-prontos-v1';
 /** Ids dos prontos já oferecidos (os novos entram sozinhos; um apagado não volta). */
 const OFFERED_KEY = 'mesa-prontos-ids';
 const FIRST_PREMADES = ['pronto-guerreiro', 'pronto-clerigo', 'pronto-ladino'];
+const RETIRED_PREMADES = new Set([...FIRST_PREMADES, 'pronto-mago']);
+const RETIRED_KEY = 'mesa-prontos-antigos';
 
 function offered(): Set<string> {
   try {
@@ -74,10 +76,20 @@ export function missingPremades(): CharacterSheet[] {
 /** Põe os personagens prontos na biblioteca. Sem `force`, só os nunca oferecidos (apagar não os traz de volta). */
 export function addPremades(force = false) {
   const seen = offered();
-  const add = missingPremades()
-    .filter((sheet) => force || !seen.has(sheet.id))
+  const list = listChars();
+  const have = new Set(list.map((char) => char.id));
+  const add = PREMADE_SHEETS
+    .filter((sheet) => !have.has(sheet.id) && (force || !seen.has(sheet.id)))
     .map((sheet): CharEntry => ({ id: sheet.id, name: sheet.name, classId: sheet.classId, createdAt: Date.now(), sheet }));
+
+  const retired = list.filter((char) => RETIRED_PREMADES.has(char.id));
+  // Guarda as fichas de teste antigas para permitir recuperação de edições locais.
+  if (retired.length && !localStorage.getItem(RETIRED_KEY)) {
+    localStorage.setItem(RETIRED_KEY, JSON.stringify(retired));
+  }
+  if (add.length || retired.length) {
+    write([...list.filter((char) => !RETIRED_PREMADES.has(char.id)), ...add]);
+  }
   localStorage.setItem(PREMADE_KEY, '1');
   localStorage.setItem(OFFERED_KEY, JSON.stringify(PREMADE_SHEETS.map((s) => s.id)));
-  if (add.length) write([...listChars(), ...add]);
 }
