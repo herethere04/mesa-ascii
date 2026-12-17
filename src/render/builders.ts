@@ -7,7 +7,7 @@ import { glow, lit, wallMaterial, type Pattern } from './materials';
 import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
-import { modelPiece, pieceMesh } from './models';
+import { forestProp, modelPiece, pieceMesh } from './models';
 import { disposeCharacterModel, hasCharacterModel, makeCharacterModel } from './characterModels';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
@@ -312,6 +312,7 @@ export interface Figure {
   /** Grupos dos joelhos (dobram ao andar). */
   knees: THREE.Object3D[];
   /** Capa (balança com o vento e ao andar). */
+  longDress?: boolean;
   cape: THREE.Object3D | null;
   head: THREE.Object3D | null;
   materials: THREE.Material[];
@@ -453,6 +454,7 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
     F.knees.push(bone('Knee' + suffix));
   }
   F.head = bone('Head');
+  F.longDress = c.look?.model === '03-elfa-solar';
   F.cape = bone('Cape');
   F.height = 1.28;
   addHeldEquipment(c, F, F.hands, F.elbows[0], shieldOffset);
@@ -1049,6 +1051,13 @@ export function buildProp(p: Prop, ambient: string): Built {
   const seed = Math.floor(p.x * 73 + p.y * 151);
   const rnd = rng(seed);
   const day = ambient === 'day';
+  const plant = forestProp(p.kind, seed);
+  if (plant) {
+    plant.position.set(p.x + .5, 0, p.y + .5);
+    plant.rotation.y = p.rot;
+    plant.scale.setScalar(s);
+    return { obj: plant, lights, flames };
+  }
   switch (p.kind) {
     case 'cypress': {
       // cipreste: chama escura e esguia, feita de camadas irregulares

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bestiario } from './bestiario/Bestiario';
 import { app, useStore } from '../store';
@@ -14,15 +14,13 @@ import { Crumbs, Mode, randomRoom } from './menuParts';
 const AMBIENT: Record<SceneData['ambient'], string> = { night: 'Noite', dusk: 'Crepúsculo', day: 'Dia', dungeon: 'Masmorra' };
 const DM_CTX = { isDm: true, playerKey: 'dm' };
 
-export function MenuDm({ onBack, preview }: { onBack: () => void; preview: (g: GameState | null, sceneId?: string) => void }) {
+export function MenuDm({ onBack }: { onBack: () => void }) {
   const [saves, setSaves] = useState(listSaves);
   const [game, setGame] = useState<GameState | null>(null);
   const [place, setPlace] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [bestiary, setBestiary] = useState(false);
 
-  // fundo 3D mostra o lugar escolhido
-  useEffect(() => { preview(game, place ?? undefined); }, [game, place, preview]);
 
   const open = (g: GameState) => {
     setGame(g);

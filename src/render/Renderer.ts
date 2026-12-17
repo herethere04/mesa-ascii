@@ -109,7 +109,7 @@ function reflectionSky() {
 /** Programa do three (WebGLProgram) visto pelo preparo: estado da compilação e contagem de uso. */
 interface WarmProgram { usedTimes: number; isReady(): boolean }
 /** Programas novos compilando ao mesmo tempo no preparo. */
-const WARM_BATCH = 3;
+const WARM_BATCH = 6;
 /** Objetos por desenho de aquecimento. */
 const WARM_DRAW = 6;
 /** Máximo de programas presos (variantes de luz/relevo acumulam; acima disso o three volta a apagar). */
@@ -123,7 +123,7 @@ const breathe = () => new Promise<void>((ok) => {
 
 let shared: Renderer | null = null;
 /**
- * O renderizador da página: um só contexto WebGL para o menu e a mesa. Cria na primeira vez;
+ * A mesa reaproveita seu contexto WebGL entre partidas. Cria na primeira vez;
  * depois só muda de tela (solte com `detach` ao sair). Assim nada é compilado duas vezes.
  */
 export function takeRenderer(container: HTMLElement): Renderer {
@@ -181,7 +181,7 @@ export class Renderer {
   private warmRT: THREE.WebGLRenderTarget | null = null;
   /** Programas presos (não são apagados quando o último material sai): trocar de cena não recompila. */
   private pinned = new Set<WarmProgram>();
-  /** Preso a uma tela (menu ou mesa): solto, não desenha nem lê o teclado. */
+  /** Preso a uma mesa: solto, não desenha nem lê o teclado. */
   private attached = true;
   /** Quadros segurados pela tela (cena coberta pelo véu ou ainda invisível): a GPU fica livre para o preparo. */
   private held = false;
@@ -190,13 +190,8 @@ export class Renderer {
   /** Segura (true) ou libera os quadros: enquanto a cena está coberta, desenhar só atrasa o carregamento. */
   hold(on: boolean) { this.held = on; }
   private frameWaiters: (() => void)[] = [];
-  /** Chama `cb` depois do próximo quadro desenhado (ou em `maxMs`, se nenhum vier: aba oculta). */
-  afterFrame(cb: () => void, maxMs = 1500) {
-    let done = false;
-    const go = () => { if (!done) { done = true; cb(); } };
-    this.frameWaiters.push(go);
-    setTimeout(go, maxMs);
-  }
+  /** Aba oculta continua coberta até voltar a desenhar. */
+  afterFrame(cb: () => void) { this.frameWaiters.push(cb); }
   lockInput(on: boolean) { this.inputLocked = on; if (on) this.keys.clear(); }
   private groundU: GroundUniforms;
   private tex: TexSet;
@@ -244,15 +239,13 @@ export class Renderer {
   leftPans: () => boolean = () => true;
   // câmera do jogador: segue o próprio personagem; gira na horizontal, inclina pouco (um eixo por vez) e dá zoom
   private followId: string | null = null;
-  // névoa de guerra: o que a tela enxerga em cada quadrado + o que já foi visto nesta cena
+  // névoa de guerra: o que a tela enxerga em cada quadrado
   private visTex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-  private explored = new Map<string, Uint8Array>();
   private seenIds: Set<string> | null = null;
   /** Chave da última névoa aplicada (o controlador evita reenviar a mesma). */
   visionKey = '';
   /** Chamado quando alguma figura entra num quadrado novo ao andar: a visão acompanha o passo. */
   onTilesMoved: () => void = () => {};
-  private visGrid: Uint8Array | null = null;
   private invVP = new THREE.Matrix4();
   onPointer: (p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') => void = () => {};
   view: LocalView = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false };
@@ -281,7 +274,9 @@ export class Renderer {
     this.post.u.tVis.value = this.visTex;
 
     // Um mapa periódico compartilhado por água, névoa e luz filtrada por nuvens.
-    const field = new THREE.TextureLoader().load(fieldUrl);
+    let fieldDone!: () => void;
+    const weather = new Promise<void>(resolve => { fieldDone = resolve; });
+    const field = new THREE.TextureLoader().load(fieldUrl, fieldDone, undefined, fieldDone);
     field.wrapS = field.wrapT = THREE.RepeatWrapping;
     this.post.u.tWeather.value = field;
     this.groundU = {
@@ -304,21 +299,9 @@ export class Renderer {
     this.rim.position.set(14, 10, -12);
     this.scene.add(this.spellfx.group, this.swipes.group, this.chestfx.group, this.earthfx.group, this.stars.group);
     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
-    // modelos prontos chegam depois: refaz os objetos de cena com eles
-    let modelsDone: () => void = () => {};
-    const models = new Promise<void>((ok) => { modelsDone = ok; });
-    loadModels(() => {
-      if (!this.disposed && this.sceneData) {
-        this.buildProps(this.sceneData);
-        if (this.gameData) this.syncCreatures(this.gameData, this.sceneData);
-      }
-      modelsDone();
-    });
-    // tudo carregado (texturas e modelos), com limite de tempo para não prender a tela numa rede lenta
-    this.assetsReady = Promise.race([
-      Promise.all([texturesLoaded(), models]).then(() => undefined),
-      new Promise<void>((ok) => setTimeout(ok, 20000)),
-    ]);
+    // Montamos a cena uma única vez, com os modelos definitivos.
+    const models = new Promise<void>(resolve => loadModels(resolve));
+    this.assetsReady = Promise.all([texturesLoaded(), models, weather]).then(() => undefined);
     this.scene.add(this.hemi, this.moon, this.moon.target, this.rim, this.rim.target, this.world, this.propGroup, this.boxGroup, this.creatureGroup);
 
     this.fxTime.value = 0;
@@ -334,7 +317,7 @@ export class Renderer {
 
   /**
    * Leva o canvas (e os rótulos) para outra tela. É o mesmo contexto WebGL: shaders, texturas
-   * enviadas e alturas do relevo preparados no menu servem para a mesa (e vice-versa).
+   * enviadas e alturas do relevo permanecem disponíveis entre partidas.
    */
   attach(container: HTMLElement) {
     if (this.disposed) return;
@@ -362,6 +345,7 @@ export class Renderer {
   /** Volta ao estado sem partida: ganchos do controlador, câmera, névoa de guerra e marcas no chão. */
   private resetSession() {
     this.held = false;
+    this.frameWaiters.length = 0;
     this.onPointer = () => {};
     this.leftPans = () => true;
     this.onTilesMoved = () => {};
@@ -370,9 +354,7 @@ export class Renderer {
     this.lockInput(false);
     this.drag = null;
     this.seenIds = null;
-    this.visGrid = null;
     this.visionKey = '';
-    this.explored.clear();
     this.post.u.uVisMode.value = 0;
     for (const [, b] of this.boxes) b.obj.visible = true;
     this.floatLayer.replaceChildren();
@@ -512,7 +494,6 @@ export class Renderer {
     const sc = this.sceneData;
     if (!sc) return;
     this.seenIds = seen;
-    this.visGrid = grid;
     const n = sc.w * sc.h;
     let img = this.visTex.image as { data: Uint8Array; width: number; height: number };
     if (img.width !== sc.w || img.height !== sc.h) {
@@ -521,15 +502,14 @@ export class Renderer {
       this.post.u.tVis.value = this.visTex;
       img = this.visTex.image as typeof img;
     }
+    // Alfa do terreno descarta o piso e a grama antes dos cálculos de material.
+    const terrain = this.groundU.tTiles.value;
+    const data = terrain.image.data as Uint8Array;
+    for (let i = 0; i < n; i++) data[i * 4 + 3] = grid && !grid[i] ? 255 : 0;
+    terrain.needsUpdate = true;
     const d = img.data;
     if (grid) {
-      let ex = this.explored.get(sc.id);
-      if (!ex || ex.length !== n) { ex = new Uint8Array(n); this.explored.set(sc.id, ex); }
-      // 0 nunca visto, 1 lembrança, 2 cinza, 3 penumbra, 4 normal
-      for (let i = 0; i < n; i++) {
-        if (grid[i]) ex[i] = 1;
-        d[i * 4] = (grid[i] ? grid[i] + 1 : ex[i]) * 60;
-      }
+      for (let i = 0; i < n; i++) d[i * 4] = grid[i] ? (grid[i] + 1) * 60 : 0;
       this.post.u.uVisMode.value = 1;
     } else {
       for (let i = 0; i < n; i++) d[i * 4] = light[i] * 60;
@@ -537,10 +517,15 @@ export class Renderer {
     }
     this.post.u.uMapSize.value.set(sc.w, sc.h);
     this.visTex.needsUpdate = true;
-    // baús e sacos: só depois de vistos
+    // Mantém as fontes de luz ativas mesmo quando a origem fica atrás de uma parede.
+    this.propGroup.children.forEach((obj, i) => {
+      const p = sc.props[i];
+      const visible = !grid || !!grid[p.y * sc.w + p.x];
+      obj.traverse(o => { if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) o.visible = visible; });
+    });
     for (const [, b] of this.boxes) {
       const x = Math.floor(b.obj.position.x), y = Math.floor(b.obj.position.z);
-      b.obj.visible = !grid || !!this.explored.get(sc.id)?.[y * sc.w + x];
+      b.obj.visible = !grid || !!grid[y * sc.w + x];
     }
   }
 
@@ -1210,7 +1195,7 @@ export class Renderer {
     let compiled = 0;
     const total = list.length + 1;
     let done = 0;
-    const report = () => loading.set((s) => ({ shaders: [done, total], programs: s.programs + compiled }));
+    const report = () => loading.set((s) => ({ shaders: [done, total * 2], programs: s.programs + compiled }));
     const collect = (o: THREE.Object3D | null) => {
       for (const p of programs) if (!known.has(p)) { known.add(p); pending.push(p); compiled++; if (o) fresh.set(o, true); }
     };
@@ -1247,7 +1232,7 @@ export class Renderer {
 
     // desenho de aquecimento: só os objetos que trouxeram programas novos, poucos por vez
     const objs = [...fresh.keys()];
-    if (objs.length || postFresh) loading.set({ shaders: [0, objs.length + 1] });
+    if (objs.length || postFresh) loading.set({ shaders: [objs.length + 1, 2 * (objs.length + 1)] });
     if (objs.length) await this.drawWarm(objs, stale);
     if (stale()) return;
     if (postFresh) this.post.render(this.elapsedScene, this.moon.shadow, this.camera.projectionMatrix.elements[5]);
@@ -1275,6 +1260,8 @@ export class Renderer {
     const lights: [THREE.Object3D, number][] = [];
     this.scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push([o, o.layers.mask]); });
     const camMask = this.camera.layers.mask;
+    // Só a primeira passada precisa gerar o mapa de sombras de 2048².
+    const autoShadow = gl.shadowMap.autoUpdate;
     const prev = gl.getRenderTarget();
     let done = 0;
     try {
@@ -1302,14 +1289,16 @@ export class Renderer {
         this.camera.layers.set(L);
         gl.setRenderTarget(rt);
         gl.render(this.scene, this.camera);
+        gl.shadowMap.autoUpdate = false;
         this.camera.layers.mask = camMask;
         for (const [l, m] of lights) l.layers.mask = m;
         for (let k = undo.length - 1; k >= 0; k--) undo[k]();
         done = Math.min(objs.length, i + WARM_DRAW);
-        loading.set({ shaders: [done, objs.length + 1] });
+        loading.set({ shaders: [objs.length + 1 + done, 2 * (objs.length + 1)] });
         await breathe();
       }
     } finally {
+      gl.shadowMap.autoUpdate = autoShadow;
       this.camera.layers.mask = camMask;
       for (const [l, m] of lights) l.layers.mask = m;
       gl.setRenderTarget(prev);
@@ -1402,6 +1391,11 @@ export class Renderer {
     const r = this.canvas.getBoundingClientRect();
     let tilesMoved = false;
     animateViews(this.views, dt, t);
+    for (const v of this.views.values()) {
+      const x = Math.floor(v.pos.x), y = Math.floor(v.pos.z);
+      if (x !== v.tile.x || y !== v.tile.y) { v.tile = { x, y }; tilesMoved = true; }
+    }
+    if (tilesMoved) this.onTilesMoved();
     // arremesso da magia de terra: só a figura sobe, o estado do jogo não muda
     for (const [id, y] of this.earthfx.lifts) { const v = this.views.get(id); if (v) v.fig.root.position.y += y; }
     this.strikeFrame(t);
@@ -1417,9 +1411,7 @@ export class Renderer {
       // fora da visão de quem joga: some (figura e nome)
       const seen = !teleporting && (!this.seenIds || this.seenIds.has(v.id));
       if (seen !== v.shown) this.showFigure(v, seen);
-      // entrou num quadrado novo: a visão é recalculada a partir daqui
-      const tx = Math.floor(v.pos.x), ty = Math.floor(v.pos.z);
-      if (tx !== v.tile.x || ty !== v.tile.y) { v.tile = { x: tx, y: ty }; tilesMoved = true; }
+      const { x: tx, y: ty } = v.tile;
       // O efeito acompanha a posição exibida, sem revelar criaturas ocultas.
       if (distance>0 && seen && !fig.dead && !v.tele && this.sceneData) {
         const water=this.sceneData.tiles[ty*this.sceneData.w+tx]==='w';
@@ -1439,7 +1431,7 @@ export class Renderer {
       v.label.classList.toggle('turn', this.view.currentTurnId === v.id);
     }
 
-    if (tilesMoved) this.onTilesMoved();
+
 
     // luzes que lançam a sombra própria do relevo (escolhidas no Rust)
     this.reliefLights.length = 0;

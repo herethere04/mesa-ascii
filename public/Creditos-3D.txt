@@ -143,3 +143,21 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Vegetação da clareira • bosque.glb
+Seleção de 14 modelos, com ajustes de escala, materiais e texturas, reunidos
+e comprimidos com glTF Transform, Meshopt e WebP.
+Licença das quatro coleções • CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+Gravel Rally tree pack (27 trees, 3 seasons) • deni_spa
+https://sketchfab.com/3d-models/gravel-rally-tree-pack-27-trees-3-seasons-65da19fc1a4449a988f8dbaf2513ae59
+
+PSX Autumn Trees - rocks - bushes • Seifert
+https://sketchfab.com/3d-models/psx-autumn-trees-rocks-bushes-edce69821506458a997b54dae4ceeaf7
+
+Low Poly Nature Pack | 1,000+ Game Assets • Mister Cheese
+https://sketchfab.com/3d-models/low-poly-nature-pack-1000-game-assets-26f3a37829f74e4a964e35aa4a2d1195
+
+Free Pack - Stylized Grass • PolyOne Studio
+https://sketchfab.com/3d-models/free-pack-stylized-grass-94d59aa1c7414a4c9fa2ea1646ab1758

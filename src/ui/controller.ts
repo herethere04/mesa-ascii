@@ -5,7 +5,7 @@ import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
 import { currentCombatant, moveLeft } from '../game/engine';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt, type Reach } from '../game/grid';
-import { canSee, lightGrid, partyVision, SEEN_GRAY, visionGrid } from '../game/vision';
+import { canSee, lightGrid, SEEN_GRAY, visionGrid } from '../game/vision';
 import { TELEPORT } from '../game/magia';
 import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
@@ -22,6 +22,8 @@ export function creatureAt(g: GameState, x: number, y: number) {
 }
 
 export function containerAt(g: GameState, x: number, y: number) {
+  const grid = screenVision(g);
+  if (grid && !grid[y * g.scenes[g.activeSceneId].w + x]) return;
   return Object.values(g.containers).find((b) => b.sceneId === g.activeSceneId && b.x === x && b.y === y);
 }
 
@@ -33,12 +35,12 @@ export function controllable(g: GameState, id: string) {
 
 export function myCreatures(g: GameState) {
   const k = app.get().playerKey;
-  return Object.values(g.creatures).filter((c) => c.ownerKey === k);
+  return k ? Object.values(g.creatures).filter((c) => c.ownerKey === k) : [];
 }
 
 // ------------------------------------------------------------------ luz e visão
 
-/** De quem são os olhos da tela: os personagens do jogador, ou a criatura escolhida pelo mestre. */
+/** De quem são os olhos da tela: o personagem ativo do jogador, ou a criatura escolhida pelo mestre. */
 export function viewers(g: GameState): Creature[] | null {
   const a = app.get();
   if (a.role === 'dm') {
@@ -47,12 +49,13 @@ export function viewers(g: GameState): Creature[] | null {
     return c && c.sceneId === g.activeSceneId ? [c] : null;
   }
   const mine = myCreatures(g).filter((c) => c.sceneId === g.activeSceneId && !c.dead);
-  return mine.length ? mine : null;
+  const active = mine.find(c => c.id === ui.get().selectedId) ?? mine[0];
+  return active ? [active] : [];
 }
 
 // Posição mostrada na tela (durante a animação de andar): a visão acompanha o passo a passo.
 let posOf: ((id: string) => { x: number; y: number } | null) | null = null;
-export function setDisplayPositions(fn: typeof posOf) { posOf = fn; }
+export function setDisplayPositions(fn: typeof posOf) { posOf = fn; visCache = null; }
 
 function displayState(g: GameState): { gd: GameState; sig: string } {
   if (!posOf) return { gd: g, sig: '' };
@@ -75,19 +78,20 @@ let visCache: { key: string; grid: Uint8Array | null; light: Uint8Array; seen: S
 function vision(g: GameState) {
   const vs = viewers(g);
   const { gd, sig } = displayState(g);
-  const key = `${g.rev}|${g.activeSceneId}|${vs?.map((c) => c.id).join(',') ?? 'livre'}|${sig}`;
+  const key = `${g.campaign.id}|${g.rev}|${g.activeSceneId}|${vs?.map((c) => c.id).join(',') ?? 'livre'}|${sig}`;
   if (visCache?.key !== key) {
     const light = lightGrid(gd, g.activeSceneId);
-    const dvs = vs?.map((c) => gd.creatures[c.id] ?? c) ?? null;
-    const grid = dvs ? partyVision(gd, dvs) : null;
+    const viewer = vs?.[0] && gd.creatures[vs[0].id];
+    // Só o mestre livre tem acesso irrestrito. Sem personagem ativo, a tela fica escura.
+    const grid = viewer ? visionGrid(gd, viewer, light) : vs === null ? null : new Uint8Array(light.length);
     let seen: Set<string> | null = null;
     // quem é percebido (sentido sísmico, percepção às cegas) aparece mesmo com o chão no escuro
-    if (grid && dvs) {
+    if (grid) {
       seen = new Set();
       const sc = gd.scenes[g.activeSceneId];
       for (const c of Object.values(gd.creatures)) {
         if (c.sceneId !== sc.id) continue;
-        if (dvs.some((v) => v.id === c.id || canSee(gd, v, c, light))) {
+        if (viewer && canSee(gd, viewer, c, light)) {
           seen.add(c.id);
           grid[c.y * sc.w + c.x] = Math.max(grid[c.y * sc.w + c.x], SEEN_GRAY);
         }
@@ -118,7 +122,6 @@ export function applyVision(r: Renderer) {
 export function visibleToMe(g: GameState, c: Creature): boolean {
   const v = vision(g);
   if (!v.seen) return true;
-  if (c.ownerKey && c.ownerKey === app.get().playerKey) return true;
   return v.seen.has(c.id);
 }
 
@@ -207,10 +210,10 @@ export function updateView(r: Renderer) {
     for (const p of lp.cells) cost[p.y * sc.w + p.x] = 1;
     v.reach = cost; v.reachMax = 1; v.path = null; v.targetCell = null;
   }
-  // névoa de guerra: jogador vê só o que os personagens dele veem; mestre vê tudo (com a luz marcada)
+  // névoa de guerra: jogador vê só o que o personagem ativo vê; mestre vê tudo (com a luz marcada)
   applyVision(r);
   // câmera: jogador segue o próprio personagem; mestre tem câmera livre
-  const follow = v.isDm ? null : (sel && controllable(g, sel.id) && sel.sceneId === g.activeSceneId ? sel : viewers(g)?.[0] ?? null);
+  const follow = v.isDm ? null : viewers(g)?.[0] ?? null;
   r.setFollow(follow?.id ?? null);
   r.setOverlay();
 }

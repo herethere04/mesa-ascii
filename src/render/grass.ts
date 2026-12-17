@@ -48,9 +48,13 @@ function grassMaterial(u: GroundUniforms) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('void main() {', 'attribute float aH;\nvarying float vH;\nvarying vec3 vWPos;\nuniform float uTime;\nvoid main() {')
+      .replace('void main() {', 'attribute float aH;\nvarying float vH;\nvarying vec3 vWPos;\nuniform float uTime; uniform highp sampler2D tTiles;\nvoid main() {')
       .replace('#include <project_vertex>', `
         vec4 wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        if (texelFetch(tTiles, ivec2(floor(instanceMatrix[3].xz)), 0).a > 0.5) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          return;
+        }
         vH = aH;
         // vento: ondas largas (rajadas) + tremor de cada folha; a ponta mexe mais
         float gust = 0.5 + 0.5 * sin(uTime * 0.55 + wp.x * 0.18 - wp.z * 0.11);

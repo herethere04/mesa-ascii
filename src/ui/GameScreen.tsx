@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { app, shownEvents, shownGame, stage, ui, useStore } from '../store';
 import { takeRenderer, type Renderer } from '../render/Renderer';
-import { LoadProgress } from './Loading';
+import { LoadingScreen } from './Loading';
 import { afterPaint } from './hooks';
 import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
 import { DiceStage, TurnBanner } from './DiceStage';
@@ -16,7 +16,7 @@ export function GameScreen() {
   const [ready, setReady] = useState(false);
   // véu de carregamento: cobre a cena enquanto ela é montada, os shaders compilam e as texturas chegam
   // (sem ele a página parecia travada e o mapa aparecia com cores provisórias)
-  const [veil, setVeil] = useState({ on: true, text: 'acendendo as tochas…' });
+  const [veil, setVeil] = useState<{ on: boolean; text: string; failed?: boolean }>({ on: true, text: 'Preparando a mesa…' });
   const role = useStore(app, (s) => s.role);
   const panel = useStore(ui, (s) => s.panel);
   const lootId = useStore(ui, (s) => s.lootId);
@@ -28,15 +28,23 @@ export function GameScreen() {
     let dead = false;
     let stop: (() => void) | null = null;
     // espera o véu chegar à tela: montar a cena segura a página por um instante
-    afterPaint(() => { if (!dead) stop = start(el); });
-    return () => { dead = true; stop?.(); };
+    let renderer: Renderer | undefined;
+    async function prepare(container: HTMLElement) {
+      if (dead) return;
+      renderer = takeRenderer(container);
+      renderer.hold(true);
+      await renderer.assetsReady;
+      if (!dead) stop = start(renderer);
+    }
+    afterPaint(() => void prepare(el).catch(e => {
+      if (dead) return;
+      console.error(e);
+      setVeil({ on: true, failed: true, text: 'Falha ao preparar a mesa. Recarregue a página.' });
+    }));
+    return () => { dead = true; if (stop) stop(); else renderer?.detach(); };
   }, []);
 
-  function start(el: HTMLDivElement) {
-    // o mesmo renderizador do menu: o que ele já preparou (shaders, texturas, relevo) vale aqui
-    const r = takeRenderer(el);
-    // coberta pelo véu: sem quadros até a cena estar pronta (desenhar antes só atrasa o preparo)
-    r.hold(true);
+  function start(r: Renderer) {
     rRef.current = r;
     (window as unknown as { __r: Renderer }).__r = r;
     let shown = false;
@@ -62,14 +70,15 @@ export function GameScreen() {
       if (builtScene !== null && g.activeSceneId !== builtScene) {
         switching = true;
         setVeil({ on: true, text: 'preparando o mapa…' });
-        setTimeout(() => { if (switching && rRef.current === r) r.hold(true); }, 200);
-        setTimeout(() => afterPaint(() => {
+        r.hold(true);
+        shown = false;
+        afterPaint(() => {
           if (rRef.current !== r) return;
           switching = false;
           builtScene = shownGame()?.activeSceneId ?? builtScene;
           sync();
           r.warm().then(lift);
-        }), 220);
+        });
         return;
       }
       builtScene = g.activeSceneId;
@@ -77,8 +86,7 @@ export function GameScreen() {
       updateView(r);
     };
     sync();
-    // shaders da cena, depois texturas e modelos (que trazem materiais novos), e os shaders de novo
-    r.warm().then(() => r.assetsReady).then(() => r.warm()).then(lift);
+    void r.warm().then(lift);
     // foca no meu personagem
     const g = shownGame();
     if (g) {
@@ -127,6 +135,7 @@ export function GameScreen() {
     let wasSheet = false;
     const un7 = ui.subscribe(() => { const on = ui.get().panel === 'sheet'; if (on !== wasSheet) { wasSheet = on; r.lockInput(on); } });
     const onKey = (e: KeyboardEvent) => {
+      if (!shown) return;
       if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
       const k = e.key.toLowerCase();
       const u = ui.get();
@@ -158,7 +167,7 @@ export function GameScreen() {
   return (
     <div className="game">
       <div className="viewport" ref={host} />
-      <div className={`loading-veil ${veil.on ? '' : 'done'}`}>{veil.on && <LoadProgress title={veil.text} />}</div>
+      {veil.on && <LoadingScreen title={veil.text} progress={!veil.failed} failed={veil.failed} />}
       {ready && rRef.current && (
         <>
           <TopBar renderer={rRef.current} />

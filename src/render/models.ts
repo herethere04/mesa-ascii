@@ -8,7 +8,7 @@ import { loading } from './loading';
 import { loadCharacterModels } from './characterModels';
 import { CHARACTER_VISUALS } from '../game/visuals';
 
-// Modelos prontos (Poly Haven, CC0), comprimidos com gltf-transform (meshopt + webp 512).
+// Rochas do Poly Haven e vegetação dos pacotes em public/Creditos-3D.txt.
 // Carregam em segundo plano; até chegarem, os objetos usam os modelos procedurais de builders.ts.
 // Cada peça vira uma geometria centrada no chão (base em y = 0) com o material já escrevendo gInfo.
 
@@ -20,6 +20,60 @@ type Kind = 'rock';
 const SOURCES: Record<Kind, { files: string[]; mat: number }> = {
   rock: { files: ['rock_moss_set_01', 'rock_moss_set_02'], mat: MAT.stone },
 };
+
+// Um só GLB com peças selecionadas e comprimidas. Copa e tronco mantêm
+// a mesma origem. As cópias compartilham geometria e material na GPU.
+const forest = new Map<string, THREE.Group>();
+async function loadForest(loader: GLTFLoader) {
+  const { scene } = await loader.loadAsync(url('bosque'));
+  for (const node of [...scene.children]) {
+    const group = new THREE.Group();
+    const name = node.name;
+    group.add(node);
+    const box = new THREE.Box3().setFromObject(group);
+    const center = box.getCenter(new THREE.Vector3());
+    node.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+    const size = box.getSize(new THREE.Vector3());
+    group.scale.setScalar(1 / Math.max(size.y, size.x, size.z, .001));
+    group.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.castShadow = o.receiveShadow = true;
+      const mat = o.material as THREE.MeshStandardMaterial;
+      if (!mat.userData.adopted) {
+        adopt(mat, name === 'stone' ? MAT.stone : MAT.foliage);
+        mat.userData.adopted = true;
+      }
+    });
+    forest.set(name, group);
+  }
+}
+
+export function forestProp(kind: string, seed: number): THREE.Group | null {
+  if (!forest.size || !['tree', 'rock', 'cypress'].includes(kind)) return null;
+  seed = Math.abs(seed);
+  const pick = (names: string[]) => names[seed % names.length];
+  const name = kind === 'tree' ? pick(['oak', 'autumn', 'birch'])
+    : kind === 'cypress' ? pick(['spruce', 'pine', 'fir'])
+    : kind === 'rock' && seed % 3 === 0 ? 'stone' : null;
+  if (!name) return null;
+  const base = forest.get(name)?.clone();
+  if (!base) return null;
+  const group = new THREE.Group();
+  base.scale.multiplyScalar(kind === 'rock' ? .92 : kind === 'tree' ? 2.8 : 3.5);
+  group.add(base);
+  const add = (key: string, size: number, x: number, z: number) => {
+    const obj = forest.get(key)?.clone();
+    if (!obj) return;
+    obj.scale.multiplyScalar(size);
+    obj.position.set(x, 0, z);
+    obj.rotation.y = seed * 1.73;
+    obj.traverse(o => { o.castShadow = false; });
+    group.add(obj);
+  };
+  add(pick(['tuft', 'grass', 'meadow', 'grass']), .6, .26, .23);
+  if (kind !== 'rock') add(pick(['bush', 'fern', 'scrub', 'mushrooms', 'fern']), .64, -.31, -.12);
+  return group;
+}
 
 const lib: Partial<Record<Kind, Piece[]>> = {};
 let state: 'idle' | 'loading' | 'ready' = 'idle';
@@ -39,7 +93,7 @@ export function loadModels(cb: () => void) {
   state = 'loading';
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const total = (Object.keys(SOURCES) as Kind[]).reduce((a, k) => a + SOURCES[k].files.length, 0);
-  loading.set({ models: [0, total + CHARACTER_VISUALS.length] });
+  loading.set({ models: [0, total + 1 + CHARACTER_VISUALS.length] });
   const onModelSettled = () => loading.set((s) => ({ models: [s.models[0] + 1, s.models[1]] }));
   const jobs = (Object.keys(SOURCES) as Kind[]).flatMap((k) => SOURCES[k].files.map(async (f) => {
     const u = url(f);
@@ -73,7 +127,7 @@ export function loadModels(cb: () => void) {
       out.push({ geo, far, mat, size: geo.boundingBox!.getSize(new THREE.Vector3()) });
     });
   }).map((p) => p.finally(onModelSettled)));
-  Promise.allSettled([...jobs, loadCharacterModels(onModelSettled)]).then((r) => {
+  Promise.allSettled([...jobs, loadForest(loader).finally(onModelSettled), loadCharacterModels(onModelSettled)]).then((r) => {
     r.forEach((x) => { if (x.status === 'rejected') console.warn('modelo 3D não carregou', x.reason); });
     state = 'ready';
     waiters.splice(0).forEach((f) => f());

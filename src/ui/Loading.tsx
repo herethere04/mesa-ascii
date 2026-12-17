@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { loading, loadSummary, type LoadState } from '../render/loading';
 
@@ -13,40 +13,42 @@ function detail(s: LoadState) {
   return out.join(' · ');
 }
 
-/**
- * Progresso do preparo da cena 3D (texturas, relevo, modelos e shaders).
- * Completo: bloco central do véu da mesa. Compacto: indicador discreto no canto do menu,
- * que aparece enquanto o fundo prepara (e em preparos longos depois, ao trocar de lugar).
- */
-export function LoadProgress({ compact = false, hidden = false, title }: { compact?: boolean; hidden?: boolean; title?: string }) {
-  const s = useStore(loading, (x) => x);
-  const { label, frac } = loadSummary(s);
-  // no menu, um preparo curto (tudo já compilado) não chega a piscar o indicador
-  const [late, setLate] = useState(false);
+
+/** O diálogo nativo cobre inclusive os painéis e impede interações sob o véu. */
+export function LoadingScreen({ title, progress = false, failed = false }: { title: string; progress?: boolean; failed?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (!compact || !s.warming) { setLate(false); return; }
-    const t = setTimeout(() => setLate(true), 600);
-    return () => clearTimeout(t);
-  }, [compact, s.warming]);
-  const on = !compact || !hidden || late;
-  // a barra nunca anda para trás enquanto o mesmo carregamento está na tela
-  const top = useRef(0);
-  top.current = on ? Math.max(top.current, frac) : 0;
-  const pct = `${Math.round(top.current * 100)}%`;
-  if (compact) {
-    return (
-      <div className={'load-mini' + (on ? ' on' : '')} aria-hidden={!on}>
-        <div className="load-bar"><i style={{ width: pct }} /></div>
-        <span>{label}</span>
-      </div>
-    );
-  }
+    const timer = setTimeout(() => setSlow(true), 45000);
+    return () => clearTimeout(timer);
+  }, []);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
   return (
-    <div className="load-box" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(top.current * 100)}>
-      {title && <div className="load-title">{title}</div>}
-      <div className="load-bar"><i style={{ width: pct }} /></div>
-      <div className="load-step">{label}</div>
-      <div className="load-detail">{detail(s)}</div>
-    </div>
+    <dialog ref={ref} className="loading-veil" aria-label={title} onCancel={e => e.preventDefault()}>
+      <div className="load-box">
+        <div className="load-brand">Mesa Sombria</div>
+        <div className="load-title" role="status">{title}</div>
+        {!failed && (progress ? <Progress /> : <div className="load-bar pending"><i /></div>)}
+        {(slow || failed) && <button onClick={() => location.reload()}>Recarregar página</button>}
+      </div>
+    </dialog>
   );
+}
+
+function Progress() {
+  const state = useStore(loading, x => x);
+  const { label, frac } = loadSummary(state);
+  const top = useRef(0);
+  top.current = Math.max(top.current, Math.min(99, Math.round(frac * 100)));
+  return <>
+    <div className="load-bar" role="progressbar" aria-label="Preparação da cena" aria-valuenow={top.current}>
+      <i style={{ width: top.current + '%' }} />
+    </div>
+    <div className="load-step">{label}</div>
+    <div className="load-detail">{detail(state)}</div>
+  </>;
 }

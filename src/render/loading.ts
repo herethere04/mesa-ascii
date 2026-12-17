@@ -27,7 +27,7 @@ const part = ([d, t]: [number, number]) => (t > 0 ? Math.min(1, d / t) : 0);
 /** Etapa atual em texto e a fração geral (0–1) do preparo, para a barra. */
 export function loadSummary(s: LoadState): { label: string; frac: number } {
   const assets = (part(s.tex) + part(s.relief) + part(s.models)) / 3;
-  const shaders = s.warming ? part(s.shaders) : 1;
+  const shaders = s.warming ? part(s.shaders) : 0;
   const frac = 0.45 * assets + 0.55 * shaders;
   const stages: [string, [number, number]][] = [['baixando texturas', s.tex], ['esculpindo o relevo', s.relief], ['trazendo os modelos', s.models]];
   const busy = stages.find(([, [d, t]]) => t > 0 && d < t);

@@ -7,7 +7,7 @@
     <!-- tela de carregamento enquanto o jogo baixa (o React a troca pela tela de verdade) -->
     <style>
       html, body { margin: 0; height: 100%; background: #060505; }
-      .boot { height: 100%; display: grid; place-items: center; align-content: center; gap: 18px; font-family: "Palatino Linotype", "Book Antiqua", Palatino, Garamond, Georgia, serif; text-transform: uppercase; }
+      .boot { position: fixed; inset: 0; text-align: center; display: grid; place-items: center; align-content: center; gap: 18px; font-family: "Palatino Linotype", "Book Antiqua", Palatino, Garamond, Georgia, serif; text-transform: uppercase; }
       .boot b { font-weight: normal; font-size: 30px; letter-spacing: 0.3em; color: #c9a35a; }
       .boot i { font-style: normal; font-size: 12px; letter-spacing: 0.25em; color: #8c7a5a; animation: bootpulse 1.6s ease-in-out infinite; }
       .boot s { display: block; width: 160px; height: 2px; background: #1c1512; overflow: hidden; text-decoration: none; }

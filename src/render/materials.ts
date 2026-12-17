@@ -179,6 +179,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec2 p = vWPos.xz;
+          if (texelFetch(tTiles, ivec2(floor(p)), 0).a > 0.5) discard;
           vec2 jit = (vec2(fbm(p * 1.3), fbm(p * 1.3 + 17.1)) - 0.5) * 0.55;
           float t = tileAt(p + jit);
           float tExact = tileAt(p);

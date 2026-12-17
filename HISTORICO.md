@@ -84,7 +84,7 @@ npm run build      # checagem de tipos + build de produção em dist/
   Restaurações, Revivificar/Ressurreição, Palavra de Poder Matar, destruições prontas para o próximo acerto.
 - Ferramentas do mestre com imagens: terreno com amostra da textura real, objetos/baú/criatura com miniatura do
   próprio modelo 3D (`render/portrait.ts`); as opções da ferramenta abrem numa caixa ao lado.
-- Telas de carregamento: no site (enquanto o jogo baixa), no menu (cena do fundo surge quando pronta), ao abrir a
+- Telas de carregamento: no site (enquanto o jogo baixa), no menu com masmorra fixa, ao abrir a
   mesa e ao trocar de mapa; os shaders compilam em paralelo (`Renderer.warm`) com a tela coberta.
 - Armas: proficiência pela classe e raça (sem ela, o ataque não soma o bônus de proficiência; aviso na barra e no
   inventário); Combater com Duas Armas (armas leves, ação bônus, sem atributo no dano) e talento Ambidestro
@@ -111,7 +111,7 @@ npm run build      # checagem de tipos + build de produção em dist/
 - Luz e visão (Livro do Jogador): luz plena, penumbra e escuridão por cena, tochas/braseiros do cenário e
   luzes carregadas (tocha, lanterna, lâmpada, vela, Luz, Criar Chamas); sentidos por criatura (visão no
   escuro da raça, percepção às cegas, visão verdadeira, sentido sísmico do bestiário). Jogador vê só o que
-  os personagens dele enxergam (névoa de guerra, lembrança do explorado, visão no escuro em cinza);
+  o personagem ativo enxerga (névoa de guerra sem memória, visão no escuro em cinza);
   atacar quem não se vê dá desvantagem e ser atacado por quem não se vê dá vantagem.
 - Combate pela barra de ações do painel de baixo (Atacar, Truques, Magias, Ação bônus, Ações, Itens,
   Mãos): cada botão lista o que dá para usar agora e depois os alvos ao alcance. Magias no motor
@@ -142,6 +142,7 @@ transmite o novo `GameState` → todos re-renderizam.
 ## Decisões
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-17 | Masmorra 3D fixa no menu | O menu desenha um cenário simples sem carregar a campanha. A cena só aparece após o primeiro quadro real. |
 | 2026-12-03 | Vite + React + TypeScript + Three.js + PeerJS | Roda no navegador, sem instalar nada; P2P dispensa servidor pago. |
 | 2026-12-03 | Host autoritativo | Evita trapaça e conflito de estado: só o mestre aplica regras. |
 | 2026-12-03 | ASCII como pós-processo sobre 3D real (MRT) | Cada material escreve normal + id + flags; o shader escolhe o "alfabeto" por superfície, como nos vídeos. |
@@ -240,6 +241,18 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-17: personagens, visão individual e masmorra do menu
+- Os cinco GLBs receberam cores mais sólidas. A elfa tem botas e grevas articuladas independentes da capa e passada reduzida na animação Rust e TS. O pistoleiro tem aba de chapéu com UV própria.
+- A visão acompanha a casa exibida do personagem ativo e respeita os sentidos da ficha, iluminação e obstáculos. Sem personagem vivo na cena a visão do jogador é vazia. O mestre mantém visão livre ou pode assumir uma perspectiva.
+- O piso e a grama descartam áreas ocultas antes do acabamento. Baús, objetos e figuras somem fora de visão. No Chrome foram testados alcance, troca de personagem, passo, parede, cegueira e mestre.
+- O menu desenha uma masmorra 3D independente com câmera fixa ao abrir e ao redimensionar. A campanha só entra no renderizador da mesa ao jogar.
+
+### 2026-12-17: vegetação, abertura e troca de lugar
+- A clareira usa 14 peças dos quatro pacotes em bosque.glb (683 KB). Árvores, coníferas e pedras recebem variações e plantas de cobertura conforme a posição. As peças compartilham malhas e materiais. Créditos em public/Creditos-3D.txt.
+- Os menus de cada papel são módulos sob demanda.
+- O carregamento cobre toda a janela até o primeiro quadro. A mesa espera modelos e texturas antes de montar a cena uma única vez.
+- Conferidos no Chrome os menus, a prévia, a abertura direta da campanha de demonstração e a passagem da clareira para o templo.
 
 ### 2026-12-17: acabamento das miniaturas e entradas simultâneas
 - Retirados o brilho de recorte e as fibras procedurais das cinco miniaturas pintadas. Reduzidos reflexos e realces já presentes nas texturas das capas.

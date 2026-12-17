@@ -49,9 +49,9 @@ h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.15em; color: var(--gold
 
 /* ---------------------------------------------------------------- menu */
 .menu { position: relative; height: 100%; }
-.menu-bg { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
-.menu-bg.on { opacity: 1; }
-.menu-bg canvas { display: block; }
+.menu-bg { position: absolute; inset: 0; overflow: hidden; background: #100b09; }
+.menu-bg canvas { display: block; width: 100%; height: 100%; }
+.menu-bg::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 70% 48%, transparent 18%, #06060a66 65%, #040306de); }
 .menu-panel {
   position: absolute; left: 4vw; top: 50%; transform: translateY(-50%); width: min(560px, 92vw); max-height: 94vh; overflow: auto;
   background: var(--panel); border: 1px solid var(--line); padding: 18px 22px; backdrop-filter: blur(3px);
@@ -1003,13 +1003,15 @@ button.wide { width: 100%; margin-top: 6px; }
 .ic-img { width: 1.7em; height: 1.7em; object-fit: contain; vertical-align: middle; margin: -0.3em 0.1em -0.25em 0; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
 .ic-img.coin { width: 1.25em; height: 1.25em; margin: -0.15em 0 -0.1em 0.1em; }
 .ic-glyph { display: inline-block; min-width: 1.2em; text-align: center; }
-/* véu enquanto texturas e modelos carregam (some com um esmaecer) */
-.loading-veil { position: absolute; inset: 0; z-index: 3; background: #050404; display: grid; place-items: center; pointer-events: none; transition: opacity 0.2s ease; }
-.loading-veil.done { opacity: 0; transition-duration: 0.9s; }
-@keyframes veilpulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-
-/* progresso do preparo da cena (véu da mesa e indicador do menu) */
-.loading-veil { background: radial-gradient(ellipse at 50% 46%, #120c0a 0%, #050404 62%); }
+/* Carregamento em tela cheia desde a abertura até o primeiro quadro. */
+.loading-veil { position: fixed; inset: 0; padding: 0; margin: 0; border: 0; max-width: none; max-height: none;
+  width: 100%; height: 100%; background: radial-gradient(ellipse at 50% 46%, #1e110d, #060505 66%); color: var(--gold); }
+.loading-veil[open] { display: grid; place-items: center; }
+.loading-veil::backdrop { background: #060505; }
+.load-brand { text-transform: uppercase; font: 26px var(--serif); letter-spacing: .22em; margin-bottom: 10px; }
+.load-bar.pending { overflow: hidden; }
+.load-bar.pending i { width: 40%; animation: bootbar 1.4s ease-in-out infinite; }
+@keyframes veilpulse { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
 .load-box { display: grid; justify-items: center; gap: 12px; width: min(380px, 80vw); text-align: center; }
 .load-title { color: #b8945a; font-family: var(--serif); font-size: 15px; letter-spacing: 0.32em; text-transform: uppercase; text-shadow: 0 0 14px rgba(201, 163, 90, 0.25); }
 .load-bar { position: relative; width: 100%; height: 3px; background: #1a1210; box-shadow: inset 0 0 0 1px #261b16; overflow: hidden; }
@@ -1019,14 +1021,7 @@ button.wide { width: 100%; margin-top: 6px; }
 }
 .load-bar i::after { content: ""; position: absolute; right: -2px; top: -3px; width: 6px; height: 9px; background: radial-gradient(circle, rgba(255, 214, 140, 0.95), rgba(255, 140, 60, 0) 70%); animation: veilpulse 1.2s ease-in-out infinite; }
 .load-step { color: #9c8761; font-family: var(--serif); font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase; animation: veilpulse 1.8s ease-in-out infinite; }
-.load-detail { color: #5c5040; font-size: 10.5px; letter-spacing: 0.08em; min-height: 1.4em; }
-.load-mini {
-  position: absolute; right: 22px; bottom: 18px; z-index: 2; width: 230px; display: grid; gap: 6px; justify-items: end;
-  pointer-events: none; opacity: 0; transition: opacity 0.6s ease;
-}
-.load-mini.on { opacity: 0.85; }
-.load-mini .load-bar { height: 2px; }
-.load-mini span { color: #7a6a50; font-family: var(--serif); font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; }
+.load-detail { color: #ad9471; font-size: 11px; letter-spacing: 0.08em; min-height: 1.4em; }
 
 /* ---------------------------------------------------------------- inventário: botão de fechar */
 .w3-x { position: absolute; top: 10px; right: 12px; width: 30px; height: 30px; padding: 0; border: 1px solid var(--w3-line2); border-radius: 50%; background: rgba(0, 0, 0, 0.45); z-index: 2; }

@@ -82,6 +82,7 @@ export function animateFigure(fig: Figure, m: Motion, dt: number, t: number, dis
     fig.cape.rotation.x = 0.055 + 0.035 * breath + w*(0.32+0.047*Math.sin(phase*12.566));
     fig.cape.rotation.z = -turn*0.1 + 0.022*Math.sin(t*2+m.seed*8);
   }
+  fitDress(fig);
   return w * Math.max(0, sample(clips.jog,phase,8)-0.74) * 0.29;
 }
 
@@ -104,5 +105,14 @@ export function applyPose(fig: Figure, m: Motion, out: Float64Array, base: numbe
     fig.elbows[i].rotation.x = out[base + j + 3];
     fig.arms[i].rotation.y = out[base + j + 4];
   }
+  fitDress(fig);
   return out[base + 5];
+}
+
+// Limita a passada sob a saia longa nos dois caminhos de animação.
+function fitDress(fig: Figure) {
+  if (!fig.longDress) return;
+  if (fig.cape) fig.cape.rotation.x *= 0.48;
+  for (const leg of fig.legs) leg.rotation.x *= 0.68;
+  for (const knee of fig.knees) knee.rotation.x *= 0.68;
 }
