@@ -521,3 +521,4 @@ console.log('Prioridade de uso grátis, espaço normal e pacto, incluindo fichas
   assert.ok(Math.abs(r[0] * 2 * Math.PI - Math.round(r[0] * 2 * Math.PI)) < 1e-9 && r[3] === 64 + 4);
 }
 console.log('Relevo das texturas: altura, profundidade, qualidade e contorno OK');
+await import('./sabaath.mjs');

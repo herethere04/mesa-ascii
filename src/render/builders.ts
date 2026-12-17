@@ -431,6 +431,8 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
   F.body.add(model);
   F.dispose = () => disposeCharacterModel(model);
   const bone = (name: string) => model.getObjectByName(name)!;
+  // joint transfere os braços para F.body. Guarde as mãos antes de removê-las do modelo.
+  if (c.look.model === '06-lord-black-sabaath') F.gauntlets = [bone('HandL'), bone('HandR')];
   const shieldOffset = Math.abs(bone('HandL').position.x) * 0.5;
   const z = new THREE.Vector3(0, 0, 1);
   for (const [suffix, side] of [['L', 1], ['R', -1]] as const) {
@@ -458,7 +460,6 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
     F.legs.push(bone('Leg' + suffix));
     F.knees.push(bone('Knee' + suffix));
   }
-  if (c.look.model === '06-lord-black-sabaath') F.gauntlets = [bone('HandL'), bone('HandR')];
   F.head = bone('Head');
   F.longDress = c.look?.model === '03-elfa-solar';
   F.cape = bone('Cape');

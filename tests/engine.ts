@@ -24,3 +24,4 @@ export { leapCells, threatened, checkmateVictims } from '../src/game/tabuleiro';
 export { areaVictims } from '../src/game/magia';
 export * from '../src/game/magia';
 export { SPELLS } from '../src/game/dnd/dados';
+export { loadCharacterModels } from '../src/render/characterModels';
