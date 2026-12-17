@@ -26,6 +26,16 @@ for (const inCombat of [false, true]) {
   if (inCombat) {
     const support = fig.twoHandedWeapon.localToWorld(new engine.Vector3(0, -0.092, 0));
     assert.ok(left.distanceTo(support) < 0.001);
+    for (const facing of [0, Math.PI / 2, -Math.PI / 3]) {
+      fig.root.rotation.y = view.facing = facing;
+      engine.animateViews(new Map([['sabaath', view]]), 1 / 60, 1);
+      fig.root.updateMatrixWorld(true);
+      const local = point => fig.root.worldToLocal(point.getWorldPosition(new engine.Vector3()));
+      const grip = local(fig.grip);
+      const tip = local(fig.tip);
+      assert.ok(Math.abs(grip.x) < 0.01 && Math.abs(tip.x) < 0.01);
+      assert.ok(tip.z > grip.z && tip.y > grip.y);
+    }
   } else {
     assert.ok(right.y > 1.1 && left.y < 0.7);
   }

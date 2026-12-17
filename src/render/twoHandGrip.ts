@@ -3,7 +3,7 @@ import type { Figure } from './builders';
 
 const axis = new Vector3(0, 1, 0);
 const gripSpacing = 0.092;
-const guardPosition = new Vector3(-0.018, 0.764, 0.29);
+const guardPosition = new Vector3(0, 0.764, 0.29);
 const carryPosition = new Vector3(-0.271, 1.15, 0.081);
 
 // O eixo Y percorre o cabo. X é a largura da lâmina, com o gume para cima.
@@ -12,7 +12,8 @@ function bladeAngle(y: Vector3) {
   const z = new Vector3().crossVectors(new Vector3(0, 1, 0), y).normalize();
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(z), y, z));
 }
-const guardAngle = bladeAngle(new Vector3(-0.76, 0.39, 1));
+// Guarda alinhada ao eixo frontal local (+Z), com elevação de 17 graus.
+const guardAngle = bladeAngle(new Vector3(0, 0.31, 1));
 const carryAngle = bladeAngle(new Vector3(0.77, -0.19, -0.72));
 const supportPalm = new Quaternion().setFromEuler(new Euler(-0.50, 0, 0.32));
 
