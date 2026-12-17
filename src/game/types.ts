@@ -36,6 +36,8 @@ export interface ItemDef {
   // armas
   damage?: string;
   damageType?: string;
+  /** Empunhar exige os dois espaços de mão vazios, sem troca automática. */
+  requiresFreeHands?: boolean;
   props?: ('finesse' | 'light' | 'heavy' | 'twoHanded' | 'ranged' | 'thrown' | 'reach' | 'versatile')[];
   range?: number; // em quadrados (alcance normal)
   // armaduras

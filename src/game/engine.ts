@@ -1263,6 +1263,13 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       // em que lugar vai: armas podem ir em qualquer mão; escudo só na esquerda; duas mãos ocupa as duas
       let slot: Slot = d.slot;
       const hand = slot === 'mainHand' || slot === 'offHand';
+      if (d.requiresFreeHands && (c.equipment.mainHand || c.equipment.offHand ||
+        (c.light && LIGHT_SOURCES[c.light]?.item) || (intent.slot && intent.slot !== 'mainHand'))) {
+        return fail(`${d.name} exige as duas mãos livres.`);
+      }
+      if (hand && item(c.equipment.mainHand)?.requiresFreeHands) {
+        return fail('Guarde a arma de duas mãos antes de equipar outro item nas mãos.');
+      }
       if (hand && intent.slot) {
         if (d.armor?.kind === 'shield' && intent.slot === 'mainHand') return fail('O escudo vai no braço esquerdo.');
         if (d.props?.includes('twoHanded') && intent.slot === 'offHand') return fail(`${d.name} precisa das duas mãos.`);
@@ -1285,7 +1292,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       // a mão esquerda que segura a tocha acesa larga a luz para pegar outra coisa
       if (slot === 'offHand' && c.light && LIGHT_SOURCES[c.light]?.item) c.light = undefined;
       c.equipment[slot] = it;
-      log(s, 'system', `${c.name} ${hand ? `empunhou ${d.name} na mão ${slot === 'mainHand' ? 'direita' : 'esquerda'}` : `equipou ${d.name}`}.`);
+      log(s, 'system', `${c.name} ${d.requiresFreeHands ? `empunhou ${d.name} com as duas mãos` : hand ? `empunhou ${d.name} na mão ${slot === 'mainHand' ? 'direita' : 'esquerda'}` : `equipou ${d.name}`}.`);
       // item que exige sintonização: começa o descanso de sintonização assim que vai para o corpo
       if (d.attune && !isAttuned(c, it.uid)) {
         const why = inCombat(s, c.id) ? 'em combate não dá para sintonizar' : attuneBlock(c, it);
@@ -2232,6 +2239,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       }
       const src = LIGHT_SOURCES[intent.source];
       if (!src) return fail('Fonte de luz desconhecida.');
+      if (src.item && item(c.equipment.mainHand)?.requiresFreeHands) return fail('Guarde a arma de duas mãos para segurar a luz.');
       if (!ctx.isDm && !lightOptions(c).includes(intent.source)) return fail(src.item ? `${c.name} não tem ${ITEMS[src.item]?.name ?? src.name}.` : `${c.name} não conhece o truque ${src.name}.`);
       c.light = intent.source;
       log(s, 'system', `${c.name} acende ${src.name.toLowerCase()}: luz plena em ${(src.bright * 0.3).toLocaleString('pt-BR')} m e penumbra por mais ${(src.dim * 0.3).toLocaleString('pt-BR')} m.`);

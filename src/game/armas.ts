@@ -7,7 +7,7 @@ import { ITEMS } from './items';
 
 export const SIMPLE_WEAPONS = ['club', 'dagger', 'greatclub', 'handaxe', 'javelin', 'light_hammer', 'mace', 'quarterstaff', 'sickle', 'spear', 'light_crossbow', 'dart', 'shortbow', 'sling'];
 export const SIMPLE_RANGED = ['light_crossbow', 'dart', 'shortbow', 'sling'];
-export const MARTIAL_WEAPONS = ['battleaxe', 'flail', 'glaive', 'greataxe', 'greatsword', 'halberd', 'lance', 'longsword', 'maul', 'morningstar', 'pike', 'rapier', 'scimitar', 'shortsword', 'trident', 'war_pick', 'warhammer', 'whip', 'blowgun', 'hand_crossbow', 'heavy_crossbow', 'longbow', 'net'];
+export const MARTIAL_WEAPONS = ['battleaxe', 'flail', 'glaive', 'greataxe', 'greatsword', 'halberd', 'lance', 'longsword', 'maul', 'morningstar', 'pike', 'rapier', 'scimitar', 'shortsword', 'trident', 'war_pick', 'warhammer', 'whip', 'blowgun', 'hand_crossbow', 'heavy_crossbow', 'longbow', 'net', 'colossal_sword'];
 export const MARTIAL_RANGED = ['blowgun', 'hand_crossbow', 'heavy_crossbow', 'longbow', 'net'];
 
 /** Nome (no plural, como nas listas de proficiência) de cada arma. */

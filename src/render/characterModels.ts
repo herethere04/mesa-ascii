@@ -4,17 +4,42 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHARACTER_VISUALS, type CharacterVisualId } from '../game/visuals';
 import { MAT } from './glyphs';
 import { adopt } from './materials';
+import swordUrl from '../assets/weapons/espada-colossal.glb?url';
 
 const files = import.meta.glob('../assets/characters/*.glb', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const models = new Map<CharacterVisualId, THREE.Group>();
 const listeners = new Set<() => void>();
 let loading: Promise<void> | undefined;
 let revision = 0;
+let sword: THREE.Group | undefined;
+export const hasColossalSword = () => !!sword;
+
+export function makeColossalSword() {
+  if (!sword) return null;
+  const grip = new THREE.Group();
+  const model = sword.clone(true);
+  model.scale.setScalar(1 / 1.5);
+  // A origem do montante é no centro do cabo; a mão direita fica mais perto da guarda.
+  model.position.y = -0.046;
+  grip.add(model);
+  return grip;
+}
 
 export function loadCharacterModels(onModelSettled?: () => void) {
   if (!loading) {
     const loader = new GLTFLoader();
-    loading = Promise.all(CHARACTER_VISUALS.map(async ({ id }) => {
+    const swordJob = loader.loadAsync(swordUrl).then(({ scene }) => {
+      scene.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if (material instanceof THREE.MeshStandardMaterial) adopt(material, MAT.plate, true);
+        }
+        object.castShadow = object.receiveShadow = true;
+      });
+      sword = scene;
+    }).catch((error) => console.warn('Modelo da Espada Colossal indisponível', error)).finally(onModelSettled);
+    loading = Promise.all([swordJob, ...CHARACTER_VISUALS.map(async ({ id }) => {
       try {
         const url = files[`../assets/characters/${id}.glb`];
         if (!url) throw new Error('arquivo GLB ausente');
@@ -25,7 +50,7 @@ export function loadCharacterModels(onModelSettled?: () => void) {
       } finally {
         onModelSettled?.();
       }
-    })).then(() => {
+    })]).then(() => {
       revision++;
       listeners.forEach((listener) => listener());
     });

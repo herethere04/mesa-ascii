@@ -22,6 +22,15 @@ fn equip(v: &V, dm: bool, kind: &str) -> V {
             if slot.is_empty() {
                 return fail("Esse item não pode ser equipado.");
             }
+            if d["requiresFreeHands"] == true
+                && (v["empty"] != true || v["torch"] == true
+                    || !matches!(requested, "" | "mainHand"))
+            {
+                return fail(&format!("{label} exige as duas mãos livres."));
+            }
+            if hand && v["handsReserved"] == true {
+                return fail("Guarde a arma de duas mãos antes de equipar outro item nas mãos.");
+            }
             if hand && !requested.is_empty() {
                 if shield && requested == "mainHand" {
                     return fail("O escudo vai no braço esquerdo.");
@@ -49,7 +58,9 @@ fn equip(v: &V, dm: bool, kind: &str) -> V {
             result["equip"] = slot.into();
             result["back"] = back.into();
             result["extinguish"] = (slot == "offHand" && v["torch"] == true).into();
-            result["message"] = if hand {
+            result["message"] = if d["requiresFreeHands"] == true {
+                format!("{name} empunhou {label} com as duas mãos.")
+            } else if hand {
                 let side = if slot == "mainHand" {
                     "direita"
                 } else {

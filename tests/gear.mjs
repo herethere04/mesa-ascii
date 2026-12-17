@@ -56,6 +56,23 @@ export function checkGear(engine,instance,arena) {
       bind('useItem','pot'),bind('useItem','ration'),bind('useItem','boots',false),
       bind('useItem','absent',false),bind('dropItem','absent',false),
     ]);
+    const great = structuredClone(s);
+    great.creatures[id].inventory.push(entry('colossal_sword'));
+    const held = replay(great,[
+      equip('colossal_sword',undefined,false),
+      intent('light',{source:null}),
+      equip('dagger'),equip('colossal_sword',undefined,false),
+      intent('unequip',{slot:'mainHand'}),
+      equip('shield'),equip('colossal_sword',undefined,false),
+      intent('unequip',{slot:'offHand'}),
+      equip('colossal_sword','offHand',false),
+      equip('colossal_sword'),equip('shield',undefined,false),equip('dagger',undefined,false),
+      intent('light',{source:'torch'},false),intent('swapHands',{},false),
+    ]);
+    assert.equal(held.creatures[id].equipment.mainHand.itemId, 'colossal_sword');
+    assert.ok(!held.creatures[id].equipment.offHand);
+    const freed = replay(held,[intent('unequip',{slot:'mainHand'}),equip('shield'),equip('dagger')]);
+    assert.equal(freed.creatures[id].equipment.offHand.itemId, 'shield');
     for (const potion of ['action','bonus']) {
       const fight=structuredClone(s);
       fight.rules.potion=potion;

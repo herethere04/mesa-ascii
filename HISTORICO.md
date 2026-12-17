@@ -143,6 +143,8 @@ Fluxo: cliente gera `Intent` → envia ao host → `applyIntent` valida pelas re
 transmite o novo `GameState` → todos re-renderizam.
 
 ## Decisões
+
+- A Espada Colossal é um montante próprio com o GLB do Hyper3D. O motor exige os dois espaços vazios para empunhá-la e bloqueia outros itens de mão até guardá-la. A animação mantém as duas mãos no mesmo cabo.
 | Data | Decisão | Por quê |
 |---|---|---|
 | 2026-12-17 | Visão clara num círculo em volta do personagem; além dele, penumbra cada vez mais escura | Pedido do dono. O alcance vem da ficha (`senses.sight`, editável pelo mestre); sem ele, o maior sentido, no mínimo 18 m. Só muda o desenho (shader), não as regras de ver. |
@@ -250,6 +252,11 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+- **2026-12-17** — Alinha a Espada Colossal à frente do personagem em guarda de combate, preservando a elevação, os golpes e o transporte no ombro. Teste com três direções de frente.
+- **2026-12-17** — Corrige a abertura de campanhas com Sabaath equipado. As referências das manoplas são capturadas antes de transferir os braços para os controles de animação. O formato dos saves permanece igual.
+- **2026-12-17** — Sabaath transporta a espada no ombro direito fora da iniciativa. Em combate firma os pés e segura o cabo com ambas as mãos. Manoplas articuladas no pulso, cabo mais fino e ponta facetada modelados no Blender. Os dois espaços de equipamento continuam reservados nas duas poses.
+- **2026-12-17** — Adiciona Lord Black Sabaath, dhampir paladino de 4º nível, à biblioteca de fichas prontas. A miniatura tem esqueleto, empunha a Espada Colossal de 1,75 m com as duas mãos e começa com o escudo guardado. O inventário mostra a mão esquerda ocupada sem duplicar a espada. A lâmina e a empunhadura foram retrabalhadas no Blender com laterais paralelas, cabo curto, canal e aço escovado.
 
 ### 2026-12-17: HUD novo e botões desenhados
 - Peças enviadas pelo dono recortadas em arquivos separados (`src/assets/hud/`): moldura vazia, abas em placa,

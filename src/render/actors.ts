@@ -2,9 +2,11 @@ import type { Vector3 } from 'three';
 import type { Figure } from './builders';
 import { core, numbers } from '../rust/core';
 import { animateFigure, applyPose, type Motion } from './motion';
+import { holdColossalSword } from './twoHandGrip';
 
 export interface AnimatedView {
   fig: Figure;
+  inCombat?: boolean;
   pos: Vector3;
   queue: Vector3[];
   motion: Motion;
@@ -48,6 +50,10 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
   let size = views.size * STRIDE;
   let batch = !!core?.animate_scene;
   for (const v of views.values()) {
+    // O golpe do Rust parte dos eixos originais, sem herdar a IK do quadro anterior.
+    if (v.fig.twoHandedWeapon) {
+      for (const joint of [...v.fig.arms, ...v.fig.elbows, ...v.fig.hands]) joint.rotation.set(0, 0, 0);
+    }
     v.teleporting = false;
     if (v.tele) {
       if (t >= v.tele.at) v.pos.copy(v.tele.to);
@@ -125,6 +131,7 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
       v.stun = out[i+50];
       if (!out[i+51]) v.posed = false;
     }
+    if (!fig.dead) holdColossalSword(fig, !!v.strike, v.inCombat, v.motion.weight);
     fig.root.position.set(out[i+36], lift * fig.root.scale.x + dip, out[i+37]);
     i += STRIDE;
   }
@@ -174,6 +181,7 @@ function advanceSingle(v: AnimatedView, dt: number, t: number) {
     fig.root.rotation.y = cur;
   }
   const lift=animateFigure(fig,v.motion,dt,t,distance,v.lunge,v.cast??0,v.shake);
+  if (!fig.dead) holdColossalSword(fig, v.lunge > 0, v.inCombat, v.motion.weight);
 
   const cur = fig.root.rotation.y;
   const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;
