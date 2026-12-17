@@ -243,7 +243,7 @@ transmite o novo `GameState` → todos re-renderizam.
 ## Diário
 
 ### 2026-12-17: GIF no menu
-- O GIF fornecido substitui o vídeo de fundo do menu e ocupa a janela em loop. O áudio anterior do menu foi mantido em uma faixa separada. O vídeo de entrada continua na transição para a mesa.
+- O GIF fornecido substitui o vídeo de fundo do menu e ocupa a janela em loop. O menu fica sem áudio. O vídeo de entrada continua na transição para a mesa.
 
 ### 2026-12-17: vídeos em tela cheia
 - O menu e a entrada preenchem a janela com os MP4 originais, com corte nas bordas quando a proporção da tela difere. O botão de áudio foi removido.

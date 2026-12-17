@@ -12,39 +12,12 @@ export function App() {
   const inGame = screen !== 'menu';
   const [intro, setIntro] = useState(false);
   const [firstFrame, setFirstFrame] = useState(false);
-  const menuAudio = useRef<HTMLAudioElement>(null);
   const introVideo = useRef<HTMLVideoElement>(null);
 
   useLayoutEffect(() => {
     setFirstFrame(false);
     setIntro(inGame);
   }, [inGame]);
-
-  useEffect(() => {
-    const audio = menuAudio.current!;
-    if (inGame && (!intro || firstFrame)) {
-      audio.pause();
-      return;
-    }
-    audio.volume = 0.2;
-    let active = true;
-    void audio.play().catch(error => {
-      if (!active || error.name !== 'NotAllowedError') return;
-      audio.muted = true;
-      void audio.play().catch(() => {});
-    });
-    const enableSound = () => {
-      audio.muted = false;
-      void audio.play().catch(() => { audio.muted = true; });
-    };
-    window.addEventListener('pointerdown', enableSound, { once: true });
-    window.addEventListener('keydown', enableSound, { once: true });
-    return () => {
-      active = false;
-      window.removeEventListener('pointerdown', enableSound);
-      window.removeEventListener('keydown', enableSound);
-    };
-  }, [inGame, intro, firstFrame]);
 
   useEffect(() => {
     if (!intro) return;
@@ -73,7 +46,6 @@ export function App() {
       hidden={inGame && (!intro || firstFrame)}>
       <img src={videoRoot + 'menu.gif'} alt="" />
     </div>
-    <audio ref={menuAudio} src={videoRoot + 'menu-audio.m4a'} loop preload="auto" />
     {inGame ? (
       <Suspense fallback={intro ? null : <LoadingScreen title="Abrindo a mesa…" />}>
         <GameScreen intro={intro} playIntro={() => setIntro(true)} />
