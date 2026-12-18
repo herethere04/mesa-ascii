@@ -2,7 +2,7 @@ import { core, numbers } from '../rust/core';
 import * as THREE from 'three';
 import type { Creature, GameState, SceneData } from '../game/types';
 import { PostFX } from './post';
-import { groundMaterial, TILE_INDEX, wallMaterial, type GroundUniforms } from './materials';
+import { glow, groundMaterial, TILE_INDEX, wallMaterial, type GroundUniforms } from './materials';
 import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
 import { adaptRelief, reliefWalls, slowRelief, updateReliefLights } from './relief';
 import { buildGrass } from './grass';
@@ -146,6 +146,8 @@ export class Renderer {
   private rainOn = false;
   private embers: THREE.Points | null = null;
   private fxTime = FX_TIME;
+  /** Destruição Divina acesa na lâmina: luz ofuscante, ou sombra preta no Quebrador de Juramento. */
+  private smites: { id: string; parts: THREE.Object3D[]; mats: THREE.MeshBasicMaterial[]; light: THREE.PointLight; t0: number; dark: boolean; len: number }[] = [];
   private spellfx = new SpellFx(FX_TIME);
   private swipes = new Swipes(FX_TIME);
   /** Último golpe corpo a corpo: o crítico que chega depois dá o segundo corte. */
@@ -997,6 +999,53 @@ export class Renderer {
     return 0;
   }
 
+  /** Destruição Divina: a lâmina se cobre de luz ofuscante (ou de sombra preta) durante o golpe. */
+  smite(id: string, dark: boolean) {
+    const v = this.views.get(id), tip = v?.fig.tip, blade = tip?.parent;
+    if (!v || !tip || !blade) return;
+    this.endSmite(id);
+    const len = Math.max(0.2, tip.position.y);
+    const core = glow(dark ? '#020104' : '#fffbe8', undefined, dark ? 0.92 : 0.95);
+    const halo = glow(dark ? '#0a040e' : '#ffd770', undefined, dark ? 0.6 : 0.4);
+    const mk = (r0: number, r1: number, m: THREE.MeshBasicMaterial) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r0 * len, r1 * len, len * 1.06, 12, 1, true), m);
+      mesh.position.y = len * 0.5;
+      mesh.renderOrder = 3;
+      blade.add(mesh);
+      return mesh;
+    };
+    const parts: THREE.Object3D[] = [mk(0.045, 0.02, core), dark ? mk(0.17, 0.08, halo) : mk(0.11, 0.05, halo)];
+    // luz: ofuscante no paladino; no Quebrador de Juramento ela "apaga" o redor (luz negativa)
+    const light = new THREE.PointLight(dark ? '#ffffff' : '#fff1c4', 0, dark ? 3.5 : 7, 1.6);
+    light.position.y = len * 0.6;
+    blade.add(light);
+    parts.push(light);
+    this.smites.push({ id, parts, mats: [core, halo], light, t0: this.fxTime.value, dark, len });
+  }
+
+  private endSmite(id: string) {
+    this.smites = this.smites.filter((f) => {
+      if (f.id !== id) return true;
+      for (const p of f.parts) { p.removeFromParent(); if (p instanceof THREE.Mesh) p.geometry.dispose(); }
+      for (const m of f.mats) m.dispose();
+      return false;
+    });
+  }
+
+  /** Brilho da Destruição Divina: acende rápido, pulsa durante o golpe e se apaga em 1,8 s. */
+  private updateSmites() {
+    for (const f of [...this.smites]) {
+      const t = this.fxTime.value - f.t0;
+      if (t > 1.8 || !f.parts[0].parent) { this.endSmite(f.id); continue; }
+      const k = Math.min(1, t / 0.15) * (t > 1.3 ? Math.max(0, 1 - (t - 1.3) / 0.5) : 1);
+      const pulse = 1 + 0.18 * Math.sin(t * 22);
+      f.mats[0].opacity = (f.dark ? 0.92 : 0.95) * k;
+      f.mats[1].opacity = (f.dark ? 0.6 : 0.4) * k * pulse;
+      f.parts[1].scale.set(pulse, 1, pulse);
+      f.light.intensity = (f.dark ? -1.6 : 9) * k * pulse;
+    }
+  }
+
   /** Começa o golpe com o braço (strike.rs): mede o boneco e a arma e guarda o número do golpe. */
   private startStrike(a: CreatureView, target: string, crit: boolean): number {
     const f = a.fig, kind = weaponCode(a.weapon);
@@ -1125,6 +1174,7 @@ export class Renderer {
       }
     }
     this.swipes.update();
+    if (this.smites.length) this.updateSmites();
     if (this.pendingHits.length) {
       const due = this.pendingHits;
       this.pendingHits = [];

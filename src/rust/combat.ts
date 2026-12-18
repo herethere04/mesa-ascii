@@ -150,3 +150,15 @@ export function cleaveTurn(active: boolean, granted: boolean, bonusUsed: boolean
   if (core?.cleave_turn) return core.cleave_turn(active, granted, bonusUsed);
   return !active ? -1 : bonusUsed ? -4 : !granted ? -6 : 2;
 }
+
+/** Combate com Armas Grandes: quais dados (1 ou 2) rolam de novo. */
+export function greatWeaponReroll(values: number[], active: boolean): boolean[] {
+  if (core?.great_weapon_reroll) {
+    const b = numbers(values.length);
+    b.set(values);
+    core.great_weapon_reroll(active);
+    const out = numbers(values.length);
+    return Array.from(out, (x) => x !== 0);
+  }
+  return values.map((v) => active && v >= 1 && v <= 2);
+}

@@ -1169,6 +1169,50 @@ const PALADIN: ClassDefFull = {
         },
       ],
     },
+    {
+      id: 'oathbreaker',
+      name: 'Quebrador de Juramento',
+      desc: 'Paladino que traiu o próprio voto e serve a ambições sombrias; o poder divino dele vem das trevas.',
+      bonusSpells: [
+        { level: 3, spells: ['hellish_rebuke', 'inflict_wounds'] },
+        { level: 5, spells: ['crown_of_madness', 'darkness'] },
+        { level: 9, spells: ['animate_dead', 'bestow_curse'] },
+        { level: 13, spells: ['blight', 'confusion'] },
+        { level: 17, spells: ['contagion', 'dominate_person'] },
+      ],
+      features: [
+        {
+          level: 3,
+          name: 'Magias de Juramento',
+          desc: 'Ganha magias de juramento no 3º, 5º, 9º, 13º e 17º níveis, sempre preparadas e sem contar no limite.',
+          kind: 'subclass',
+        },
+        {
+          level: 3,
+          name: 'Canalizar Divindade',
+          desc: 'Controlar Mortos-Vivos: um morto-vivo a 9 m faz TR de Sab ou obedece por 24 h (ND até o nível de paladino). Aspecto Terrível: ação, criaturas à escolha a 9 m fazem TR de Sab ou ficam amedrontadas por 1 min.',
+          kind: 'subclass',
+        },
+        {
+          level: 7,
+          name: 'Aura de Ódio',
+          desc: 'Você, os corruptores e os mortos-vivos a 3 m (9 m no 18º nível) somam o seu mod. de Car ao dano dos ataques corpo a corpo com arma.',
+          kind: 'subclass',
+        },
+        {
+          level: 15,
+          name: 'Resistência Sobrenatural',
+          desc: 'Resistência a dano contundente, cortante e perfurante de armas não mágicas.',
+          kind: 'subclass',
+        },
+        {
+          level: 20,
+          name: 'Senhor do Pavor',
+          desc: 'Ação, 1 min: aura de trevas de 9 m que amedronta inimigos e causa dano psíquico; ataques mágicos sombrios como ação bônus. 1 uso por descanso longo.',
+          kind: 'subclass',
+        },
+      ],
+    },
   ],
   spellcasting: {
     ability: 'cha',

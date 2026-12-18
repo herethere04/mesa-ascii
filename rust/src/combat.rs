@@ -454,3 +454,34 @@ fn great_weapon_master() {
     assert_eq!(cleave_turn(true, false, false), -6);
     assert_eq!(cleave_turn(true, true, false), 2);
 }
+
+// Estilo Combate com Armas Grandes: com arma corpo a corpo de duas mãos (ou versátil
+// usada com as duas mãos), cada dado de dano que cair 1 ou 2 é rolado de novo uma vez,
+// e fica o novo resultado. Buffer: valores dos dados; sai 1 onde rola de novo, 0 nos demais.
+// Resultado: quantos dados rolam de novo.
+fn reroll_mask(values: &mut [f64], active: bool) -> i32 {
+    let mut n = 0;
+    for v in values.iter_mut() {
+        let again = active && *v >= 1. && *v <= 2.;
+        n += i32::from(again);
+        *v = f64::from(u8::from(again));
+    }
+    n
+}
+
+#[no_mangle]
+pub extern "C" fn great_weapon_reroll(active: bool) -> i32 {
+    let mut out = 0;
+    buffer(|data| out = reroll_mask(data, active));
+    out
+}
+
+#[test]
+fn great_weapon_fighting_rerolls_ones_and_twos() {
+    let mut v = [1., 2., 3., 6.];
+    assert_eq!(reroll_mask(&mut v, true), 2);
+    assert_eq!(v, [1., 1., 0., 0.]);
+    let mut w = [1., 2.];
+    assert_eq!(reroll_mask(&mut w, false), 0);
+    assert_eq!(w, [0., 0.]);
+}

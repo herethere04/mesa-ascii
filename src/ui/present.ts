@@ -65,7 +65,7 @@ export function present(e: GameEvent) {
     armSafety();
   }
   // golpes e magias esperam a fila: se vierem dados atrás, a animação toca depois deles
-  const waits = e.k === 'attack' || (e.k === 'spell' && !e.src);
+  const waits = e.k === 'attack' || e.k === 'smite' || (e.k === 'spell' && !e.src);
   if (!waits && !running && !queue.length && !stage.get().frozen) { shownEvents.emit(e); return; }
   queue.push(e);
   void pump();
@@ -160,7 +160,11 @@ async function pump() {
   let impact = false;
   while (queue.length) {
     const e: GameEvent = queue.shift()!;
-    if (e.k === 'attack' || e.k === 'spell') {
+    if (e.k === 'smite') {
+      // Destruição Divina: a lâmina acende antes do golpe que ela acompanha
+      const at = pending.findIndex((p) => p.k === 'attack' && p.id === e.id);
+      if (at >= 0) pending.splice(at, 0, e); else shownEvents.emit(e);
+    } else if (e.k === 'attack' || e.k === 'spell') {
       // a magia já mostrou o golpe: o 'attack' de uma magia de ataque vem junto dela
       if (pending.some((p) => p.k === 'spell' && p.id === e.id) && e.k === 'attack') { pending.push(e); continue; }
       if (pending.length) { await playPending(); impact = true; }

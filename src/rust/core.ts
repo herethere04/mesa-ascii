@@ -117,6 +117,7 @@ interface Core {
   power_attack?(feat: boolean, heavyMelee: boolean, wanted: boolean): number;
   cleave_bonus?(feat: boolean, meleeWeapon: boolean, ownTurn: boolean, crit: boolean, dropped: boolean, bonusUsed: boolean): number;
   cleave_turn?(active: boolean, granted: boolean, bonusUsed: boolean): number;
+  great_weapon_reroll?(active: boolean): number;
   sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }

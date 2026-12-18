@@ -260,7 +260,14 @@ transmite o novo `GameState` → todos re-renderizam.
   e corruptores; dados dobram no crítico). O espaço só é gasto se acertar. No 11º nível, +1d8 radiante em todo golpe.
 - Mestre de Armas Grandes (talento): "Golpe poderoso" na mira com arma pesada (−5 no acerto, +10 no dano); crítico ou
   derrubar alguém no seu turno libera "Ataque bônus" em Ação bônus.
-- Regras em Rust (`smite_dice`, `power_attack`, `cleave_bonus`, `cleave_turn`); `tests/mesa.mjs` com 245 casos.
+- Regras em Rust (`smite_dice`, `power_attack`, `cleave_bonus`, `cleave_turn`, `great_weapon_reroll`); `tests/mesa.mjs` com 293 casos.
+- Estilo Combate com Armas Grandes: com arma corpo a corpo de duas mãos, dados de dano (inclusive os da Destruição Divina)
+  que caem 1 ou 2 rolam de novo uma vez; o registro mostra "1→4". Arma versátil ainda não conta (a mesa não tem o uso
+  com as duas mãos).
+- Animação da Destruição Divina: a lâmina se cobre de luz ofuscante que ilumina em volta; no Quebrador de Juramento
+  vira uma sombra preta que escurece em volta (evento `smite`, tocado junto do golpe).
+- Nova subclasse do paladino: Quebrador de Juramento (magias de juramento, Canalizar Divindade, Aura de Ódio etc. como
+  texto). Lord Black Sabaath (ficha pronta) passou de Vingança para Quebrador de Juramento.
 
 - **2026-12-17** — Sabaath flexiona levemente os joelhos na guarda de combate com a Espada Colossal. A altura do corpo acompanha a flexão para manter as botas apoiadas.
 - **2026-12-17** — Alinha a Espada Colossal à frente do personagem em guarda de combate, preservando a elevação, os golpes e o transporte no ombro. Teste com três direções de frente.
@@ -826,7 +833,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
-- [ ] Estilo Combate com Armas Grandes (rerrolar 1 e 2 no dano) ainda é só texto.
+- [ ] Quebrador de Juramento: Aura de Ódio e Aspecto Terrível ainda são só texto.
+- [ ] Arma versátil usada com as duas mãos (dano maior e Combate com Armas Grandes).
 - [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.
 - [ ] Flanqueamento de criaturas grandes (hoje conta só as casas vizinhas da posição da criatura).

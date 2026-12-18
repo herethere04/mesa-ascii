@@ -125,6 +125,30 @@ export function checkHouse(engine, instance, arena) {
         checked++;
       }
     }
+    // Combate com Armas Grandes: 1 e 2 rolam de novo (só arma corpo a corpo de duas mãos)
+    let rerolled = 0;
+    for (let seed = 0; seed < 24; seed++) {
+      for (const weapon of ['greatsword', 'longsword']) {
+        const { s, a, t } = melee();
+        a.styles = ['Combate com Armas Grandes'];
+        a.equipment.mainHand = { uid: 'arma', itemId: weapon, qty: 1 };
+        a.classes = [{ id: 'paladin', level: 4, sub: 'oathbreaker' }];
+        a.spellcasting = { ability: 'cha', dc: 13, attack: 5, slots: [2], used: [0], cantrips: [], spells: [] };
+        const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'main', smite: 1 }, seed);
+        assert.deepEqual(rs.result, ts.result, 'armas grandes ' + weapon);
+        assert.deepEqual(rs.s, ts.s, 'armas grandes ' + weapon);
+        const line = rs.s.log.map((l) => l.text).find((x) => /Armas Grandes\)/.test(x));
+        if (weapon === 'longsword') assert.ok(!line, 'espada longa de uma mão não rerrola');
+        if (line) rerolled++;
+        const smite = rs.result.events.findIndex((e) => e.k === 'smite');
+        if (smite >= 0) {
+          assert.equal(rs.result.events[smite - 1].k, 'attack', 'brilho logo depois do golpe');
+          assert.equal(rs.result.events[smite].dark, true, 'Quebrador de Juramento: sombra');
+        }
+        checked++;
+      }
+    }
+    assert.ok(rerolled > 0, 'algum dado rolado de novo');
     // visão clara: alcance da ficha, ou o maior sentido, no mínimo 18 m
     const { a } = arena();
     for (const senses of [{}, { darkvision: 120 }, { sight: 30, darkvision: 120 }, { blindsight: 10 }, { truesight: 90 }]) {
@@ -141,5 +165,5 @@ export function checkHouse(engine, instance, arena) {
   } finally {
     crypto.getRandomValues = rng; Math.random = random; Date.now = now;
   }
-  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes e visão clara idênticos OK`);
+  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes e visão clara idênticos OK`);
 }

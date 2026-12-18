@@ -1,4 +1,4 @@
-import { advanceOrder, cleaveBonus, cleaveTurn, flanking, initiative, powerAttack, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, cleaveBonus, cleaveTurn, flanking, greatWeaponReroll, initiative, powerAttack, smiteDice, tickEffects } from '../rust/combat';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
@@ -18,7 +18,7 @@ import { abilityScore, activeWorn, attuneBlock, ATTUNE_MS, carried, isAttuned, m
 import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, tarokkaReading, touchDice } from './dnd/ravenloft';
 import { boardLevel, checkmateReady, checkmateVictims, checkmateWait, leapCells, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft } from './tabuleiro';
 import {
-  areaVictims, attacksPerAction, BUFFS, castingStats, castTime, classLevel, healAddsMod, maxTargets, saveCondition,
+  areaVictims, attacksPerAction, BUFFS, castingStats, castTime, classLevel, classLevels, healAddsMod, maxTargets, saveCondition,
   slotChoices, spellArea, spellDamage, spellHeal, spellKind, spellRange, spellTtl, targetMode, EFFECTS, targetsDead,
 } from './magia';
 
@@ -59,6 +59,8 @@ export type GameEvent =
   /** PV recuperados (número verde na tela). */
   | { k: 'heal'; id: string; amount: number }
   | { k: 'attack'; id: string; target: string }
+  /** Destruição Divina: a lâmina brilha (ou vira sombra, no Quebrador de Juramento) no golpe. */
+  | { k: 'smite'; id: string; dark: boolean }
   /** Magia conjurada: a tela toca a animação (origem = conjurador; alvos; ponto mirado; teleporte de `from` para `to`). */
   | { k: 'spell'; id: string; spell: string; level: number; targets: string[]; at?: { x: number; y: number }; src?: { x: number; y: number }; dst?: { x: number; y: number }; hit?: boolean }
   /** `wait`: segundos até mostrar o saque (a abertura do baú fechado toca antes; quem abriu espera). */
@@ -197,6 +199,21 @@ function adjustDamage(t: Creature, amount: number, type: string): [number, strin
 const stressPen = (s: GameState, c: Creature) => (s.rules.stress !== false ? c.stress ?? 0 : 0);
 
 const isUndead = (t: Creature) => /morto-vivo/i.test(t.stat?.type ?? '');
+/** Combate com Armas Grandes: os dados que caíram 1 ou 2 rolam de novo uma vez (decidido no Rust). */
+function rerollLow(rr: ReturnType<typeof roll>, label: string): ReturnType<typeof roll> {
+  const again = greatWeaponReroll(rr.dice.map((d) => d.value), true);
+  if (!again.some(Boolean)) return rr;
+  const shown: string[] = [];
+  const dice = rr.dice.map((d, i) => {
+    if (!again[i]) { shown.push(String(d.value)); return d; }
+    const v = rnd(d.sides);
+    shown.push(`${d.value}→${v}`);
+    return { ...d, value: v };
+  });
+  const total = rr.total + dice.reduce((n, d, i) => n + d.value - rr.dice[i].value, 0);
+  return { ...rr, dice, rolls: dice.map((d) => d.value), total, text: `${label} = [${shown.join(', ')}] = ${total} (Armas Grandes)` };
+}
+
 const isFiend = (t: Creature) => /ínfero|infero|demônio|diabo/i.test(t.stat?.type ?? '');
 const isConstruct = (t: Creature) => /constructo/i.test(t.stat?.type ?? '');
 
@@ -1006,6 +1023,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         }
       }
       a.facing = Math.atan2(t.x - a.x, t.y - a.y);
+      const attackAt = events.length;
       events.push({ k: 'attack', id: a.id, target: t.id });
       const advTxt = (adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}, ${(adv === 'adv' ? advWhy : disWhy).join(', ')}: ${r.rolls.join('/')})`
         : advWhy.length && disWhy.length ? ` (vantagem e desvantagem se anulam: ${[...advWhy, ...disWhy].join(', ')})` : '') + bl.txt;
@@ -1025,13 +1043,16 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const faces: DieFace[] = [];
       // a segunda arma não soma o atributo ao dano (a não ser negativo ou com o estilo Combate com Duas Armas)
       if (offhand && info.dmgMod > 0 && !a.styles?.includes('Combate com Duas Armas')) info.dmgMod = 0;
+      // Combate com Armas Grandes: arma corpo a corpo de duas mãos rola de novo 1 e 2
+      // (a mesa ainda não tem o uso de arma versátil com as duas mãos)
+      const gwf = meleeWeapon && !offhand && !!a.styles?.includes('Combate com Armas Grandes') && !!wpn?.props?.includes('twoHanded');
       if (crit && s.rules.crit === 'maxPlusRoll') {
-        const rr = roll(info.damage);
+        const rr = gwf ? rerollLow(roll(info.damage), info.damage) : roll(info.damage);
         dmgTotal = maxOf(info.damage) + rr.total + info.dmgMod;
         dmgText = `máx ${maxOf(info.damage)} + ${rr.text} ${fmtMod(info.dmgMod)}`;
         faces.push(...rr.dice);
       } else {
-        const rr = roll(info.damage, crit);
+        const rr = gwf ? rerollLow(roll(info.damage, crit), info.damage + (crit ? ' (crítico)' : '')) : roll(info.damage, crit);
         dmgTotal = rr.total + info.dmgMod;
         dmgText = `${rr.text} ${fmtMod(info.dmgMod)}`;
         faces.push(...rr.dice);
@@ -1068,12 +1089,14 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const sc = a.spellcasting!, i = (intent.smite ?? 1) - 1;
         if (smitePay === 2) sc.used[i] = (sc.used[i] ?? 0) + 1;
         if (smitePay === 3) { const u = sc.pactUsed ??= []; u[i] = (u[i] ?? 0) + 1; }
-        const rr = roll(`${holy}d8`, crit);
+        const rr = gwf ? rerollLow(roll(`${holy}d8`, crit), `${holy}d8${crit ? ' (crítico)' : ''}`) : roll(`${holy}d8`, crit);
         faces.push(...rr.dice);
         const [amt, note] = adjust(rr.total, 'radiante');
         if (note) notes.push(`${why(note)} (radiante)`);
         rolled += rr.total;
         dmgTotal += amt;
+        // a animação vem logo depois do golpe na lista: a tela acende a lâmina antes do balanço
+        if (smitePay > 0) events.splice(attackAt + 1, 0, { k: 'smite', id: a.id, dark: classLevels(a).some((k) => k.id === 'paladin' && k.sub === 'oathbreaker') });
         const name = smitePay > 0 ? `Destruição Divina ${intent.smite}º${paladin >= 11 ? ' + Aprimorada' : ''}` : 'Destruição Divina Aprimorada';
         dmgLine += ` + ${amt} radiante${note} [${rr.text}, ${name}]`;
       }

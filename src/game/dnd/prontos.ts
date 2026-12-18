@@ -39,7 +39,7 @@ export const PREMADE_SHEETS: CharacterSheet[] = [
     race: 'dhampir',
     subrace: 'medio',
     classId: 'paladin',
-    subclass: 'vengeance',
+    subclass: 'oathbreaker',
     background: 'noble',
     alignment: 'Neutro',
     base: { str: 15, dex: 10, con: 13, int: 8, wis: 12, cha: 14 },
