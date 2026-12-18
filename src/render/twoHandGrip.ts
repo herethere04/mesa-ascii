@@ -23,9 +23,14 @@ export function holdColossalSword(fig: Figure, striking: boolean, inCombat = fal
   if (!sword || fig.hands.length < 2) return;
   const carry = !!fig.gauntlets && !inCombat && !striking;
   if (fig.gauntlets) {
-    // Retira apenas a flexão de repouso. A passada continua animada.
-    for (const leg of fig.legs) leg.rotation.x += 0.04 * (1 - walking);
-    for (const knee of fig.knees) knee.rotation.x -= 0.08 * (1 - walking);
+    // Substitui a postura parada sem alterar a passada. As botas seguem a canela.
+    const idle = 1 - walking;
+    const bend = inCombat ? 0.30 * idle : 0;
+    for (const leg of fig.legs) leg.rotation.x += 0.04 * idle - bend;
+    for (const knee of fig.knees) knee.rotation.x += bend - 0.08 * idle;
+    // Compensa a subida do joelho ao girar a coxa para manter a sola no chão.
+    const { y, z } = fig.knees[0].position;
+    fig.body.position.y = (y * (1 - Math.cos(bend)) - z * Math.sin(bend)) * fig.body.scale.y;
   }
   fig.root.updateMatrixWorld(true);
   const bodyRotation = fig.body.getWorldQuaternion(new Quaternion()).invert();

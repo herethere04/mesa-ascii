@@ -253,6 +253,7 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+- **2026-12-17** — Sabaath flexiona levemente os joelhos na guarda de combate com a Espada Colossal. A altura do corpo acompanha a flexão para manter as botas apoiadas.
 - **2026-12-17** — Alinha a Espada Colossal à frente do personagem em guarda de combate, preservando a elevação, os golpes e o transporte no ombro. Teste com três direções de frente.
 - **2026-12-17** — Corrige a abertura de campanhas com Sabaath equipado. As referências das manoplas são capturadas antes de transferir os braços para os controles de animação. O formato dos saves permanece igual.
 - **2026-12-17** — Sabaath transporta a espada no ombro direito fora da iniciativa. Em combate firma os pés e segura o cabo com ambas as mãos. Manoplas articuladas no pulso, cabo mais fino e ponta facetada modelados no Blender. Os dois espaços de equipamento continuam reservados nas duas poses.
