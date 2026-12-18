@@ -198,6 +198,18 @@ export function checkHouse(engine, instance, arena) {
       }
     }
     assert.ok(scared > 0, 'algum inimigo amedrontado');
+    // amedrontado: não anda para mais perto de quem o assustou; para longe ou de lado, anda
+    for (const [dx, dy, ok] of [[1, 0, false], [-1, 0, true], [0, 1, true], [1, 1, false], [-2, 1, true]]) {
+      const { s, a, t } = melee();
+      Object.assign(a, { x: 3, y: 4, conditions: ['amedrontado'], effects: [{ spell: 'dread_aspect', name: 'Aspecto Terrível', by: t.id, cond: 'amedrontado', ttlOwnEnds: 10, aspect: 13 }] });
+      Object.assign(t, { x: 7, y: 4, dead: false, conditions: [] });
+      s.combat = null; s.rules.freeMoveOutOfCombat = true;
+      const [ts, rs] = run(s, { t: 'move', id: a.id, x: a.x + dx, y: a.y + dy }, 1);
+      assert.deepEqual(rs.result, ts.result, `medo ${dx},${dy}`);
+      assert.deepEqual(rs.s, ts.s, `medo ${dx},${dy}`);
+      assert.equal(rs.result.ok, ok, `medo ${dx},${dy}: ${rs.result.error ?? ''}`);
+      checked++;
+    }
     // CA secreta: o escudo mostra "?" até um ataque alcançar a CA; aí a criatura fica com a CA revelada
     for (let seed = 0; seed < 20; seed++) {
       for (const known of [false, true]) {
@@ -245,5 +257,5 @@ export function checkHouse(engine, instance, arena) {
   } finally {
     crypto.getRandomValues = rng; Math.random = random; Date.now = now;
   }
-  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes, Aura de Ódio, Aspecto Terrível, CA secreta, ataque à distância e visão clara idênticos OK`);
+  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes, Aura de Ódio, Aspecto Terrível, medo, CA secreta, ataque à distância e visão clara idênticos OK`);
 }

@@ -258,6 +258,15 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-18: Medo segura a distância e conta do ataque do Black mais clara
+- **Amedrontado** não anda para mais perto de quem o assustou (Aspecto Terrível, Forma do Pavor...).
+  As casas mais perto da fonte do que a posição atual saem da área de movimento. O motor recusa o passo com o aviso
+  "está amedrontado e não consegue se aproximar de X". Para longe ou de lado, anda normalmente.
+  O medo do mestre (Teste de Medo) não tem fonte, então não trava o movimento. Regra no Rust (`fear_closer`, `fear_ring`).
+- **Ataque do Black revisado**: a soma já estava certa: 2d6 da Espada Colossal + Força (+3) + 10 do golpe poderoso
+  + 2d8 radiante da Destruição Divina, num único dano. O texto agora separa as partes
+  ("2d6 = 10 +3 +10 golpe poderoso + 12 radiante [2d8, Destruição Divina 1º]"). O acerto aparece como "+5 −5 golpe poderoso", e não mais "+0".
+
 ### 2026-12-18: Aspecto Terrível, CA secreta e vida escondida
 - **Aspecto Terrível** (Quebrador de Juramento, Canalizar Divindade): em Ações → Outras ações. Gasta a ação e o único uso
   de Canalizar Divindade (volta no descanso curto ou longo). Cada inimigo a até 9 m que vê o paladino testa Sabedoria contra a CD de magia.
@@ -874,7 +883,6 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Próximos passos
 - [ ] Quebrador de Juramento: Controlar Mortos-Vivos ainda é só texto (Aspecto Terrível feito).
-- [ ] Amedrontado ainda não impede andar na direção da fonte do medo.
 - [ ] Arma versátil usada com as duas mãos (dano maior e Combate com Armas Grandes).
 - [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.

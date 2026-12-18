@@ -124,6 +124,8 @@ interface Core {
   dread_aspect?(paladin: number, squares: number, foe: boolean, sees: boolean, immune: boolean): number;
   dread_aspect_retry?(squares: number): number;
   ac_secret?(playerSide: boolean, known: boolean, total: number, ac: number): number;
+  fear_closer?(sx: number, sy: number, fx: number, fy: number, x: number, y: number): number;
+  fear_ring?(w: number, sx: number, sy: number, fx: number, fy: number): void;
   sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }

@@ -583,3 +583,30 @@ fn secret_armor_class() {
     assert_eq!(ac_secret(false, false, 14., 15.), 1);
     assert_eq!(ac_secret(false, false, 15., 15.), 2);
 }
+
+// Amedrontado: não pode se aproximar da fonte do medo. Uma casa é proibida quando fica mais perto
+// da fonte (em quadrados, com diagonal) do que a casa onde a criatura está agora.
+#[no_mangle]
+pub extern "C" fn fear_closer(sx: i32, sy: i32, fx: i32, fy: i32, x: i32, y: i32) -> bool {
+    let d = |ax: i32, ay: i32| (ax - fx).abs().max((ay - fy).abs());
+    d(x, y) < d(sx, sy)
+}
+
+// Marca no buffer (uma posição por casa do mapa) as casas proibidas pelo medo.
+#[no_mangle]
+pub extern "C" fn fear_ring(w: i32, sx: i32, sy: i32, fx: i32, fy: i32) {
+    buffer(|data| {
+        for (i, v) in data.iter_mut().enumerate() {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            *v = if fear_closer(sx, sy, fx, fy, x, y) { 1. } else { 0. };
+        }
+    });
+}
+
+#[test]
+fn frightened_keeps_distance() {
+    assert!(fear_closer(5, 5, 8, 5, 6, 5));
+    assert!(!fear_closer(5, 5, 8, 5, 4, 5));
+    assert!(!fear_closer(5, 5, 8, 5, 5, 7));
+    assert!(fear_closer(5, 5, 8, 5, 6, 7));
+}

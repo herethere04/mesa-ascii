@@ -1,4 +1,5 @@
 import { core, numbers } from '../rust/core';
+import { fearBlock } from '../rust/combat';
 import type { GameState, Rules, SceneData, TileCode } from './types';
 
 // Grade do mapa: 1 quadrado = 1,5 m (5 pés), como no D&D.
@@ -55,6 +56,9 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
   const s = state.scenes[sceneId];
   const W = s.w, H = s.h, N = W * H;
   const block = blockGrid(state, sceneId, ignoreId);
+  // amedrontado: as casas mais perto da fonte do medo ficam fechadas para quem anda
+  const mover = ignoreId ? state.creatures[ignoreId] : undefined;
+  if (mover && mover.x === fromX && mover.y === fromY && mover.sceneId === sceneId) fearBlock(state, mover, W, block);
   if (core) {
     const input = numbers(5 * N);
     for (let i = 0; i < N; i++) input[i] = block[i] || (s.tiles[i] === 'w' ? 3 : 0);

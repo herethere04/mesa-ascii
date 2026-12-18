@@ -1,4 +1,4 @@
-import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, cleaveTurn, dreadAspect, dreadAspectRetry, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
@@ -859,6 +859,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           return fail('O mestre ainda não liberou seu movimento.');
         }
       }
+      // amedrontado: não chega mais perto de quem o assustou (o mestre ainda pode reposicionar com Shift)
+      const fear = force ? undefined : fearSources(s, c).find((f) => fearCloser(c.x, c.y, f.x, f.y, intent.x, intent.y));
+      if (fear) return fail(`${c.name} está amedrontado e não consegue se aproximar de ${fear.name}.`);
       const r = reachable(s, c.sceneId, c.x, c.y, Math.min(budget, 9999), s.rules, c.id);
       const path = pathTo(r, intent.x, intent.y);
       if (!path) {
@@ -1055,19 +1058,20 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       events.push({ k: 'attack', id: a.id, target: t.id });
       const advTxt = (adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}, ${(adv === 'adv' ? advWhy : disWhy).join(', ')}: ${r.rolls.join('/')})`
         : advWhy.length && disWhy.length ? ` (vantagem e desvantagem se anulam: ${[...advWhy, ...disWhy].join(', ')})` : '') + bl.txt;
+      const hitTxt = power ? `${fmtMod(info.toHit + 5)} −5 golpe poderoso` : fmtMod(info.toHit);
       // CA secreta: os jogadores só a conhecem depois do primeiro ataque que a alcança
       const sec = acSecret(t, total, ac);
       if (sec === 2) t.acKnown = true;
       const caTxt = sec === 1 ? 'CA ?' : `CA ${ac}`;
       events.push({
-        k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs ${caTxt}${advTxt}`, tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined,
+        k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${hitTxt} vs ${caTxt}${advTxt}`, tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined,
         faces: d20Faces(r), mod: info.toHit + bl.v + extraMod + (power ? 5 : 0), vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
         post: power ? [{ label: 'golpe poderoso', amount: -5 }] : undefined,
       });
       // arma arremessada: acerto = fica com o alvo; erro = perdida; a mão saca outra igual do inventário
       const thrownNote = intent.weapon === 'thrown' ? throwWeapon(a, t, hit) : '';
       if (!hit) {
-        log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value}${fmtMod(info.toHit)} = ${total} vs ${caTxt} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
+        log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value} ${hitTxt} = ${total} vs ${caTxt} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
         if (thrownNote) log(s, 'combat', thrownNote);
         events.push({ k: 'miss', id: t.id });
         return { ok: true, events };
@@ -1076,18 +1080,21 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const faces: DieFace[] = [];
       // a segunda arma não soma o atributo ao dano (a não ser negativo ou com o estilo Combate com Duas Armas)
       if (offhand && info.dmgMod > 0 && !a.styles?.includes('Combate com Duas Armas')) info.dmgMod = 0;
+      // o bônus fixo aparece separado: atributo, +10 do golpe poderoso e a Aura de Ódio
+      const extraFlat = (power ? 10 : 0) + hate;
+      const modTxt = info.dmgMod && extraFlat ? `${fmtMod(info.dmgMod - extraFlat)}${power ? ' +10 golpe poderoso' : ''}${hate > 0 ? ` +${hate} Aura de Ódio` : ''}` : fmtMod(info.dmgMod);
       // Combate com Armas Grandes: arma corpo a corpo de duas mãos rola de novo 1 e 2
       // (a mesa ainda não tem o uso de arma versátil com as duas mãos)
       const gwf = meleeWeapon && !offhand && !!a.styles?.includes('Combate com Armas Grandes') && !!wpn?.props?.includes('twoHanded');
       if (crit && s.rules.crit === 'maxPlusRoll') {
         const rr = gwf ? rerollLow(roll(info.damage), info.damage) : roll(info.damage);
         dmgTotal = maxOf(info.damage) + rr.total + info.dmgMod;
-        dmgText = `máx ${maxOf(info.damage)} + ${rr.text} ${fmtMod(info.dmgMod)}`;
+        dmgText = `máx ${maxOf(info.damage)} + ${rr.text} ${modTxt}`;
         faces.push(...rr.dice);
       } else {
         const rr = gwf ? rerollLow(roll(info.damage, crit), info.damage + (crit ? ' (crítico)' : '')) : roll(info.damage, crit);
         dmgTotal = rr.total + info.dmgMod;
-        dmgText = `${rr.text} ${fmtMod(info.dmgMod)}`;
+        dmgText = `${rr.text} ${modTxt}`;
         faces.push(...rr.dice);
       }
       // arma mágica: dano extra (Espada Solar contra mortos-vivos, Fêmur contra ínferos e mortos-vivos)
@@ -1162,7 +1169,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       } else if (save && extraText) {
         extraText += ` (${save.text})`;
       }
-      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs ${caTxt}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
+      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value} ${hitTxt} = ${total} vs ${caTxt}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
       if (thrownNote) log(s, 'combat', thrownNote);
       events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces),
         applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });

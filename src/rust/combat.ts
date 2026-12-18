@@ -209,3 +209,35 @@ export function acSecret(t: Creature, total: number, ac: number): 0 | 1 | 2 {
   if (core?.ac_secret) return core.ac_secret(side, known, total, ac) as 0 | 1 | 2;
   return side || known ? 0 : total >= ac ? 2 : 1;
 }
+
+/** Amedrontado: a casa (x,y) fica mais perto da fonte do medo do que (sx,sy)? (decidido no Rust) */
+export function fearCloser(sx: number, sy: number, fx: number, fy: number, x: number, y: number): boolean {
+  if (core?.fear_closer) return !!core.fear_closer(sx, sy, fx, fy, x, y);
+  const d = (ax: number, ay: number) => Math.max(Math.abs(ax - fx), Math.abs(ay - fy));
+  return d(x, y) < d(sx, sy);
+}
+
+/** Fontes de medo de uma criatura na mesma cena (quem a amedrontou e ainda está de pé). */
+export function fearSources(s: GameState, c: Creature): Creature[] {
+  const out: Creature[] = [];
+  for (const e of c.effects ?? []) {
+    if (e.cond !== 'amedrontado' || e.by === c.id) continue;
+    const src = s.creatures[e.by];
+    if (src && !src.dead && src.sceneId === c.sceneId && !out.includes(src)) out.push(src);
+  }
+  return out;
+}
+
+/** Marca em `block` as casas que o medo proíbe (mais perto da fonte do que a posição atual). */
+export function fearBlock(s: GameState, c: Creature, w: number, block: Uint8Array) {
+  for (const src of fearSources(s, c)) {
+    if (core?.fear_ring) {
+      numbers(block.length);
+      core.fear_ring(w, c.x, c.y, src.x, src.y);
+      const out = numbers(block.length);
+      for (let i = 0; i < block.length; i++) if (out[i] && !block[i]) block[i] = 2;
+    } else {
+      for (let i = 0; i < block.length; i++) if (!block[i] && fearCloser(c.x, c.y, src.x, src.y, i % w, Math.floor(i / w))) block[i] = 2;
+    }
+  }
+}
