@@ -8,7 +8,7 @@ import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
 import { forestProp, modelPiece, pieceMesh } from './models';
-import { disposeCharacterModel, hasCharacterModel, hasColossalSword, makeCharacterModel, makeColossalSword } from './characterModels';
+import { disposeCharacterModel, hasCharacterModel, hasColossalSword, makeCharacterModel, makeColossalSword, makeSolarShield, makeSolarStaff } from './characterModels';
 import { holdColossalSword } from './twoHandGrip';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
@@ -316,6 +316,7 @@ export interface Figure {
   knees: THREE.Object3D[];
   /** Capa (balança com o vento e ao andar). */
   longDress?: boolean;
+  solarStaff?: THREE.Group;
   cape: THREE.Object3D | null;
   head: THREE.Object3D | null;
   materials: THREE.Material[];
@@ -462,7 +463,7 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
   }
   F.head = bone('Head');
   F.longDress = c.look?.model === '03-elfa-solar';
-  F.cape = bone('Cape');
+  F.cape = model.getObjectByName('Cape') ?? null;
   F.height = c.look.model === '06-lord-black-sabaath' ? 1.84 / 1.5 : 1.28;
   addHeldEquipment(c, F, F.hands, F.elbows[0], shieldOffset);
 }
@@ -471,7 +472,8 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
   const main = c.equipment.mainHand && ITEMS[c.equipment.mainHand.itemId];
   const off = c.equipment.offHand && ITEMS[c.equipment.offHand.itemId];
   if (main) {
-    const w = main.requiresFreeHands ? makeColossalSword() : weaponMesh(main);
+    const staff = c.look.model === '03-elfa-solar' && main.id === 'quarterstaff' ? makeSolarStaff() : undefined;
+    const w = staff ?? (main.requiresFreeHands ? makeColossalSword() : weaponMesh(main));
     if (w) {
       // marcas do golpe: empunhadura na origem da arma, ponta no fim da lâmina (+y local)
       const top = new THREE.Box3().setFromObject(w).max.y;
@@ -483,6 +485,25 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
       F.tip.position.y = Math.max(0.1, top);
       w.add(F.grip, F.tip);
       hands[1].add(w);
+      if (staff) {
+        F.solarStaff = staff;
+        staff.position.set(0.01, -0.058, 0);
+        F.arms[1].rotation.order = 'YXZ';
+        F.arms[1].rotation.y = -0.58;
+        staff.rotation.y = 0.58;
+        staff.rotation.x = Math.PI / 2;
+        F.elbows[1].rotation.x = -Math.PI / 2;
+        // Feche as falanges em volta da haste no eixo transversal da mão.
+        const axis = new THREE.Vector3(0, 0, 1).applyQuaternion(hands[1].getWorldQuaternion(new THREE.Quaternion()));
+        for (const digit of ['Index', 'Middle', 'Ring', 'Pinky']) {
+          for (const i of [1, 2, 3]) {
+            const joint = hands[1].getObjectByName('RightHand' + digit + i);
+            if (!joint) continue;
+            const local = axis.clone().applyQuaternion(joint.getWorldQuaternion(new THREE.Quaternion()).invert());
+            joint.rotateOnAxis(local, i === 1 ? 1.15 : 1.35);
+          }
+        }
+      }
       if (main.requiresFreeHands) F.twoHandedWeapon = w;
       if (w.userData.fire) {
         F.fires.push(w);
@@ -511,9 +532,10 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
       if (w.userData.fire) F.fires.push(w);
     }
   } else if (off?.type === 'shield') {
-    const sg = shieldMesh(off);
-    sg.position.set(0.055, -shieldOffset, 0.03);
-    sg.rotation.y = 1.15;
+    const solar = (c.look.model === '02-bardo-solar' || c.look.model === '03-elfa-solar') && off.id === 'shield' ? makeSolarShield() : undefined;
+    const sg = solar ?? shieldMesh(off);
+    sg.position.set(solar ? 0.078 : 0.055, -shieldOffset, solar ? 0.075 : 0.03);
+    sg.rotation.y = solar ? 0.68 : 1.15;
     shieldMount.add(sg);
   }
 }

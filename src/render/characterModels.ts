@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTER_VISUALS, type CharacterVisualId } from '../game/visuals';
 import { MAT } from './glyphs';
 import { adopt } from './materials';
+import guitarUrl from '../assets/weapons/guitarra-solar.glb?url';
+import shieldUrl from '../assets/weapons/escudo-solar.glb?url';
+import staffUrl from '../assets/weapons/cajado-solar.glb?url';
 import swordUrl from '../assets/weapons/espada-colossal.glb?url';
 
 const files = import.meta.glob('../assets/characters/*.glb', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -12,6 +16,60 @@ const listeners = new Set<() => void>();
 let loading: Promise<void> | undefined;
 let revision = 0;
 let sword: THREE.Group | undefined;
+let guitar: THREE.Group | undefined;
+let solarShield: THREE.Group | undefined;
+let solarStaff: THREE.Group | undefined;
+
+// As peças do Rodin chegam em escalas independentes. Centralize antes de montar.
+function solarProp(scene: THREE.Group, name: string, height: number) {
+  // Os adornos rígidos do Rodin têm centenas de peças com poucos materiais.
+  scene.updateMatrixWorld(true);
+  const batches = new Map<string, THREE.Mesh[]>();
+  scene.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const key = [object.material.uuid, !!object.geometry.index, ...Object.keys(object.geometry.attributes).sort()].join('/');
+    const parts = batches.get(key) ?? [];
+    parts.push(object);
+    batches.set(key, parts);
+  });
+  const combined = new THREE.Group();
+  for (const parts of batches.values()) {
+    const geometry = mergeGeometries(parts.map(part => part.geometry.clone().applyMatrix4(part.matrixWorld)));
+    if (!geometry) break;
+    combined.add(new THREE.Mesh(geometry, parts[0].material));
+  }
+  if (combined.children.length === batches.size) scene = combined;
+  scene.traverse(prepareMetal);
+  const bounds = new THREE.Box3().setFromObject(scene, true);
+  const pivot = new THREE.Group();
+  pivot.name = name;
+  scene.position.sub(bounds.getCenter(new THREE.Vector3()));
+  pivot.add(scene);
+  pivot.scale.setScalar(height / bounds.getSize(new THREE.Vector3()).y);
+  return pivot;
+}
+
+export function makeSolarShield() {
+  return solarShield?.clone(true);
+}
+
+export function makeSolarStaff() {
+  if (!solarStaff) return;
+  const grip = new THREE.Group();
+  const staff = solarStaff.clone(true);
+  staff.position.y = -0.274;
+  grip.add(staff);
+  return grip;
+}
+
+function prepareMetal(object: THREE.Object3D) {
+  if (!(object instanceof THREE.Mesh)) return;
+  const materials = Array.isArray(object.material) ? object.material : [object.material];
+  for (const material of materials) {
+    if (material instanceof THREE.MeshStandardMaterial) adopt(material, MAT.plate, true);
+  }
+  object.castShadow = object.receiveShadow = true;
+}
 export const hasColossalSword = () => !!sword;
 
 export function makeColossalSword() {
@@ -29,17 +87,20 @@ export function loadCharacterModels(onModelSettled?: () => void) {
   if (!loading) {
     const loader = new GLTFLoader();
     const swordJob = loader.loadAsync(swordUrl).then(({ scene }) => {
-      scene.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        for (const material of materials) {
-          if (material instanceof THREE.MeshStandardMaterial) adopt(material, MAT.plate, true);
-        }
-        object.castShadow = object.receiveShadow = true;
-      });
+      scene.traverse(prepareMetal);
       sword = scene;
     }).catch((error) => console.warn('Modelo da Espada Colossal indisponível', error)).finally(onModelSettled);
-    loading = Promise.all([swordJob, ...CHARACTER_VISUALS.map(async ({ id }) => {
+    const shieldJob = loader.loadAsync(shieldUrl).then(({ scene }) => {
+      solarShield = solarProp(scene, 'Escudo_Solar', 0.54);
+    }).catch(error => console.warn('Escudo solar indisponível', error)).finally(onModelSettled);
+    const guitarJob = loader.loadAsync(guitarUrl).then(({ scene }) => {
+      guitar = solarProp(scene, 'Guitarra_Solar', 0.58);
+    }).catch(error => console.warn('Guitarra solar indisponível', error)).finally(onModelSettled);
+    const staffJob = loader.loadAsync(staffUrl).then(({ scene }) => {
+      scene.rotation.x = Math.PI / 2;
+      solarStaff = solarProp(scene, 'Cajado_Solar', 1.30);
+    }).catch(error => console.warn('Cajado solar indisponível', error)).finally(onModelSettled);
+    loading = Promise.all([swordJob, shieldJob, guitarJob, staffJob, ...CHARACTER_VISUALS.map(async ({ id }) => {
       try {
         const url = files[`../assets/characters/${id}.glb`];
         if (!url) throw new Error('arquivo GLB ausente');
@@ -66,10 +127,45 @@ export const characterModelsRevision = () => revision;
 
 export const hasCharacterModel = (id?: CharacterVisualId) => id !== undefined && models.has(id);
 
+// As articulações do Hyper3D têm eixos locais próprios. Interponha controles nos
+// eixos da mesa sem alterar a pose de vínculo, as mãos ou os pesos originais.
+function solarRig(source: THREE.Object3D) {
+  const root = new THREE.Group();
+  const bounds = new THREE.Box3().setFromObject(source);
+  const scale = 1.28 / (bounds.max.y - bounds.min.y);
+  source.scale.setScalar(scale);
+  source.position.y = -bounds.min.y * scale;
+  // O centro da caixa inclui a cauda do manto. Centralize a peça pelo quadril.
+  source.position.z = -(source.getObjectByName('Hips')?.position.z ?? 0) * scale;
+  root.add(source);
+  const control = (jointName: string, name: string, parent: THREE.Object3D) => {
+    const joint = root.getObjectByName(jointName);
+    if (!joint) throw new Error('Articulação ausente no bardo ' + jointName);
+    const pivot = new THREE.Group();
+    pivot.name = name;
+    parent.add(pivot);
+    pivot.position.copy(parent.worldToLocal(joint.getWorldPosition(new THREE.Vector3())));
+    pivot.attach(joint);
+    return pivot;
+  };
+  const head = source.getObjectByName('Head')!;
+  head.name = 'RodinHead';
+  control('RodinHead', 'Head', root);
+  for (const [side, suffix] of [['Left', 'L'], ['Right', 'R']] as const) {
+    const arm = control(side + 'Arm', 'Arm' + suffix, root);
+    const elbow = control(side + 'ForeArm', 'Elbow' + suffix, arm);
+    control(side + 'Hand', 'Hand' + suffix, elbow);
+    const thigh = control(side + 'UpLeg', 'Leg' + suffix, root);
+    control(side + 'Leg', 'Knee' + suffix, thigh);
+  }
+  return root;
+}
+
 export function makeCharacterModel(id?: CharacterVisualId) {
   const source = id ? models.get(id) : undefined;
   if (!source) return null;
-  const model = clone(source);
+  const instance = clone(source);
+  const model = id === '02-bardo-solar' || id === '03-elfa-solar' ? solarRig(instance) : instance;
   model.traverse((object) => {
     if (!(object instanceof THREE.SkinnedMesh)) return;
     const material = object.material as THREE.MeshStandardMaterial;
@@ -86,6 +182,12 @@ export function makeCharacterModel(id?: CharacterVisualId) {
     object.castShadow = object.receiveShadow = true;
     object.frustumCulled = false;
   });
+  if (id === '02-bardo-solar' && guitar) {
+    const instrument = guitar.clone(true);
+    instrument.rotation.set(0, Math.PI, -0.38);
+    instrument.position.set(-0.053, 0.988, -0.136);
+    model.add(instrument);
+  }
   return model as THREE.Group;
 }
 

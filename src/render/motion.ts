@@ -112,7 +112,13 @@ export function applyPose(fig: Figure, m: Motion, out: Float64Array, base: numbe
 // Limita a passada sob a saia longa nos dois caminhos de animação.
 function fitDress(fig: Figure) {
   if (!fig.longDress) return;
-  if (fig.cape) fig.cape.rotation.x *= 0.48;
-  for (const leg of fig.legs) leg.rotation.x *= 0.68;
-  for (const knee of fig.knees) knee.rotation.x *= 0.68;
+  if (fig.solarStaff) {
+    const arm = fig.arms[1], elbow = fig.elbows[1];
+    arm.rotation.y -= 0.58;
+    elbow.rotation.x = -Math.PI / 2 - arm.rotation.x * 0.65 + elbow.rotation.x * 0.12;
+    fig.solarStaff.rotation.x = -arm.rotation.x - elbow.rotation.x;
+  }
+  if (fig.cape) fig.cape.rotation.x *= 0.25;
+  for (const leg of fig.legs) leg.rotation.x *= 0.38;
+  for (const knee of fig.knees) knee.rotation.x *= 0.38;
 }

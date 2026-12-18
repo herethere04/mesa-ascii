@@ -584,6 +584,11 @@ export function startingItems(s: CharacterSheet): [string, number][] {
       });
     });
   }
+  // Na ficha pronta do Bardo solar, o escudo ocupa o lugar da rapieira inicial.
+  if (s.id === 'pronto-02-bardo-solar' && cl?.id === 'bard') {
+    const rapier = out.find(([id]) => id === 'rapier');
+    if (rapier) rapier[0] = 'shield';
+  }
   out.push(...(BACKGROUND[s.background]?.equipment ?? []));
   return out.filter(([id]) => ITEMS[id]);
 }
@@ -600,6 +605,11 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
   const inventory: ItemInstance[] = [];
   for (const [id, qty] of startingItems(s)) {
     const def = ITEMS[id];
+    if ((s.id === 'pronto-02-bardo-solar' && id === 'dagger') ||
+        (s.id === 'pronto-03-elfa-solar' && id === 'mace')) {
+      inventory.push(inst(id, qty));
+      continue;
+    }
     const slot = def.slot;
     if (slot && !equipment[slot] && (def.type !== 'weapon' || !equipment.mainHand) && qty === 1) {
       // arma de duas mãos não divide espaço com escudo

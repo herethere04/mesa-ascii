@@ -25,3 +25,5 @@ export { areaVictims } from '../src/game/magia';
 export * from '../src/game/magia';
 export { SPELLS } from '../src/game/dnd/dados';
 export { loadCharacterModels } from '../src/render/characterModels';
+export { PREMADE_SHEETS } from '../src/game/dnd/prontos';
+export { sheetToCreature } from '../src/game/dnd/ficha';
