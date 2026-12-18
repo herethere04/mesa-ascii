@@ -33,7 +33,7 @@ const ACOES: Menu[] = ['attack', 'bonus', 'actions'];
 const MAGIAS: Menu[] = ['spells', 'cantrips'];
 
 type Step =
-  | { kind: 'attack'; weapon: AttackKey; label: string; range: number; longRange: number; hostile: true; empower?: 'heal' | 'boost' }
+  | { kind: 'attack'; weapon: AttackKey; label: string; range: number; longRange: number; hostile: true; empower?: 'heal' | 'boost'; smite?: number; power?: boolean; cleave?: boolean }
   | { kind: 'cast'; sp: SpellDef; level: number }
   | { kind: 'promote'; piece: Piece };
 
@@ -330,10 +330,17 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     const area = sp ? spellArea(sp) : null;
     const ranged = step.kind === 'attack' ? attackInfo(c, step.weapon).ranged : k === 'attack' && sp?.attack === 'ranged';
     const check = ranged ? rangedField(g, c) : null;
+    // paladino de 2º nível ou mais, golpe corpo a corpo com arma e algum espaço livre
+    const smiteWeapon = step.kind === 'attack' && !ranged && !c.stat?.attacks.length
+      && ITEMS[(step.weapon === 'off' ? c.equipment.offHand : c.equipment.mainHand)?.itemId ?? '']?.type === 'weapon';
+    const powerOk = smiteWeapon && !!c.feats?.includes('great_weapon_master')
+      && !!ITEMS[(step.weapon === 'off' ? c.equipment.offHand : c.equipment.mainHand)?.itemId ?? '']?.props?.includes('heavy');
+    const smiteLevels = smiteWeapon && classLevel(c, 'paladin') >= 2
+      ? [...new Set(slotChoices(c, 1).filter((o) => o.left > 0).map((o) => o.level))].sort((x, y) => x - y) : [];
     const allowSelf = !!sp && (friendly || max > 1);
     const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => t.id !== c.id || allowSelf);
     const go = (ids: string[]) => {
-      if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon, empower: step.empower });
+      if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon, empower: step.empower, smite: step.smite, power: step.power || undefined, cleave: step.cleave || undefined });
       else send({ t: 'cast', id: c.id, spell: step.sp.id, targets: ids, level: step.level || undefined });
       close();
     };
@@ -341,10 +348,27 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
       <>
         <div className="ab-head">
           <BackBtn onClick={() => { setStep(null); setPicked([]); }} />
-          <b>{step.kind === 'attack' ? step.label + (step.empower === 'heal' ? ' (+PV)' : step.empower === 'boost' ? ' (+bônus)' : '') : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
+          <b>{step.kind === 'attack' ? (step.cleave ? 'Ataque bônus: ' : '') + step.label + (step.power ? ' (−5/+10)' : '') + (step.empower === 'heal' ? ' (+PV)' : step.empower === 'boost' ? ' (+bônus)' : '') + (step.smite ? ` + Destruição Divina ${step.smite}º` : '') : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
           <span className="dim">{sp && targetMode(sp) === 'area' ? 'mire numa criatura (centro da área)' : max > 1 ? `escolha até ${max} alvos` : 'escolha o alvo'}</span>
           <button className={`ab-info ${stepDesc ? 'on' : ''}`} style={{ marginLeft: 'auto' }} title={stepDesc ? 'esconder a descrição' : 'ver a descrição'} onClick={() => setStepDesc(!stepDesc)}>{stepDesc ? '−' : '?'}</button>
         </div>
+        {smiteLevels.length > 0 && step.kind === 'attack' && (
+          // Destruição Divina: o espaço escolhido só é gasto se o golpe acertar
+          <div className="ab-smite" title="Destruição Divina: ao acertar, gasta o espaço e causa 2d8 radiante (+1d8 por nível acima do 1º, máx. 5d8; +1d8 contra mortos-vivos e corruptores). Errou: o espaço não é gasto.">
+            <span>Destruição Divina</span>
+            <button className={!step.smite ? 'on' : ''} onClick={() => setStep({ ...step, smite: undefined })}>não</button>
+            {smiteLevels.map((l) => (
+              <button key={l} className={step.smite === l ? 'on' : ''} onClick={() => setStep({ ...step, smite: l })}>{l}º · {Math.min(l + 1, 5)}d8</button>
+            ))}
+          </div>
+        )}
+        {powerOk && step.kind === 'attack' && (
+          <div className="ab-smite" title="Mestre de Armas Grandes: −5 na jogada de ataque e +10 no dano deste golpe.">
+            <span>Golpe poderoso</span>
+            <button className={!step.power ? 'on' : ''} onClick={() => setStep({ ...step, power: false })}>não</button>
+            <button className={step.power ? 'on' : ''} onClick={() => setStep({ ...step, power: true })}>−5 acerto · +10 dano</button>
+          </div>
+        )}
         {stepDesc && <div className="ab-desc ab-stepdesc">{sp ? spellDesc(sp) : step.kind === 'attack' ? attackDesc(c, step.weapon, attackInfo(c, step.weapon)) : null}</div>}
         <div className="ab-list">
           {list.length === 0 && <div className="dim">ninguém à vista</div>}
@@ -458,8 +482,15 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   } else if (menu === 'bonus') {
     const bw = why(bonusFree);
     const offItem = item(c.equipment.offHand);
+    const cleaveInfo = cb?.cleave && myTurn ? attackInfo(c, 'main') : null;
     body = (
       <div className="ab-list">
+        {cleaveInfo && (
+          <Opt label={`⚔ Ataque bônus: ${cleaveInfo.name}`} off={bw}
+            sub="Mestre de Armas Grandes (crítico ou derrubada neste turno)"
+            desc="O talento libera um ataque com a arma corpo a corpo como ação bônus depois de um crítico ou de levar alguém a 0 PV."
+            onClick={() => setStep({ kind: 'attack', weapon: 'main', label: cleaveInfo.name, range: cleaveInfo.range, longRange: cleaveInfo.longRange, hostile: true, cleave: true })} />
+        )}
         {offhandReady(c) && (() => {
           const info = attackInfo(c, 'off');
           const needs = inFight && !cb?.lightAttack ? 'ataque antes com a mão direita' : '';

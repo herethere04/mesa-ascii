@@ -125,3 +125,28 @@ export function flanking(s: GameState, a: Creature, t: Creature, melee: boolean)
   const near = (x: number, y: number) => Math.max(Math.abs(x - t.x), Math.abs(y - t.y)) <= 1 && (x !== t.x || y !== t.y);
   return near(a.x, a.y) && others.some((o) => near(o.x, o.y));
 }
+
+/** Dados de dano radiante (d8) da Destruição Divina e da Destruição Divina Aprimorada. */
+export function smiteDice(paladin: number, slot: number, undeadFiend: boolean, meleeWeapon: boolean): number {
+  if (core?.smite_dice) return core.smite_dice(paladin, slot, undeadFiend, meleeWeapon);
+  if (!meleeWeapon) return 0;
+  const smite = paladin >= 2 && slot >= 1 ? Math.min(slot + 1, 5) + Number(undeadFiend) : 0;
+  return smite + Number(paladin >= 11);
+}
+
+/** Mestre de Armas Grandes: −5 no acerto e +10 no dano com arma corpo a corpo pesada. */
+export function powerAttack(feat: boolean, heavyMelee: boolean, wanted: boolean): boolean {
+  return core?.power_attack ? !!core.power_attack(feat, heavyMelee, wanted) : feat && heavyMelee && wanted;
+}
+
+/** Mestre de Armas Grandes: crítico ou derrubar alguém no seu turno dá um ataque como ação bônus. */
+export function cleaveBonus(feat: boolean, meleeWeapon: boolean, ownTurn: boolean, crit: boolean, dropped: boolean, bonusUsed: boolean): boolean {
+  return core?.cleave_bonus ? !!core.cleave_bonus(feat, meleeWeapon, ownTurn, crit, dropped, bonusUsed)
+    : feat && meleeWeapon && ownTurn && !bonusUsed && (crit || dropped);
+}
+
+/** Custo do ataque bônus do talento: -1 fora do turno, -4 bônus usado, -6 sem ataque concedido, 2 = ação bônus. */
+export function cleaveTurn(active: boolean, granted: boolean, bonusUsed: boolean): number {
+  if (core?.cleave_turn) return core.cleave_turn(active, granted, bonusUsed);
+  return !active ? -1 : bonusUsed ? -4 : !granted ? -6 : 2;
+}

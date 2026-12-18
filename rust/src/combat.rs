@@ -382,3 +382,75 @@ fn thrown_weapon_goes_to_target_and_reloads() {
     assert_eq!(thrown_plan(&[], true), 1);
     assert_eq!(thrown_plan(&[1.], false), 1 << 1);
 }
+
+// Destruição Divina (paladino 2º nível): ao acertar um ataque corpo a corpo com arma,
+// gasta um espaço de magia para causar dano radiante extra: 2d8 com o espaço de 1º nível,
+// +1d8 por nível acima do 1º (no máximo 5d8), e +1d8 contra mortos-vivos e corruptores.
+// Destruição Divina Aprimorada (11º nível): todo acerto corpo a corpo com arma causa +1d8 radiante.
+// Resultado: quantidade de d8 (0 = nada a somar).
+#[no_mangle]
+pub extern "C" fn smite_dice(paladin: i32, slot: i32, undead_fiend: bool, melee_weapon: bool) -> i32 {
+    if !melee_weapon {
+        return 0;
+    }
+    let smite = if paladin >= 2 && slot >= 1 { (slot + 1).min(5) + i32::from(undead_fiend) } else { 0 };
+    smite + i32::from(paladin >= 11)
+}
+
+#[test]
+fn divine_smite_dice() {
+    assert_eq!(smite_dice(4, 1, false, true), 2);
+    assert_eq!(smite_dice(4, 2, true, true), 4);
+    assert_eq!(smite_dice(20, 5, false, true), 6);
+    assert_eq!(smite_dice(17, 9, true, true), 7);
+    assert_eq!(smite_dice(1, 1, false, true), 0);
+    assert_eq!(smite_dice(4, 1, false, false), 0);
+    assert_eq!(smite_dice(11, 0, false, true), 1);
+}
+
+// Mestre de Armas Grandes: com arma corpo a corpo pesada, o atacante pode trocar
+// −5 no acerto por +10 no dano (decide antes de rolar).
+#[no_mangle]
+pub extern "C" fn power_attack(feat: bool, heavy_melee: bool, wanted: bool) -> bool {
+    feat && heavy_melee && wanted
+}
+
+// Mestre de Armas Grandes: no seu turno, um crítico ou derrubar alguém a 0 PV com
+// arma corpo a corpo dá um ataque com arma como ação bônus (se ela ainda estiver livre).
+#[no_mangle]
+pub extern "C" fn cleave_bonus(feat: bool, melee_weapon: bool, own_turn: bool, crit: bool, dropped: bool, bonus_used: bool) -> bool {
+    feat && melee_weapon && own_turn && !bonus_used && (crit || dropped)
+}
+
+// Custo do ataque bônus concedido pelo talento: -1 fora do turno, -4 ação bônus já usada,
+// -6 nenhum ataque bônus concedido, 2 = gasta a ação bônus.
+#[no_mangle]
+pub extern "C" fn cleave_turn(active: bool, granted: bool, bonus_used: bool) -> i32 {
+    if !active {
+        -1
+    } else if bonus_used {
+        -4
+    } else if !granted {
+        -6
+    } else {
+        2
+    }
+}
+
+#[test]
+fn great_weapon_master() {
+    assert!(power_attack(true, true, true));
+    assert!(!power_attack(true, false, true));
+    assert!(!power_attack(false, true, true));
+    assert!(!power_attack(true, true, false));
+    assert!(cleave_bonus(true, true, true, true, false, false));
+    assert!(cleave_bonus(true, true, true, false, true, false));
+    assert!(!cleave_bonus(true, true, true, false, false, false));
+    assert!(!cleave_bonus(true, true, false, true, true, false));
+    assert!(!cleave_bonus(true, true, true, true, true, true));
+    assert!(!cleave_bonus(true, false, true, true, true, false));
+    assert_eq!(cleave_turn(false, true, false), -1);
+    assert_eq!(cleave_turn(true, true, true), -4);
+    assert_eq!(cleave_turn(true, false, false), -6);
+    assert_eq!(cleave_turn(true, true, false), 2);
+}

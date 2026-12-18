@@ -240,6 +240,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-11 | Câmera do jogador troca de eixo no meio do arrasto, mas nunca gira e inclina juntos | Mantém o controle simples de um eixo só, sem obrigar a soltar o botão para mudar de movimento. |
 | 2026-12-11 | Magias utilitárias viram efeitos com condição visível (`EFFECTS`), o resto fica com o mestre | Dá retorno na mesa sem implementar 361 regras; invocações, adivinhações e muralhas continuam narradas. |
 | 2026-12-11 | Ícones de magia em webp 256 px no jogo; originais fora do jogo | 256 px fica nítido na página da magia e soma só ~6 MB; as PNGs de 1024 px (647 MB) não precisam ir no site. |
+| 2026-12-18 | Destruição Divina escolhida antes de rolar, gasta só no acerto | O host aplica tudo numa intenção; perguntar depois do acerto exigiria uma pausa no meio do ataque. Errar não custa o espaço. |
 | 2026-12-17 | HUD com moldura vazia e peças separadas (abas, X, voltar, ícones redondos) | Cada peça é uma imagem própria em `src/assets/hud/`; o React decide quais abas aparecem (sem Magias para quem não conjura). Substitui as molduras com as abas pintadas. |
 | 2026-12-17 | Condições e efeitos no lugar das mãos no HUD | O que está nas mãos já aparece em Ataque e no inventário; o estado do personagem (medo, veneno, concentração) importa mais durante o turno. |
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem (substituída em 2026-12-17) | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
@@ -252,6 +253,14 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-18: Destruição Divina e Mestre de Armas Grandes
+- Destruição Divina (paladino 2º+): na mira do ataque corpo a corpo com arma aparece a escolha do espaço (1º, 2º...).
+  Soma ao mesmo golpe: dano da arma + 2d8 radiante (+1d8 por nível acima do 1º, máx. 5d8; +1d8 contra mortos-vivos
+  e corruptores; dados dobram no crítico). O espaço só é gasto se acertar. No 11º nível, +1d8 radiante em todo golpe.
+- Mestre de Armas Grandes (talento): "Golpe poderoso" na mira com arma pesada (−5 no acerto, +10 no dano); crítico ou
+  derrubar alguém no seu turno libera "Ataque bônus" em Ação bônus.
+- Regras em Rust (`smite_dice`, `power_attack`, `cleave_bonus`, `cleave_turn`); `tests/mesa.mjs` com 245 casos.
 
 - **2026-12-17** — Alinha a Espada Colossal à frente do personagem em guarda de combate, preservando a elevação, os golpes e o transporte no ombro. Teste com três direções de frente.
 - **2026-12-17** — Corrige a abertura de campanhas com Sabaath equipado. As referências das manoplas são capturadas antes de transferir os braços para os controles de animação. O formato dos saves permanece igual.
@@ -816,6 +825,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
+- [ ] Estilo Combate com Armas Grandes (rerrolar 1 e 2 no dano) ainda é só texto.
 - [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.
 - [ ] Flanqueamento de criaturas grandes (hoje conta só as casas vizinhas da posição da criatura).

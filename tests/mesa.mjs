@@ -82,6 +82,49 @@ export function checkHouse(engine, instance, arena) {
         checked++;
       }
     }
+    // Destruição Divina: gasta o espaço só no acerto; nível 11 soma a Aprimorada
+    let smiteHits = 0;
+    for (let seed = 0; seed < 12; seed++) {
+      for (const [lv, slot, pact] of [[4, 1, false], [4, 2, false], [11, 0, false], [5, 1, true], [1, 1, false], [4, 3, false]]) {
+        const { s, a, t } = melee();
+        a.classes = [{ id: 'paladin', level: lv }];
+        a.spellcasting = { ability: 'cha', dc: 13, attack: 5, slots: pact ? [] : [2, 1], used: pact ? [] : [0, 0], cantrips: [], spells: [] };
+        if (pact) Object.assign(a.spellcasting, { pactSlots: [1], pactUsed: [0] });
+        const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'main', smite: slot || undefined }, seed);
+        assert.deepEqual(rs.result, ts.result, `destruição ${lv}/${slot}`);
+        assert.deepEqual(rs.s, ts.s, `destruição ${lv}/${slot}`);
+        const sc = rs.s.creatures[a.id].spellcasting;
+        if (lv < 2 || slot === 3) { assert.equal(rs.result.ok, false, 'recusa ' + lv + '/' + slot); checked++; continue; }
+        const hit = rs.result.events.some((e) => e.k === 'dice' && /^Dano/.test(e.label));
+        const spent = pact ? sc.pactUsed[0] : slot ? sc.used[slot - 1] : 0;
+        assert.equal(spent, hit && slot ? 1 : 0, 'espaço gasto só no acerto');
+        if (hit) {
+          smiteHits++;
+          const line = rs.s.log.map((l) => l.text).find((x) => /radiante/.test(x));
+          assert.ok(line && /Destruição Divina/.test(line), 'linha do dano radiante');
+          const dice = rs.result.events.filter((e) => e.k === 'dice').at(-1);
+          const d8 = dice.faces.filter((f) => f.sides === 8).length;
+          if (d8) assert.ok(d8 >= (slot ? Math.min(slot + 1, 5) : 1));
+        }
+        checked++;
+      }
+    }
+    assert.ok(smiteHits > 0, 'algum acerto com Destruição Divina');
+    // Mestre de Armas Grandes: golpe poderoso só com o talento e arma pesada; ataque bônus só no turno
+    for (let seed = 0; seed < 12; seed++) {
+      for (const [feat, weapon, power, cleave] of [[true, 'greatsword', true, false], [true, 'longsword', true, false], [false, 'greatsword', true, false], [true, 'greatsword', false, false], [true, 'greatsword', false, true]]) {
+        const { s, a, t } = melee();
+        a.feats = feat ? ['great_weapon_master'] : [];
+        a.equipment.mainHand = { uid: 'arma', itemId: weapon, qty: 1 };
+        const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'main', power, cleave }, seed);
+        assert.deepEqual(rs.result, ts.result, `armas grandes ${feat}/${weapon}/${power}/${cleave}`);
+        assert.deepEqual(rs.s, ts.s, `armas grandes ${feat}/${weapon}/${power}/${cleave}`);
+        const ok = !cleave && (!power || (feat && weapon === 'greatsword'));
+        assert.equal(rs.result.ok, ok, `armas grandes ${feat}/${weapon}/${power}/${cleave}`);
+        if (ok && power) assert.ok(rs.s.log.some((l) => /Golpe poderoso/.test(l.text)) || !rs.result.events.some((e) => e.k === 'dice' && /^Dano/.test(e.label)), 'golpe poderoso no registro');
+        checked++;
+      }
+    }
     // visão clara: alcance da ficha, ou o maior sentido, no mínimo 18 m
     const { a } = arena();
     for (const senses of [{}, { darkvision: 120 }, { sight: 30, darkvision: 120 }, { blindsight: 10 }, { truesight: 90 }]) {
@@ -98,5 +141,5 @@ export function checkHouse(engine, instance, arena) {
   } finally {
     crypto.getRandomValues = rng; Math.random = random; Date.now = now;
   }
-  console.log(`${checked} casos de flanqueamento, arma arremessada e visão clara idênticos OK`);
+  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes e visão clara idênticos OK`);
 }

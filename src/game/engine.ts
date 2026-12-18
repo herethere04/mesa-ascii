@@ -1,4 +1,4 @@
-import { advanceOrder, flanking, initiative, tickEffects } from '../rust/combat';
+import { advanceOrder, cleaveBonus, cleaveTurn, flanking, initiative, powerAttack, smiteDice, tickEffects } from '../rust/combat';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
@@ -426,6 +426,7 @@ function beginTurn(s: GameState, cb: CombatState, events: GameEvent[], curId?: s
   cb.disengaged = false;
   cb.attacksMade = 0;
   cb.firstHitDone = false;
+  if (cb.cleave) cb.cleave = false;
   // a reação volta no começo do próprio turno
   if (cb.order[cb.turn]) cb.order[cb.turn].reactionUsed = false;
   // efeitos que acabam quando o turno de alguém termina ou começa
@@ -885,7 +886,10 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const cb = !reaction && s.combat && isTurnOf(s, a.id) ? s.combat : null;
       const enlisted = !reaction && !!s.combat && !cb && s.combat.order.some(o => o.creatureId === a.id);
       const ready = !offhand || offhandReady(a);
-      const cost = core?.attack_turn
+      // ataque bônus do Mestre de Armas Grandes (depois de um crítico ou de derrubar alguém)
+      const cleave = !!intent.cleave && !offhand;
+      const cost = cleave ? cleaveTurn(!!cb,!!cb?.cleave,!!cb?.bonusUsed)
+        : core?.attack_turn
         ? core.attack_turn(enlisted,!!cb,offhand,ready,!!cb?.lightAttack,!!cb?.bonusUsed,!!cb?.actionUsed,cb?.attacksLeft ?? 0)
         : legacyAttackCost(enlisted,cb,offhand,ready);
       switch (cost) {
@@ -894,6 +898,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         case -3: return fail('Primeiro ataque com a arma da mão direita (ação de Ataque).');
         case -4: return fail('Você já usou sua ação bônus neste turno.');
         case -5: return fail(`${ctx.isDm ? a.name : 'Você'} já usou a ação neste turno.`);
+        case -6: return fail('O ataque bônus do Mestre de Armas Grandes vem depois de um crítico ou de derrubar alguém com arma corpo a corpo.');
       }
       const scare = a.effects?.find((e) => e.noAttack === t.id);
       if (scare) return fail(`${a.name} está intimidado (${scare.name}) e não consegue atacar ${t.name} agora.`);
@@ -914,6 +919,25 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const wpn = item(wpnInst);
       // sem sintonização, a arma mágica é só uma arma comum
       const wpnMagic = magicActive(a, wpnInst);
+      // Destruição Divina: o espaço escolhido só é gasto se o golpe acertar
+      const paladin = classLevel(a, 'paladin');
+      const meleeWeapon = !info.ranged && wpn?.type === 'weapon';
+      let smitePay = 0;
+      if (intent.smite) {
+        if (paladin < 2) return fail('Destruição Divina é do paladino a partir do 2º nível.');
+        if (!meleeWeapon) return fail('Destruição Divina só vale para ataque corpo a corpo com arma.');
+        const sc = a.spellcasting, i = intent.smite - 1;
+        smitePay = !sc ? -1 : core?.spell_slot
+          ? core.spell_slot(1,intent.smite,0,sc.slots[i] ?? 0,sc.used[i] ?? 0,sc.pactSlots?.[i] ?? 0,sc.pactUsed?.[i] ?? 0)
+          : (sc.slots[i] ?? 0) > (sc.used[i] ?? 0) ? 2 : (sc.pactSlots?.[i] ?? 0) > (sc.pactUsed?.[i] ?? 0) ? 3 : -1;
+        if (smitePay < 0) return fail(`Sem espaço de magia de ${intent.smite}º nível para a Destruição Divina.`);
+      }
+      // Mestre de Armas Grandes: −5 no acerto, +10 no dano (arma corpo a corpo pesada)
+      const gwm = !!a.feats?.includes('great_weapon_master');
+      const power = powerAttack(gwm, meleeWeapon && !!wpn?.props?.includes('heavy'), !!intent.power);
+      if (intent.power && !power) return fail(gwm ? 'O golpe poderoso (−5/+10) precisa de arma corpo a corpo pesada.' : 'O golpe poderoso (−5/+10) é do talento Mestre de Armas Grandes.');
+      if (cleave && !meleeWeapon) return fail('O ataque bônus do Mestre de Armas Grandes é com arma corpo a corpo.');
+      if (power) { info.toHit -= 5; info.dmgMod += 10; }
       // vantagem e desvantagem se anulam, não importa quantas fontes de cada
       const advWhy: string[] = [], disWhy: string[] = [];
       if (info.ranged) {
@@ -968,6 +992,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       }
       if (shadow) { (a.used ??= {}).shadow = (a.used.shadow ?? 0) + 1; log(s, 'combat', `☽ Golpe Sombrio: a sombra de ${a.name} alcança ${t.name} (3 m a mais; ${a.prof - a.used.shadow} uso(s) até o descanso longo).`); }
       if (cb) {
+        if (cleave) cb.cleave = false;
         if (cost === 2) cb.bonusUsed = true;
         else {
           // Ataque Extra: a ação de Ataque dá mais de um golpe
@@ -1037,6 +1062,21 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       [dmgTotal, defNote] = adjust(dmgTotal, info.damageType);
       if (defNote) notes.push(`${why(defNote)} (${info.damageType})`);
       let dmgLine = `${dmgTotal} de dano ${info.damageType}${defNote} [${dmgText}]`;
+      // Destruição Divina (espaço gasto agora) e Aprimorada: dano radiante à parte
+      const holy = smiteDice(paladin, smitePay > 0 ? intent.smite! : 0, isUndead(t) || isFiend(t), meleeWeapon);
+      if (holy > 0) {
+        const sc = a.spellcasting!, i = (intent.smite ?? 1) - 1;
+        if (smitePay === 2) sc.used[i] = (sc.used[i] ?? 0) + 1;
+        if (smitePay === 3) { const u = sc.pactUsed ??= []; u[i] = (u[i] ?? 0) + 1; }
+        const rr = roll(`${holy}d8`, crit);
+        faces.push(...rr.dice);
+        const [amt, note] = adjust(rr.total, 'radiante');
+        if (note) notes.push(`${why(note)} (radiante)`);
+        rolled += rr.total;
+        dmgTotal += amt;
+        const name = smitePay > 0 ? `Destruição Divina ${intent.smite}º${paladin >= 11 ? ' + Aprimorada' : ''}` : 'Destruição Divina Aprimorada';
+        dmgLine += ` + ${amt} radiante${note} [${rr.text}, ${name}]`;
+      }
       // dano extra do bloco ("+2d6 de fogo") é rolado junto; outros efeitos ficam para o mestre
       let extraText = info.extra;
       const ex = info.extra?.match(/^\+\s*(\d+d\d+(?:[+-]\d+)?)\s+de\s+([a-zà-úç]+)\s*(.*)$/i);
@@ -1071,6 +1111,13 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces),
         applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });
       damage(s, t, dmgTotal, events, crit);
+      if (power) log(s, 'combat', `⚔ Golpe poderoso (Mestre de Armas Grandes): −5 no acerto, +10 no dano.`);
+      // Mestre de Armas Grandes: crítico ou derrubar alguém libera um ataque como ação bônus
+      if (cb && cleaveBonus(gwm, meleeWeapon, true, crit, t.hp <= 0, cb.bonusUsed) && !cb.cleave) {
+        cb.cleave = true;
+        log(s, 'combat', `⚔ Mestre de Armas Grandes: ${crit ? 'o crítico' : `derrubar ${t.name}`} dá a ${a.name} um ataque com arma como ação bônus.`);
+        events.push({ k: 'toast', to: addressOf(a), text: 'Ataque bônus liberado (Mestre de Armas Grandes)', tone: 'good' });
+      }
       // Mordida Vampírica: fortalecimento (PV ou bônus na próxima jogada), usos = proficiência
       if (intent.weapon === 'bite' && intent.empower && !isUndead(t) && !isConstruct(t) && (a.used?.bite ?? 0) < a.prof) {
         (a.used ??= {}).bite = (a.used.bite ?? 0) + 1;

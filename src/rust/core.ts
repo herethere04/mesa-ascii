@@ -113,6 +113,10 @@ interface Core {
   advantage(pos: number, neg: number): number;
   flanking?(melee: boolean): number;
   thrown?(hit: boolean): number;
+  smite_dice?(paladin: number, slot: number, undeadFiend: boolean, meleeWeapon: boolean): number;
+  power_attack?(feat: boolean, heavyMelee: boolean, wanted: boolean): number;
+  cleave_bonus?(feat: boolean, meleeWeapon: boolean, ownTurn: boolean, crit: boolean, dropped: boolean, bonusUsed: boolean): number;
+  cleave_turn?(active: boolean, granted: boolean, bonusUsed: boolean): number;
   sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }

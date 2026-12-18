@@ -328,6 +328,8 @@ export interface CombatState {
   /** Ataques feitos e se já houve acerto neste turno (Bispo: primeiro ataque/acerto). */
   attacksMade?: number;
   firstHitDone?: boolean;
+  /** Mestre de Armas Grandes: crítico ou derrubada liberou um ataque como ação bônus. */
+  cleave?: boolean;
 }
 
 export interface Rules {
@@ -413,7 +415,7 @@ export type AttackKey = 'main' | 'off' | 'thrown' | 'bite' | number;
 
 export type Intent =
   | { t: 'move'; id: string; x: number; y: number; force?: boolean }
-  | { t: 'attack'; id: string; target: string; weapon?: AttackKey; reaction?: boolean; empower?: 'heal' | 'boost' }
+  | { t: 'attack'; id: string; target: string; weapon?: AttackKey; reaction?: boolean; empower?: 'heal' | 'boost'; /** Destruição Divina: nível do espaço gasto se acertar. */ smite?: number; /** Mestre de Armas Grandes: −5/+10. */ power?: boolean; /** Ataque bônus do Mestre de Armas Grandes. */ cleave?: boolean }
   | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
   | { t: 'openContainer'; id: string; container: string }
   | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }
