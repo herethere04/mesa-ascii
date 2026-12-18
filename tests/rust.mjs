@@ -522,3 +522,40 @@ console.log('Prioridade de uso grátis, espaço normal e pacto, incluindo fichas
 }
 console.log('Relevo das texturas: altura, profundidade, qualidade e contorno OK');
 await import('./sabaath.mjs');
+
+const bardSheet = engine.PREMADE_SHEETS.find(s => s.id === 'pronto-02-bardo-solar');
+const bard = engine.sheetToCreature(bardSheet, 'local', 'camp', 0, 0);
+assert.equal(bard.equipment.offHand?.itemId, 'shield');
+assert.ok(!bard.equipment.mainHand);
+assert.ok(!bard.inventory.some(item => item.itemId === 'rapier'));
+for (const equipped of [true, false]) {
+  if (!equipped) delete bard.equipment.offHand;
+  const bardFigure = engine.buildCreature(bard);
+  assert.ok(bardFigure.root.getObjectByName('Guitarra_Solar'));
+  assert.equal(!!bardFigure.root.getObjectByName('Escudo_Solar'), equipped);
+  bardFigure.dispose();
+}
+console.log('Bardo solar com guitarra fixa e escudo removível OK');
+
+const elfSheet = engine.PREMADE_SHEETS.find(s => s.id === 'pronto-03-elfa-solar');
+const elf = engine.sheetToCreature(elfSheet, 'local', 'camp', 0, 0);
+assert.equal(elf.equipment.mainHand?.itemId, 'quarterstaff');
+assert.equal(elf.equipment.offHand?.itemId, 'shield');
+assert.ok(elf.inventory.some(item => item.itemId === 'mace'));
+for (const equipped of [true, false]) {
+  if (!equipped) delete elf.equipment.mainHand;
+  const fig = engine.buildCreature(elf);
+  assert.ok(fig.elbows[0].getObjectByName('Escudo_Solar'));
+  assert.equal(!!fig.hands[1].getObjectByName('Cajado_Solar'), equipped);
+  assert.ok(!fig.root.getObjectByName('Guitarra_Solar'));
+  if (equipped) {
+    const view = { fig, pos: new engine.Vector3(), queue: [], facing: 0, flash: 0, shake: 0, lunge: 0,
+      motion: { weight: 0, phase: 0, travel: 0, seed: 0, lean: 0 } };
+    engine.animateViews(new Map([['elf', view]]), 1 / 60, 0);
+    const top = fig.tip.getWorldPosition(new engine.Vector3());
+    const hand = fig.grip.getWorldPosition(new engine.Vector3());
+    assert.ok(top.y > hand.y + 0.3 && Math.abs(top.z - hand.z) < 0.025);
+  }
+  fig.dispose();
+}
+console.log('Elfa solar com cajado separado e escudo compartilhado OK');

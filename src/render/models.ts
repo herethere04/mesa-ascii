@@ -93,7 +93,7 @@ export function loadModels(cb: () => void) {
   state = 'loading';
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const total = (Object.keys(SOURCES) as Kind[]).reduce((a, k) => a + SOURCES[k].files.length, 0);
-  loading.set({ models: [0, total + 2 + CHARACTER_VISUALS.length] });
+  loading.set({ models: [0, total + 5 + CHARACTER_VISUALS.length] });
   const onModelSettled = () => loading.set((s) => ({ models: [s.models[0] + 1, s.models[1]] }));
   const jobs = (Object.keys(SOURCES) as Kind[]).flatMap((k) => SOURCES[k].files.map(async (f) => {
     const u = url(f);
