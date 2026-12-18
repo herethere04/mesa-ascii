@@ -254,6 +254,15 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-18: Destruição Divina sem travar e na aba Magias
+- O navegador travava no primeiro uso: a luz do brilho era criada na hora, e o three.js recompila todos os shaders
+  quando o número de luzes muda. Agora lâmina, halo e luz são criados uma vez com a mesa (guardados apagados,
+  sempre desenhados) e só vão para a arma no golpe.
+- "Destruição Divina" aparece também na aba Magias do paladino (2º+), com a escolha do espaço; leva à mira do golpe.
+- Sombra preta continua exclusiva do Quebrador de Juramento (pela subclasse, não pelo personagem).
+- Fichas do Lord Black já salvas no navegador são atualizadas na leitura (Vingança → Quebrador de Juramento e
+  +1 For/+1 Car → Mestre de Armas Grandes), e a peça na mesa passa a pegar subclasse e magias da ficha ao voltar.
+
 ### 2026-12-18: Destruição Divina e Mestre de Armas Grandes
 - Destruição Divina (paladino 2º+): na mira do ataque corpo a corpo com arma aparece a escolha do espaço (1º, 2º...).
   Soma ao mesmo golpe: dano da arma + 2d8 radiante (+1d8 por nível acima do 1º, máx. 5d8; +1d8 contra mortos-vivos
@@ -269,7 +278,6 @@ transmite o novo `GameState` → todos re-renderizam.
 - Nova subclasse do paladino: Quebrador de Juramento (magias de juramento, Canalizar Divindade, Aura de Ódio etc. como
   texto). Lord Black Sabaath (ficha pronta) passou de Vingança para Quebrador de Juramento.
 - Ficha pronta de Lord Black: o incremento do 4º nível virou o talento Mestre de Armas Grandes (Força 17, Carisma 14).
-  Cópias já salvas no navegador continuam como estavam: apagar e readicionar o pronto, ou trocar no criador.
 
 - **2026-12-17** — Sabaath flexiona levemente os joelhos na guarda de combate com a Espada Colossal. A altura do corpo acompanha a flexão para manter as botas apoiadas.
 - **2026-12-17** — Alinha a Espada Colossal à frente do personagem em guarda de combate, preservando a elevação, os golpes e o transporte no ombro. Teste com três direções de frente.

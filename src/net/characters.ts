@@ -1,5 +1,5 @@
 import { migrateSheet, type CharacterSheet } from '../game/dnd/ficha';
-import { PREMADE_SHEETS } from '../game/dnd/prontos';
+import { PREMADE_SHEETS, upgradePremade } from '../game/dnd/prontos';
 
 // Personagens do jogador, guardados no navegador dele (biblioteca local).
 // Cada entrada guarda a ficha completa de D&D 5e (Livro do Jogador 2014).
@@ -21,7 +21,7 @@ export function listChars(): CharEntry[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? 'null') as CharEntry[] | null;
     // fichas antigas (v1, uma classe só) são convertidas na leitura
-    if (list) return list.map((c) => (c.sheet ? { ...c, sheet: migrateSheet(c.sheet) } : c));
+    if (list) return list.map((c) => { if (!c.sheet) return c; const sh = migrateSheet(c.sheet); return { ...c, sheet: sh && upgradePremade(sh) }; });
   } catch { /* save corrompido: começa vazio */ }
   // migração do menu antigo: o último personagem usado vira o primeiro da biblioteca
   const old = localStorage.getItem('mesa-char');

@@ -146,8 +146,22 @@ export class Renderer {
   private rainOn = false;
   private embers: THREE.Points | null = null;
   private fxTime = FX_TIME;
-  /** Destruição Divina acesa na lâmina: luz ofuscante, ou sombra preta no Quebrador de Juramento. */
-  private smites: { id: string; parts: THREE.Object3D[]; mats: THREE.MeshBasicMaterial[]; light: THREE.PointLight; t0: number; dark: boolean; len: number }[] = [];
+  /** Destruição Divina: lâmina, halo e luz criados uma vez só e guardados na cena (uma luz nova no meio da
+   *  partida faz o three.js recompilar todos os shaders, e o navegador trava). No golpe, vão para a arma. */
+  private smiteRig = (() => {
+    const geo = new THREE.CylinderGeometry(1, 0.45, 1, 12, 1, true);
+    geo.translate(0, 0.5, 0);
+    const core = new THREE.Mesh(geo, glow('#fffbe8', undefined, 0.95));
+    const halo = new THREE.Mesh(geo, glow('#ffd770', undefined, 0.4));
+    core.renderOrder = halo.renderOrder = 3;
+    // sempre desenhados (transparentes quando guardados): todas as passadas compilam já no começo da mesa
+    core.frustumCulled = halo.frustumCulled = false;
+    const light = new THREE.PointLight('#fff1c4', 0, 7, 1.6);
+    const group = new THREE.Group();
+    group.add(core, halo, light);
+    return { group, core, halo, light, mats: [core.material, halo.material] as THREE.MeshBasicMaterial[] };
+  })();
+  private smiteOn: { id: string; t0: number; dark: boolean; len: number } | null = null;
   private spellfx = new SpellFx(FX_TIME);
   private swipes = new Swipes(FX_TIME);
   /** Último golpe corpo a corpo: o crítico que chega depois dá o segundo corte. */
@@ -302,6 +316,7 @@ export class Renderer {
     this.moon.shadow.normalBias = 0.018;
     this.rim.position.set(14, 10, -12);
     this.scene.add(this.spellfx.group, this.swipes.group, this.chestfx.group, this.earthfx.group, this.stars.group);
+    this.parkSmite();
     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
     // Montamos a cena uma única vez, com os modelos definitivos.
     const models = new Promise<void>(resolve => loadModels(resolve));
@@ -1003,47 +1018,43 @@ export class Renderer {
   smite(id: string, dark: boolean) {
     const v = this.views.get(id), tip = v?.fig.tip, blade = tip?.parent;
     if (!v || !tip || !blade) return;
-    this.endSmite(id);
     const len = Math.max(0.2, tip.position.y);
-    const core = glow(dark ? '#020104' : '#fffbe8', undefined, dark ? 0.92 : 0.95);
-    const halo = glow(dark ? '#0a040e' : '#ffd770', undefined, dark ? 0.6 : 0.4);
-    const mk = (r0: number, r1: number, m: THREE.MeshBasicMaterial) => {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r0 * len, r1 * len, len * 1.06, 12, 1, true), m);
-      mesh.position.y = len * 0.5;
-      mesh.renderOrder = 3;
-      blade.add(mesh);
-      return mesh;
-    };
-    const parts: THREE.Object3D[] = [mk(0.045, 0.02, core), dark ? mk(0.17, 0.08, halo) : mk(0.11, 0.05, halo)];
-    // luz: ofuscante no paladino; no Quebrador de Juramento ela "apaga" o redor (luz negativa)
-    const light = new THREE.PointLight(dark ? '#ffffff' : '#fff1c4', 0, dark ? 3.5 : 7, 1.6);
-    light.position.y = len * 0.6;
-    blade.add(light);
-    parts.push(light);
-    this.smites.push({ id, parts, mats: [core, halo], light, t0: this.fxTime.value, dark, len });
+    const R = this.smiteRig;
+    R.mats[0].color.set(dark ? '#020104' : '#fffbe8');
+    R.mats[1].color.set(dark ? '#0a040e' : '#ffd770');
+    // no Quebrador de Juramento a luz "apaga" o redor (intensidade negativa, cor neutra)
+    R.light.color.set(dark ? '#ffffff' : '#fff1c4');
+    R.light.distance = dark ? 3.5 : 7;
+    R.light.position.set(0, len * 0.6, 0);
+    R.core.scale.set(len * 0.045, len * 1.06, len * 0.045);
+    R.halo.scale.set(len * (dark ? 0.17 : 0.11), len * 1.06, len * (dark ? 0.17 : 0.11));
+    blade.add(R.group);
+    this.smiteOn = { id, t0: this.fxTime.value, dark, len };
+    this.updateSmite();
   }
 
-  private endSmite(id: string) {
-    this.smites = this.smites.filter((f) => {
-      if (f.id !== id) return true;
-      for (const p of f.parts) { p.removeFromParent(); if (p instanceof THREE.Mesh) p.geometry.dispose(); }
-      for (const m of f.mats) m.dispose();
-      return false;
-    });
+  /** Guarda o brilho embaixo do chão, apagado (continua na cena: os shaders não mudam). */
+  private parkSmite() {
+    const R = this.smiteRig;
+    this.scene.add(R.group);
+    R.group.position.set(0, -60, 0);
+    R.light.intensity = 0;
+    R.mats[0].opacity = R.mats[1].opacity = 0;
+    this.smiteOn = null;
   }
 
   /** Brilho da Destruição Divina: acende rápido, pulsa durante o golpe e se apaga em 1,8 s. */
-  private updateSmites() {
-    for (const f of [...this.smites]) {
-      const t = this.fxTime.value - f.t0;
-      if (t > 1.8 || !f.parts[0].parent) { this.endSmite(f.id); continue; }
-      const k = Math.min(1, t / 0.15) * (t > 1.3 ? Math.max(0, 1 - (t - 1.3) / 0.5) : 1);
-      const pulse = 1 + 0.18 * Math.sin(t * 22);
-      f.mats[0].opacity = (f.dark ? 0.92 : 0.95) * k;
-      f.mats[1].opacity = (f.dark ? 0.6 : 0.4) * k * pulse;
-      f.parts[1].scale.set(pulse, 1, pulse);
-      f.light.intensity = (f.dark ? -1.6 : 9) * k * pulse;
-    }
+  private updateSmite() {
+    const f = this.smiteOn, R = this.smiteRig;
+    if (!f) return;
+    const t = this.fxTime.value - f.t0;
+    if (t > 1.8 || !this.inScene(R.group) || R.group.parent === this.scene) { this.parkSmite(); return; }
+    const k = Math.min(1, t / 0.15) * (t > 1.3 ? Math.max(0, 1 - (t - 1.3) / 0.5) : 1);
+    const pulse = 1 + 0.18 * Math.sin(t * 22);
+    R.group.position.set(0, 0, 0);
+    R.mats[0].opacity = (f.dark ? 0.92 : 0.95) * k;
+    R.mats[1].opacity = (f.dark ? 0.6 : 0.4) * k * pulse;
+    R.light.intensity = (f.dark ? -1.6 : 9) * k * pulse;
   }
 
   /** Começa o golpe com o braço (strike.rs): mede o boneco e a arma e guarda o número do golpe. */
@@ -1174,7 +1185,7 @@ export class Renderer {
       }
     }
     this.swipes.update();
-    if (this.smites.length) this.updateSmites();
+    if (this.smiteOn) this.updateSmite();
     if (this.pendingHits.length) {
       const due = this.pendingHits;
       this.pendingHits = [];

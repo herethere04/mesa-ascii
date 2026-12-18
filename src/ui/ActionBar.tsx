@@ -9,7 +9,7 @@ import { dist } from '../game/grid';
 import { fmtMod } from '../game/dice';
 import { mod } from '../game/templates';
 import {
-  attacksPerAction, CAST_LABEL, castingStats, castTime, classLevel, healAddsMod, knownSpells, maxTargets, slotChoices, spellArea, spellDamage,
+  attacksPerAction, CAST_LABEL, castingStats, castTime, classLevel, classLevels, healAddsMod, knownSpells, maxTargets, slotChoices, spellArea, spellDamage,
   spellFriendly, spellHeal, spellKind, spellRange, targetMode, targetsDead,
 } from '../game/magia';
 import type { SpellDef } from '../game/dnd/tipos';
@@ -456,6 +456,24 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     body = (
       <div className="ab-list">
         {sc && <div className="dim small">CD {sc.dc} · ataque {fmtMod(sc.attack)}{c.concentration ? ` · concentrado em ${[...cantrips, ...spells].find((x) => x.id === c.concentration)?.name ?? c.concentration}` : ''}</div>}
+        {menu === 'spells' && (() => {
+          // Destruição Divina (paladino 2º+): também aqui, junto das magias; leva à mira do golpe com o espaço escolhido
+          const w = item(c.equipment.mainHand);
+          if (classLevel(c, 'paladin') < 2 || c.stat?.attacks.length || w?.type !== 'weapon' || w.props?.includes('ranged')) return null;
+          const lvls = [...new Set(slotChoices(c, 1).filter((o) => o.left > 0).map((o) => o.level))].sort((x, y) => x - y);
+          const info = attackInfo(c, 'main');
+          const go = (l: number) => setStep({ kind: 'attack', weapon: 'main', label: info.name, range: info.range, longRange: info.longRange, hostile: true, smite: l });
+          const off = why(attackFree) || (lvls.length ? undefined : 'sem espaços');
+          return (
+            <div className="ab-spell">
+              <Opt label={`✦ Destruição Divina (${info.name})`} off={off}
+                sub={`ao acertar: +${Math.min((lvls[0] ?? 1) + 1, 5)}d8 radiante${classLevels(c).some((k) => k.id === 'paladin' && k.sub === 'oathbreaker') ? ' (sombra)' : ''} · gasta o espaço só se acertar`}
+                desc="Ataque corpo a corpo com a arma; se acertar, gasta o espaço e soma 2d8 radiante (+1d8 por nível acima do 1º, máx. 5d8; +1d8 contra mortos-vivos e corruptores). Errou: o espaço não é gasto."
+                onClick={() => lvls.length && go(lvls[0])} />
+              {!off && lvls.length > 1 && <span className="ab-up">{lvls.map((l) => <button key={l} title={`espaço de ${l}º nível: ${Math.min(l + 1, 5)}d8`} onClick={() => go(l)}>{l}º</button>)}</span>}
+            </div>
+          );
+        })()}
         {list.length === 0 && <div className="dim">{menu === 'cantrips' ? 'Nenhum truque.' : 'Nenhuma magia preparada.'}</div>}
         {levels.map((lv) => (
           <div key={lv}>

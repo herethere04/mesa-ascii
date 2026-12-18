@@ -137,3 +137,19 @@ export const PREMADE_SHEETS: CharacterSheet[] = [
     look: { skin: '#b77f61', hair: '#392822', model: '05-pistoleiro' },
   }),
 ];
+
+/** Fichas prontas já salvas no navegador recebem as correções feitas depois, se o jogador não mexeu nesses pontos:
+ *  Lord Black passou de Vingança para Quebrador de Juramento e trocou o +1 For/+1 Car do 4º nível pelo
+ *  Mestre de Armas Grandes. */
+export function upgradePremade(s: CharacterSheet): CharacterSheet {
+  if (s.id !== 'pronto-06-lord-black-sabaath') return s;
+  let changed = false;
+  const classes = s.classes.map((e) => {
+    if (e.classId === 'paladin' && e.subclass === 'vengeance') { changed = true; return { ...e, subclass: 'oathbreaker' }; }
+    return e;
+  });
+  const asis = { ...s.asis };
+  const p4 = asis['paladin:4'];
+  if (p4 && !p4.feat && (p4.plus ?? []).join() === 'str,cha') { asis['paladin:4'] = { feat: 'great_weapon_master' }; changed = true; }
+  return changed ? syncSheet({ ...s, classes, asis }) : s;
+}

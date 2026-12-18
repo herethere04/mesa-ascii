@@ -67,10 +67,16 @@ export function migrateState(g: GameState) {
   }
 }
 
-/** O jogador voltou com a ficha: a peça dele na mesa pega o que vem da ficha (proficiências, talentos, estilos). */
+/** O jogador voltou com a ficha: a peça dele na mesa pega o que vem da ficha (proficiências, talentos, estilos, subclasse, magias). */
 export function refreshFromSheet(c: Creature, fresh: Creature) {
   c.weaponProfs = fresh.weaponProfs;
   c.feats = fresh.feats;
   c.styles = fresh.styles;
+  // juramento/subclasse e magias da ficha (ex.: Quebrador de Juramento); espaços gastos continuam
+  if (fresh.classes) c.classes = fresh.classes;
+  if (c.spellcasting && fresh.spellcasting) {
+    c.spellcasting.cantrips = fresh.spellcasting.cantrips;
+    c.spellcasting.spells = fresh.spellcasting.spells;
+  }
   c.look.model = fresh.look.model;
 }
