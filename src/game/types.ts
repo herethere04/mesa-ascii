@@ -248,6 +248,10 @@ export interface Effect {
   usedTurn?: string;
   /** Aspecto Terrível: CD do teste repetido no fim do turno, longe do paladino (`by`). */
   aspect?: number;
+  /** Controlar Mortos-Vivos: a criatura obedece a `by` (o jogador dele a comanda no turno dela). */
+  control?: boolean;
+  /** Lado original da criatura controlada, para voltar quando o controle acabar. */
+  wasHostile?: boolean;
   /** Peça de xadrez da Promoção (Mestre do Tabuleiro). */
   piece?: 'rook' | 'knight' | 'bishop' | 'queen';
   /** Benefício especial da peça (na Rainha, o da peça escolhida). */
@@ -430,7 +434,7 @@ export type Intent =
   | { t: 'attuneDone'; id: string }
   | { t: 'swapHands'; id: string }
   | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number; cell?: { x: number; y: number } }
-  | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread' | 'aspect'; bonus?: boolean }
+  | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread' | 'aspect' | 'control'; bonus?: boolean; target?: string }
   | { t: 'promote'; id: string; target: string; piece: 'rook' | 'knight' | 'bishop' | 'queen'; special?: 'rook' | 'knight' | 'bishop'; checkmate?: boolean }
   | { t: 'unpromote'; id: string; target: string }
   | { t: 'leap'; id: string; x: number; y: number; kind: 'king' | 'piece' }

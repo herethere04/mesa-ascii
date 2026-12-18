@@ -581,6 +581,20 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
           sub={`Canalizar Divindade · inimigos a 9 m · Sabedoria CD ${c.spellcasting?.dc ?? '?'}`}
           desc="Quebrador de Juramento: gasta a ação e o Canalizar Divindade para virar uma figura de pavor. Cada inimigo a até 9 m que vê você testa Sabedoria ou fica amedrontado por 1 minuto. Quem termina o turno a mais de 9 m de você repete o teste e, se passar, o medo acaba."
           onClick={() => { send({ t: 'act', id: c.id, act: 'aspect' }); close(); }} />}
+        {breakerLv >= 3 && (() => {
+          // mortos-vivos à vista a até 9 m (o mais perto primeiro)
+          const light = lightGrid(g, c.sceneId);
+          const undead = Object.values(g.creatures).filter((t) => t.sceneId === c.sceneId && !t.dead && t.id !== c.id && /morto-vivo/i.test(t.stat?.type ?? '')
+            && dist(c.x, c.y, t.x, t.y) <= 6 && canSee(g, c, t, light) && !t.effects?.some((e) => e.control && e.by === c.id))
+            .sort((a, b) => dist(c.x, c.y, a.x, a.y) - dist(c.x, c.y, b.x, b.y));
+          const spent = (c.used?.channel ?? 0) >= channelUses(breakerLv) ? 'Canalizar Divindade já usado (volta no descanso curto ou longo)' : '';
+          const desc = 'Quebrador de Juramento: gasta a ação e o Canalizar Divindade. Um morto-vivo a até 9 m que você vê testa Sabedoria; se falhar, obedece a você por 24 horas (ou até usar de novo em outro). No turno dele, o jogo passa para ele e você o comanda; depois volta para você. Mortos-vivos de ND igual ou maior que seu nível de paladino não obedecem.';
+          if (!undead.length) return <Opt label="💀 Controlar Mortos-Vivos" off="nenhum morto-vivo à vista a 9 m" desc={desc} onClick={() => {}} />;
+          return undead.map((t) => (
+            <Opt key={t.id} label={`💀 Controlar Mortos-Vivos: ${t.name}`} off={aw || spent} sub={`Canalizar Divindade · Sabedoria CD ${c.spellcasting?.dc ?? '?'}`} desc={desc}
+              onClick={() => { send({ t: 'act', id: c.id, act: 'control', target: t.id }); close(); }} />
+          ));
+        })()}
         {lvB >= 6 && <Opt label="♚ Salto do Rei" off={waiting ? notTurn : sorceryLeft(c) < 2 ? 'precisa de 2 pontos de feitiçaria' : ''} sub="2 pontos · sem ação · até 3 m" desc="Salta até 3 m em qualquer direção, por cima de obstáculos e criaturas, sem gastar deslocamento e sem provocar ataques de oportunidade. Depois de clicar, escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'king' } }); }} />}
         {pieceLeap(c) && <Opt label={pieceLeap(c) === 'knight' ? '♞ Salto do Cavalo' : '♛ Salto da Rainha'} off={waiting ? notTurn : ''} sub={`sem ação · ${pieceLeap(c) === 'knight' ? 'em L' : 'até 3 m'} · uma vez`} desc="Benefício especial da peça: pula por cima de tudo, sem provocar ataques de oportunidade, e termina num espaço livre. Uma vez por promoção. Escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'piece' } }); }} />}
         {c.light

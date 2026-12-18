@@ -212,5 +212,10 @@ function onTurn(r: Renderer, id: string, name: string, round: number) {
   if (c && (mine || isDm)) {
     ui.set({ selectedId: id, contextMenu: null });
     r.focus(c.x, c.y);
+  } else if (g && !isDm) {
+    // acabou o turno do morto-vivo controlado: volta para o personagem do jogador
+    const sel = ui.get().selectedId ? g.creatures[ui.get().selectedId!] : null;
+    const own = myCreatures(g).find((o) => o.sceneId === g.activeSceneId && !o.dead) ?? myCreatures(g)[0];
+    if (sel && own && sel.ownerKey !== app.get().playerKey) { ui.set({ selectedId: own.id, contextMenu: null }); r.focus(own.x, own.y); }
   }
 }

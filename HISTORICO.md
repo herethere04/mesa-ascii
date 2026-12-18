@@ -258,6 +258,16 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-18: Controlar Mortos-Vivos
+- **Controlar Mortos-Vivos** (Quebrador de Juramento, Canalizar Divindade): em Ações → Outras ações, uma opção para cada
+  morto-vivo a até 9 m que o paladino vê. Gasta a ação e o Canalizar Divindade (o mesmo uso do Aspecto Terrível).
+  O alvo testa Sabedoria contra a CD de magia. Quem tem ND igual ou maior que o nível de paladino é imune e o uso se gasta mesmo assim.
+- Se falhar, o morto-vivo passa para o lado do paladino e obedece ao **jogador do paladino** (efeito `control`).
+  Na vez dele, o jogo troca sozinho para ele: seleção, câmera e visão. Quando a vez passa, volta para o personagem do jogador.
+  Dominar outro solta o anterior. O controle dura até o descanso longo (24 h); ao acabar, o morto-vivo volta ao lado original.
+- O dono de cada criatura agora vem de `controllerKey` (`src/game/controle.ts`): motor, ponte do Rust e interface usam a mesma regra.
+  A regra do alvo fica no Rust (`control_undead` e a ação `control` em `actions/ability.rs`).
+
 ### 2026-12-18: Medo segura a distância e conta do ataque do Black mais clara
 - **Amedrontado** não anda para mais perto de quem o assustou (Aspecto Terrível, Forma do Pavor...).
   As casas mais perto da fonte do que a posição atual saem da área de movimento. O motor recusa o passo com o aviso
@@ -882,7 +892,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
-- [ ] Quebrador de Juramento: Controlar Mortos-Vivos ainda é só texto (Aspecto Terrível feito).
+- [ ] Controlar Mortos-Vivos: se o paladino morrer, o morto-vivo volta para o mestre, mas continua do lado dos jogadores até o descanso longo.
 - [ ] Arma versátil usada com as duas mãos (dano maior e Combate com Armas Grandes).
 - [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.

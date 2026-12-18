@@ -52,13 +52,13 @@ fn decide(v: &V, dm: bool) -> V {
         "dash" => "Disparada",
         "disengage" => "Desengajar",
         "dodge" => "Esquivar",
-        "hide" | "dread" | "secondWind" | "aspect" => "",
+        "hide" | "dread" | "secondWind" | "aspect" | "control" => "",
         _ => return fail("Ação inválida."),
     };
     if !fight && !label.is_empty() {
         return fail(&format!("{label} só serve no combate."));
     }
-    let bonus = v["bonus"] == true && act != "aspect" || matches!(act, "dread" | "secondWind");
+    let bonus = v["bonus"] == true && !matches!(act, "aspect" | "control") || matches!(act, "dread" | "secondWind");
     let mut level = 0;
     match act {
         "dread" => {
@@ -70,13 +70,31 @@ fn decide(v: &V, dm: bool) -> V {
                 return fail("Forma do Pavor sem usos: volta no descanso longo.");
             }
         }
-        "aspect" => {
+        "aspect" | "control" => {
             level = n(&v["breaker"]);
             if level == 0 {
-                return fail("Só o paladino Quebrador de Juramento tem o Aspecto Terrível.");
+                return fail(if act == "aspect" {
+                    "Só o paladino Quebrador de Juramento tem o Aspecto Terrível."
+                } else {
+                    "Só o paladino Quebrador de Juramento tem o Controlar Mortos-Vivos."
+                });
             }
             if n(&v["channel"]) >= crate::combat::channel_uses(level) {
                 return fail("Canalizar Divindade já foi usado: volta num descanso curto ou longo.");
+            }
+            if act == "control" {
+                let t = &v["target"];
+                if t.is_null() {
+                    return fail("Escolha um morto-vivo para controlar.");
+                }
+                let tname = t["name"].as_str().unwrap_or_default();
+                let code = crate::combat::control_undead(level, t["undead"] == true, value(&t["cr"]), value(&t["squares"]), t["sees"] == true);
+                match code {
+                    -1 => return fail(&format!("{tname} não é um morto-vivo.")),
+                    -2 => return fail(&format!("{tname} está longe demais (alcance 9 m).")),
+                    -3 => return fail(&format!("{who} precisa ver {tname}.")),
+                    _ => {}
+                }
             }
         }
         "secondWind" => {
@@ -165,6 +183,35 @@ fn decide(v: &V, dm: bool) -> V {
             let res = if parts.is_empty() { "Nenhum inimigo o viu.".to_string() } else { parts.join("; ") };
             format!("☠ {who} canaliza a divindade no Aspecto Terrível: uma aura de pavor a 9 m (Sabedoria CD {dc}; falhou = amedrontado por 1 minuto). {res}")
         }
+        "control" => {
+            let t = &v["target"];
+            let tname = t["name"].as_str().unwrap_or_default();
+            out["channel"] = (n(&v["channel"]) + 1).into();
+            if crate::combat::control_undead(level, true, value(&t["cr"]), value(&t["squares"]), true) == 1 {
+                // forte demais: o uso se gasta e nada acontece
+                format!("💀 {who} tenta dominar {tname} com o Controlar Mortos-Vivos, mas o morto-vivo é poderoso demais (ND {} ou mais que o nível de paladino) e não obedece.", t["cr"])
+            } else {
+                if t["face"].is_null() {
+                    return object! {save:true};
+                }
+                let dc = value(&v["dc"]);
+                let face = value(&t["face"]);
+                let b = value(&t["wis"]) - value(&t["stress"]);
+                let total = face + b;
+                let failed = total < dc;
+                out["gift"] = (face == 1.).into();
+                out["event"] = object! {k:"dice", to:if t["to"]=="dm" {"dm"} else {"all"}, who:tname, id:t["id"].clone(),
+                    label:format!("Controlar Mortos-Vivos (Sabedoria CD {dc})"), value:total, detail:format!("d20 {face} {b:+}"),
+                    faces:json::array![object!{sides:20,value:face,dropped:false}], mod:b, vs:dc, vsLabel:"CD",
+                    tone:if failed {"bad"} else {"good"}};
+                if failed {
+                    out["control"] = object! {spell:"control_undead",name:"Controlar Mortos-Vivos",by:id,cond:"controlado",control:true};
+                    format!("💀 {who} canaliza a divindade e domina {tname}: Sabedoria {face}{b:+} = {total} vs CD {dc}. O morto-vivo obedece a {who} por 24 horas.")
+                } else {
+                    format!("💀 {who} tenta dominar {tname} com o Controlar Mortos-Vivos: Sabedoria {face}{b:+} = {total} vs CD {dc}. Resiste.")
+                }
+            }
+        }
         "hide" => {
             if v["face"].is_null() {
                 return object! {d20:true};
@@ -234,6 +281,26 @@ mod tests {
         assert_eq!(decide(&v, false)["d20"], true);
         v["actionUsed"] = true.into();
         assert!(decide(&v, false).has_key("error"));
+    }
+    #[test]
+    fn control_undead_obeys_on_failed_save() {
+        let mut v = object! {act:"control",id:"b",name:"Black",owned:true,breaker:4,channel:0,dc:13};
+        assert!(decide(&v, false).has_key("error"));
+        v["target"] = object! {id:"z",name:"Zumbi",undead:false,cr:0.25,squares:2,sees:true,to:"dm",wis:-2,stress:0};
+        assert!(decide(&v, false).has_key("error"));
+        v["target"]["undead"] = true.into();
+        assert_eq!(decide(&v, false)["save"], true);
+        v["target"]["face"] = 5.into();
+        let p = decide(&v, false);
+        assert_eq!(p["control"]["by"], "b");
+        assert_eq!(p["channel"], 1);
+        v["target"]["face"] = 18.into();
+        assert!(decide(&v, false)["control"].is_null());
+        v["target"]["cr"] = 5.into();
+        v["target"]["face"] = json::JsonValue::Null;
+        let p = decide(&v, false);
+        assert!(p["control"].is_null() && p["save"].is_null());
+        assert_eq!(p["channel"], 1);
     }
     #[test]
     fn dreadful_aspect_frightens_who_fails() {

@@ -610,3 +610,31 @@ fn frightened_keeps_distance() {
     assert!(!fear_closer(5, 5, 8, 5, 5, 7));
     assert!(fear_closer(5, 5, 8, 5, 6, 7));
 }
+
+// Controlar Mortos-Vivos (Quebrador de Juramento, Canalizar Divindade): um morto-vivo a até 6 quadrados
+// (9 m) que o paladino vê testa Sabedoria; se falhar, obedece ao paladino. Quem tem ND igual ou maior
+// que o nível de paladino é imune.
+// -1 não é morto-vivo, -2 longe demais, -3 fora de vista, 1 imune, 2 testa Sabedoria.
+#[no_mangle]
+pub extern "C" fn control_undead(paladin: i32, undead: bool, cr: f64, squares: f64, sees: bool) -> i32 {
+    if !undead {
+        -1
+    } else if squares > 6. {
+        -2
+    } else if !sees {
+        -3
+    } else if cr >= paladin as f64 {
+        1
+    } else {
+        2
+    }
+}
+
+#[test]
+fn control_undead_targets() {
+    assert_eq!(control_undead(4, false, 1., 2., true), -1);
+    assert_eq!(control_undead(4, true, 1., 7., true), -2);
+    assert_eq!(control_undead(4, true, 1., 2., false), -3);
+    assert_eq!(control_undead(4, true, 4., 2., true), 1);
+    assert_eq!(control_undead(4, true, 3., 6., true), 2);
+}

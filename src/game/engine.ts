@@ -1,4 +1,5 @@
-import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { controllerKey, takeControl } from './controle';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
@@ -153,6 +154,7 @@ function blessRoll(c: Creature): { v: number; txt: string } {
 /** Tira um efeito da criatura (e a condição que ele mostrava). */
 function dropEffect(t: Creature, e: Effect) {
   t.effects = (t.effects ?? []).filter((x) => x !== e);
+  if (e.control) t.hostile = !!e.wasHostile;
   if (e.cond && !t.effects.some((x) => x.cond === e.cond)) t.conditions = t.conditions.filter((x) => x !== e.cond);
   if (e.hp) { t.maxHp -= e.hp; t.hp = Math.min(t.hp, t.maxHp); }
 }
@@ -259,7 +261,8 @@ export function currentCombatant(s: GameState): Creature | null {
 
 const owns = (s: GameState, ctx: Ctx, id: string) => {
   const c = s.creatures[id];
-  return !!c && (ctx.isDm || (!!c.ownerKey && c.ownerKey === ctx.playerKey));
+  const key = c ? controllerKey(s, c) : undefined;
+  return !!c && (ctx.isDm || (!!key && key === ctx.playerKey));
 };
 
 const isTurnOf = (s: GameState, id: string) => !!s.combat && currentCombatant(s)?.id === id;
@@ -789,7 +792,7 @@ function attuneUpkeep(s: GameState) {
 
 const gearEffects = { log, addToInventory, removeFromInventory, startAttune, finishAttune, dropOnGround };
 const campaignEffects = { log, damage, endConcentration, dropEffect, finishAttune };
-const abilityEffects = { log, speedOf, addEffect, giftNat1, stressPen };
+const abilityEffects = { log, speedOf, addEffect, dropEffect, giftNat1, stressPen };
 
 export function applyIntent(s: GameState, intent: Intent, ctx: Ctx, onUpkeepChange?: () => void): Result {
   const r = applyIntentCore(s, intent, ctx);
@@ -833,7 +836,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const force = ctx.isDm && !!intent.force;
       if (core) {
         const cb = s.combat;
-        budget = core.movement(ctx.isDm, !!c.ownerKey && c.ownerKey === ctx.playerKey,
+        budget = core.movement(ctx.isDm, !!controllerKey(s, c) && controllerKey(s, c) === ctx.playerKey,
           !!c.dead || c.conditions.includes('inconsciente'), isWalkableTile(tileAt(scene, intent.x, intent.y)),
           !!cb, !!cb?.order.some(o => o.creatureId === c.id), isTurnOf(s, c.id), c.sceneId === s.activeSceneId,
           !!s.rules.freeMoveOutOfCombat || !!s.canMove[c.id], force, speedOf(c, s.rules), cb?.dashFeet ?? 0, cb?.movedSquares ?? 0);
@@ -1889,7 +1892,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const inFight = !!s.combat && s.combat.order.some((o) => o.creatureId === c.id);
       const cb = inFight && isTurnOf(s, c.id) ? s.combat : null;
       const cunning = classLevel(c, 'rogue') >= 2;
-      const NAME = { dash: 'Disparada', disengage: 'Desengajar', dodge: 'Esquivar', hide: 'Esconder', secondWind: 'Retomar o Fôlego', dread: 'Forma do Pavor', aspect: 'Aspecto Terrível' } as const;
+      const NAME = { dash: 'Disparada', disengage: 'Desengajar', dodge: 'Esquivar', hide: 'Esconder', secondWind: 'Retomar o Fôlego', dread: 'Forma do Pavor', aspect: 'Aspecto Terrível', control: 'Controlar Mortos-Vivos' } as const;
       if (!inFight && ['dash', 'disengage', 'dodge'].includes(intent.act)) return fail(`${NAME[intent.act]} só serve no combate.`);
       let cost: 'action' | 'bonus' = intent.bonus ? 'bonus' : 'action';
       const undeadLv = c.classes?.find((k) => k.id === 'warlock' && k.sub === 'undead') ? classLevel(c, 'warlock') : 0;
@@ -1897,6 +1900,16 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (intent.act === 'aspect') {
         if (!breakerLv) return fail('Só o paladino Quebrador de Juramento tem o Aspecto Terrível.');
         if ((c.used?.channel ?? 0) >= channelUses(breakerLv)) return fail('Canalizar Divindade já foi usado: volta num descanso curto ou longo.');
+        cost = 'action';
+      } else if (intent.act === 'control') {
+        if (!breakerLv) return fail('Só o paladino Quebrador de Juramento tem o Controlar Mortos-Vivos.');
+        if ((c.used?.channel ?? 0) >= channelUses(breakerLv)) return fail('Canalizar Divindade já foi usado: volta num descanso curto ou longo.');
+        const t = intent.target ? s.creatures[intent.target] : undefined;
+        if (!t) return fail('Escolha um morto-vivo para controlar.');
+        const code = controlUndead(breakerLv, isUndead(t), t.stat?.cr ?? 0, dist(c.x, c.y, t.x, t.y), canSee(s, c, t));
+        if (code === -1) return fail(`${t.name} não é um morto-vivo.`);
+        if (code === -2) return fail(`${t.name} está longe demais (alcance 9 m).`);
+        if (code === -3) return fail(`${c.name} precisa ver ${t.name}.`);
         cost = 'action';
       } else if (intent.act === 'dread') {
         if (!undeadLv) return fail('Só o bruxo do patrono Morto-vivo tem a Forma do Pavor.');
@@ -1962,6 +1975,23 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           }
           log(s, 'combat', `☠ ${c.name} canaliza a divindade no Aspecto Terrível: uma aura de pavor a 9 m (Sabedoria CD ${dc}; falhou = amedrontado por 1 minuto). ${res.length ? res.join('; ') : 'Nenhum inimigo o viu.'}`);
           for (const t of gifts) giftNat1(s, t, events);
+          break;
+        }
+        case 'control': {
+          const t = s.creatures[intent.target!];
+          (c.used ??= {}).channel = (c.used.channel ?? 0) + 1;
+          if (controlUndead(breakerLv, true, t.stat?.cr ?? 0, dist(c.x, c.y, t.x, t.y), true) === 1) {
+            log(s, 'combat', `💀 ${c.name} tenta dominar ${t.name} com o Controlar Mortos-Vivos, mas o morto-vivo é poderoso demais (ND ${t.stat?.cr ?? 0} ou mais que o nível de paladino) e não obedece.`);
+            break;
+          }
+          const dc = c.spellcasting?.dc ?? 8 + c.prof + mod(abilityScore(c, 'cha'));
+          const b = saveBonus(t, 'wis') - stressPen(s, t), r = d20(), tot = r.value + b;
+          events.push({ k: 'dice', to: addressOf(t) === 'dm' ? 'dm' : 'all', who: t.name, id: t.id, label: `Controlar Mortos-Vivos (Sabedoria CD ${dc})`, value: tot, detail: `d20 ${r.value} ${fmtMod(b)}`, faces: d20Faces(r), mod: b, vs: dc, vsLabel: 'CD', tone: tot < dc ? 'bad' : 'good' });
+          if (tot < dc) {
+            takeControl(s, c, t, { spell: 'control_undead', name: 'Controlar Mortos-Vivos', by: c.id, cond: 'controlado', control: true }, dropEffect, addEffect);
+            log(s, 'combat', `💀 ${c.name} canaliza a divindade e domina ${t.name}: Sabedoria ${r.value}${fmtMod(b)} = ${tot} vs CD ${dc}. O morto-vivo obedece a ${c.name} por 24 horas.`);
+          } else log(s, 'combat', `💀 ${c.name} tenta dominar ${t.name} com o Controlar Mortos-Vivos: Sabedoria ${r.value}${fmtMod(b)} = ${tot} vs CD ${dc}. Resiste.`);
+          if (r.value === 1) giftNat1(s, t, events);
           break;
         }
         case 'secondWind': {

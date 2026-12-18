@@ -1,4 +1,5 @@
 import type { Creature, Effect, GameState, Intent, LogEntry, Rules } from '../game/types';
+import { controllerKey, takeControl } from '../game/controle';
 import type { Ctx, GameEvent, Result } from '../game/engine';
 import { d20, roll } from '../game/dice';
 import { classLevel, classLevels } from '../game/magia';
@@ -13,6 +14,7 @@ interface Effects {
   log(s: GameState, kind: LogEntry['kind'], text: string, extra?: Partial<LogEntry>): void;
   speedOf(c: Creature, rules?: Partial<Rules>): number;
   addEffect(c: Creature, e: Effect): void;
+  dropEffect(c: Creature, e: Effect): void;
   giftNat1(s: GameState, c: Creature, events: GameEvent[]): void;
   stressPen(s: GameState, c: Creature): number;
 }
@@ -34,8 +36,20 @@ interface Plan {
   summary?: string;
   gift?: boolean;
   foes?: boolean;
+  save?: boolean;
+  control?: Effect;
   channel?: number;
   aspect?: { id: string; gift: boolean; event: Extract<GameEvent, {k:'dice'}>; effect?: Effect }[];
+}
+
+const paladinDc = (c: Creature) => c.spellcasting?.dc ?? 8 + c.prof + mod(abilityScore(c,'cha'));
+
+/** O alvo do Controlar Mortos-Vivos como o Rust o lê. */
+function controlTarget(s: GameState, c: Creature, id?: string) {
+  const t = id ? s.creatures[id] : undefined;
+  if (!t) return undefined;
+  return {id:t.id, name:t.name, to:t.ownerKey || 'dm', undead:/morto-vivo/i.test(t.stat?.type ?? ''), cr:t.stat?.cr ?? 0,
+    squares:dist(c.x,c.y,t.x,t.y), sees:canSee(s,c,t)};
 }
 
 function decide(input: object, ctx: Ctx) {
@@ -74,7 +88,7 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
   const to = c.ownerKey || 'dm';
   const input = {
     id:c.id, name:c.name, act, bonus, to,
-    owned:!!c.ownerKey && c.ownerKey === ctx.playerKey,
+    owned:!!controllerKey(s,c) && controllerKey(s,c) === ctx.playerKey,
     unable:c.dead || c.conditions.includes('inconsciente'),
     fight:cb?.order.some(o => o.creatureId === c.id),
     turn:cb?.order[cb.turn]?.creatureId === c.id, actionUsed:cb?.actionUsed, bonusUsed:cb?.bonusUsed,
@@ -85,12 +99,17 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
       ? classLevel(c,'warlock') : 0,
     fighter:act === 'secondWind' ? classLevel(c,'fighter') : undefined,
     prof:c.prof, dread:c.used?.dread, wind:c.used?.secondWind, temp:c.tempHp, hp:c.hp, max:c.maxHp,
-    breaker:act === 'aspect' ? classLevels(c).find(k => k.id === 'paladin' && k.sub === 'oathbreaker')?.level ?? 0 : undefined,
-    channel:act === 'aspect' ? c.used?.channel : undefined,
+    breaker:act === 'aspect' || act === 'control' ? classLevels(c).find(k => k.id === 'paladin' && k.sub === 'oathbreaker')?.level ?? 0 : undefined,
+    channel:act === 'aspect' || act === 'control' ? c.used?.channel : undefined,
+    target:act === 'control' ? controlTarget(s,c,intent.target) : undefined,
   };
   let p = decide(input,ctx);
   if (p.d20) p = decide({...input,stealth:skillBonus(c,'stealth'),face:d20().value},ctx);
   else if (p.expr) p = decide({...input,roll:roll(p.expr)},ctx);
+  else if (p.save && input.target) {
+    const t = s.creatures[input.target.id];
+    p = decide({...input,target:{...input.target,wis:saveBonus(t,'wis'),stress:fx.stressPen(s,t),face:d20().value},dc:paladinDc(c)},ctx);
+  }
   else if (p.foes) {
     // Aspecto Terrível: quem o Aspecto alcança (o Rust decide) testa Sabedoria
     const lv = input.breaker ?? 0, light = lightGrid(s,c.sceneId);
@@ -98,7 +117,7 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
       && dreadAspect(lv,dist(c.x,c.y,t.x,t.y),!!t.hostile !== !!c.hostile,canSee(s,t,c,light),
         !!t.effects?.some(e => e.dread) || !!t.stat?.condImmune?.includes('amedrontado')))
       .map(t => ({id:t.id,name:t.name,to:t.ownerKey || 'dm',wis:saveBonus(t,'wis'),stress:fx.stressPen(s,t),face:d20().value}));
-    p = decide({...input,foes,dc:c.spellcasting?.dc ?? 8 + c.prof + mod(abilityScore(c,'cha'))},ctx);
+    p = decide({...input,foes,dc:paladinDc(c)},ctx);
   }
   if (p.error) return {ok:false,error:p.error,events};
   if (cb && p.cost) {
@@ -113,6 +132,10 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
   if (p.dread !== undefined) {
     (c.used ??= {}).dread = p.dread;
     c.conditions = c.conditions.filter(x => x !== 'amedrontado');
+  }
+  if (act === 'control' && p.channel !== undefined) {
+    (c.used ??= {}).channel = p.channel;
+    if (p.control && input.target) takeControl(s,c,s.creatures[input.target.id],p.control,fx.dropEffect,fx.addEffect);
   }
   if (p.aspect) {
     (c.used ??= {}).channel = p.channel ?? 1;
@@ -130,5 +153,6 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
     if (p.copy) events.push({...p.event,to:'dm'});
   }
   for (const h of p.aspect ?? []) if (h.gift) fx.giftNat1(s,s.creatures[h.id],events);
+  if (act === 'control' && p.gift && input.target) fx.giftNat1(s,s.creatures[input.target.id],events);
   return {ok:true,events};
 }

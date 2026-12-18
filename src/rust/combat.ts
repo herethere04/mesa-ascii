@@ -241,3 +241,9 @@ export function fearBlock(s: GameState, c: Creature, w: number, block: Uint8Arra
     }
   }
 }
+
+/** Controlar Mortos-Vivos (decidido no Rust): -1 não é morto-vivo, -2 longe, -3 fora de vista, 1 imune, 2 testa. */
+export function controlUndead(paladin: number, undead: boolean, cr: number, squares: number, sees: boolean): number {
+  if (core?.control_undead) return core.control_undead(paladin, undead, cr, squares, sees);
+  return !undead ? -1 : squares > 6 ? -2 : !sees ? -3 : cr >= paladin ? 1 : 2;
+}

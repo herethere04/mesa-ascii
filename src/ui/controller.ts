@@ -1,5 +1,6 @@
 import type { Renderer, PointerInfo } from '../render/Renderer';
 import type { GameState, PropKind, TileCode } from '../game/types';
+import { controllerKey } from '../game/controle';
 import { app, events, shownGame, ui } from '../store';
 import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
@@ -30,7 +31,14 @@ export function containerAt(g: GameState, x: number, y: number) {
 export function controllable(g: GameState, id: string) {
   const a = app.get();
   const c = g.creatures[id];
-  return !!c && (a.role === 'dm' || (!!c.ownerKey && c.ownerKey === a.playerKey));
+  const key = c ? controllerKey(g, c) : undefined;
+  return !!c && (a.role === 'dm' || (!!key && key === a.playerKey));
+}
+
+/** Criaturas que o jogador comanda sem ser dono (mortos-vivos do Controlar Mortos-Vivos). */
+export function myThralls(g: GameState) {
+  const k = app.get().playerKey;
+  return k ? Object.values(g.creatures).filter((c) => c.ownerKey !== k && !c.dead && controllerKey(g, c) === k) : [];
 }
 
 export function myCreatures(g: GameState) {
@@ -49,7 +57,8 @@ export function viewers(g: GameState): Creature[] | null {
     return c && c.sceneId === g.activeSceneId ? [c] : null;
   }
   const mine = myCreatures(g).filter((c) => c.sceneId === g.activeSceneId && !c.dead);
-  const active = mine.find(c => c.id === ui.get().selectedId) ?? mine[0];
+  // no turno do morto-vivo controlado, a tela vê pelos olhos dele
+  const active = [...mine, ...myThralls(g)].find(c => c.id === ui.get().selectedId) ?? mine[0];
   return active ? [active] : [];
 }
 

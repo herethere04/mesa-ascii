@@ -126,6 +126,7 @@ interface Core {
   ac_secret?(playerSide: boolean, known: boolean, total: number, ac: number): number;
   fear_closer?(sx: number, sy: number, fx: number, fy: number, x: number, y: number): number;
   fear_ring?(w: number, sx: number, sy: number, fx: number, fy: number): void;
+  control_undead?(paladin: number, undead: boolean, cr: number, squares: number, sees: boolean): number;
   sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }

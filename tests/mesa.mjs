@@ -210,6 +210,35 @@ export function checkHouse(engine, instance, arena) {
       assert.equal(rs.result.ok, ok, `medo ${dx},${dy}: ${rs.result.error ?? ''}`);
       checked++;
     }
+    // Controlar Mortos-Vivos: o morto-vivo que falha obedece ao jogador do paladino; ND alto é imune
+    let ruled = 0;
+    for (let seed = 0; seed < 12; seed++) {
+      for (const [type, cr, far] of [['morto-vivo', 0.25, false], ['morto-vivo', 5, false], ['besta', 0.25, false], ['morto-vivo', 0.25, true]]) {
+        const { s, a, t } = melee();
+        a.classes = [{ id: 'paladin', level: 4, sub: 'oathbreaker' }];
+        a.abilities.cha = 16;
+        t.stat = { ...(t.stat ?? {}), type, cr, attacks: t.stat?.attacks ?? [] };
+        Object.assign(t, { x: far ? a.x + 7 : a.x + 2, y: a.y, dead: false, conditions: [], ownerKey: undefined, kind: 'npc' });
+        const [ts, rs] = run(s, { t: 'act', id: a.id, act: 'control', target: t.id }, seed);
+        assert.deepEqual(rs.result, ts.result, `controlar ${type}/${cr}/${far}`);
+        assert.deepEqual(rs.s, ts.s, `controlar ${type}/${cr}/${far}`);
+        assert.equal(rs.result.ok, type === 'morto-vivo' && !far, `controlar ${type}/${far}: ${rs.result.error ?? ''}`);
+        const ctl = rs.s.creatures[t.id].effects?.find((e) => e.control);
+        if (cr >= 4) assert.ok(!ctl, 'ND alto não obedece');
+        if (ctl) {
+          ruled++;
+          const g = rs.s;
+          assert.equal(!!g.creatures[t.id].hostile, !!a.hostile, 'passa para o lado do paladino');
+          g.combat = null; g.rules.freeMoveOutOfCombat = true;
+          const mv = engine.applyIntent(g, { t: 'move', id: t.id, x: g.creatures[t.id].x, y: g.creatures[t.id].y + 1 }, { isDm: false, playerKey: a.ownerKey });
+          assert.ok(mv.ok, 'o jogador do paladino comanda o morto-vivo: ' + (mv.error ?? ''));
+          const other = engine.applyIntent(g, { t: 'move', id: t.id, x: g.creatures[t.id].x, y: g.creatures[t.id].y + 1 }, { isDm: false, playerKey: 'outro' });
+          assert.equal(other.ok, false, 'outro jogador não comanda');
+        }
+        checked++;
+      }
+    }
+    assert.ok(ruled > 0, 'algum morto-vivo dominado');
     // CA secreta: o escudo mostra "?" até um ataque alcançar a CA; aí a criatura fica com a CA revelada
     for (let seed = 0; seed < 20; seed++) {
       for (const known of [false, true]) {
@@ -257,5 +286,5 @@ export function checkHouse(engine, instance, arena) {
   } finally {
     crypto.getRandomValues = rng; Math.random = random; Date.now = now;
   }
-  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes, Aura de Ódio, Aspecto Terrível, medo, CA secreta, ataque à distância e visão clara idênticos OK`);
+  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes, Aura de Ódio, Aspecto Terrível, Controlar Mortos-Vivos, medo, CA secreta, ataque à distância e visão clara idênticos OK`);
 }

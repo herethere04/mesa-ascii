@@ -1,4 +1,5 @@
 import type { Creature, Effect, GameState, Intent, LogEntry } from '../game/types';
+import { controllerKey } from '../game/controle';
 import type { Ctx, GameEvent, Result } from '../game/engine';
 import { LIGHT_SOURCES, lightOptions } from '../game/vision';
 import { ITEMS, item } from '../game/items';
@@ -41,7 +42,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
   if (!core?.campaign || !commands.has(intent.t)) return;
   const decision = intent.t === 'dm.resolveDecision' ? g.decisions.find(d => d.id === intent.id) : undefined;
   const c = decision ? g.creatures[decision.victimId] : 'id' in intent ? g.creatures[intent.id] : undefined;
-  const input: Record<string, unknown> = { intent, decision, owned: !!c?.ownerKey && ctx.playerKey === c.ownerKey };
+  const input: Record<string, unknown> = { intent, decision, owned: !!c && !!controllerKey(g, c) && ctx.playerKey === controllerKey(g, c) };
   if (c) input.actor = { name:c.name, dead:c.dead, hp:c.hp, maxHp:c.maxHp, side:c.kind === 'pc' || !!c.ownerKey,
     classes:intent.t === 'carryAspect' ? c.classes : undefined };
   if ('ids' in intent && intent.ids) {
