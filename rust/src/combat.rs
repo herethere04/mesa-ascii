@@ -485,3 +485,50 @@ fn great_weapon_fighting_rerolls_ones_and_twos() {
     assert_eq!(reroll_mask(&mut w, false), 0);
     assert_eq!(w, [0., 0.]);
 }
+
+// Ataque à distância com um inimigo ao lado: desvantagem só se esse inimigo puder agir
+// (vivo, consciente, sem estar incapacitado, paralisado, atordoado ou petrificado).
+// Buffer: [ax, ay] e, para cada inimigo, [x, y, pode_agir].
+fn crowded(data: &[f64]) -> bool {
+    if data.len() < 2 {
+        return false;
+    }
+    let (ax, ay) = (data[0], data[1]);
+    data[2..]
+        .chunks_exact(3)
+        .any(|p| p[2] != 0. && (p[0] - ax).abs().max((p[1] - ay).abs()) <= 1.)
+}
+
+#[no_mangle]
+pub extern "C" fn ranged_crowded() -> bool {
+    let mut out = false;
+    buffer(|data| out = crowded(data));
+    out
+}
+
+// Aura de Ódio (Quebrador de Juramento, 7º nível): o paladino e os mortos-vivos e corruptores
+// a até 2 quadrados dele (6 no 18º nível) somam o mod. de Carisma do paladino ao dano corpo a corpo.
+#[no_mangle]
+pub extern "C" fn hate_aura(paladin: i32, squares: f64, self_or_kin: bool, able: bool) -> bool {
+    let reach = if paladin >= 18 { 6. } else { 2. };
+    paladin >= 7 && able && self_or_kin && squares <= reach
+}
+
+#[test]
+fn ranged_needs_an_able_enemy_nearby() {
+    assert!(crowded(&[5., 5., 6., 5., 1.]));
+    assert!(!crowded(&[5., 5., 6., 5., 0.]));
+    assert!(!crowded(&[5., 5., 8., 5., 1.]));
+    assert!(crowded(&[5., 5., 9., 9., 1., 4., 4., 1.]));
+}
+
+#[test]
+fn aura_of_hate() {
+    assert!(hate_aura(7, 0., true, true));
+    assert!(hate_aura(7, 2., true, true));
+    assert!(!hate_aura(7, 3., true, true));
+    assert!(hate_aura(18, 6., true, true));
+    assert!(!hate_aura(6, 0., true, true));
+    assert!(!hate_aura(7, 1., false, true));
+    assert!(!hate_aura(7, 1., true, false));
+}

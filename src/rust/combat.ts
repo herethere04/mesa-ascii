@@ -162,3 +162,25 @@ export function greatWeaponReroll(values: number[], active: boolean): boolean[] 
   }
   return values.map((v) => active && v >= 1 && v <= 2);
 }
+
+const ACTS_NOT = ['inconsciente', 'paralisado', 'atordoado', 'petrificado', 'incapacitado'];
+/** A criatura pode agir (para ameaçar quem atira ao lado dela ou manter uma aura)? */
+export const canAct = (o: Creature) => !o.dead && !o.conditions.some((k) => ACTS_NOT.includes(k));
+
+/** Ataque à distância: desvantagem se um inimigo que pode agir estiver num quadrado vizinho. */
+export function rangedCrowded(s: GameState, a: Creature): boolean {
+  const foes = Object.values(s.creatures).filter((o) => o.sceneId === a.sceneId && !o.dead && o.hostile !== a.hostile && o.id !== a.id);
+  if (core?.ranged_crowded) {
+    const b = numbers(2 + 3 * foes.length);
+    b.set([a.x, a.y]);
+    foes.forEach((o, i) => b.set([o.x, o.y, Number(canAct(o))], 2 + 3 * i));
+    return !!core.ranged_crowded();
+  }
+  return foes.some((o) => canAct(o) && Math.max(Math.abs(o.x - a.x), Math.abs(o.y - a.y)) <= 1);
+}
+
+/** Aura de Ódio dentro do alcance (decidido no Rust). */
+export function hateAura(paladin: number, squares: number, selfOrKin: boolean, able: boolean): boolean {
+  if (core?.hate_aura) return !!core.hate_aura(paladin, squares, selfOrKin, able);
+  return paladin >= 7 && able && selfOrKin && squares <= (paladin >= 18 ? 6 : 2);
+}

@@ -149,6 +149,41 @@ export function checkHouse(engine, instance, arena) {
       }
     }
     assert.ok(rerolled > 0, 'algum dado rolado de novo');
+    // Aura de Ódio: Quebrador de Juramento 7º+ soma o Car ao próprio dano corpo a corpo e ao de mortos-vivos perto
+    for (let seed = 0; seed < 12; seed++) {
+      for (const [lv, far, down] of [[7, false, false], [4, false, false], [7, true, false], [18, true, false], [7, false, true]]) {
+        const { s, a, t, other } = melee();
+        a.classes = [{ id: 'paladin', level: lv, sub: 'oathbreaker' }];
+        a.abilities.cha = 16;
+        if (down) a.conditions = ['atordoado'];
+        Object.assign(other, { hostile: a.hostile, dead: false, conditions: [], x: far ? a.x - 4 : a.x - 1, y: a.y });
+        other.stat = { ...(other.stat ?? {}), type: 'morto-vivo', attacks: other.stat?.attacks ?? [] };
+        for (const who of [a, other]) {
+          if (who === other && !other.stat.attacks.length) continue;
+          const copy = structuredClone(s);
+          const [ts, rs] = run(copy, { t: 'attack', id: who.id, target: t.id, weapon: who === a ? 'main' : 0 }, seed);
+          assert.deepEqual(rs.result, ts.result, `aura ${lv}/${far}/${down}`);
+          assert.deepEqual(rs.s, ts.s, `aura ${lv}/${far}/${down}`);
+          const line = rs.s.log.some((l) => /Aura de Ódio/.test(l.text));
+          const hit = rs.result.events.some((e) => e.k === 'dice' && /^Dano/.test(e.label));
+          const expect = hit && lv >= 7 && (who === a ? !down : !down && (!far || lv >= 18));
+          assert.equal(line, expect, `aura ${lv}/${far}/${down}/${who === a ? 'paladino' : 'morto-vivo'}`);
+          checked++;
+        }
+      }
+    }
+    // ataque à distância: inimigo inconsciente ao lado não dá desvantagem
+    for (const cond of [[], ['inconsciente']]) {
+      const { s, a, t, other } = melee();
+      a.equipment.mainHand = { uid: 'arco', itemId: 'shortbow', qty: 1 };
+      Object.assign(a, { x: 2, y: 4 });
+      Object.assign(other, { hostile: !a.hostile, dead: false, conditions: cond, x: 3, y: 4 });
+      const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'main' }, 3);
+      assert.deepEqual(rs.s, ts.s, 'distância ' + cond);
+      const dice = rs.result.events.find((e) => e.k === 'dice');
+      if (dice) assert.equal(/inimigo adjacente/.test(dice.detail), !cond.length, dice.detail);
+      checked++;
+    }
     // visão clara: alcance da ficha, ou o maior sentido, no mínimo 18 m
     const { a } = arena();
     for (const senses of [{}, { darkvision: 120 }, { sight: 30, darkvision: 120 }, { blindsight: 10 }, { truesight: 90 }]) {
@@ -165,5 +200,5 @@ export function checkHouse(engine, instance, arena) {
   } finally {
     crypto.getRandomValues = rng; Math.random = random; Date.now = now;
   }
-  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes e visão clara idênticos OK`);
+  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes, Aura de Ódio, ataque à distância e visão clara idênticos OK`);
 }

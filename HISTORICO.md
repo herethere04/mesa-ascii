@@ -254,6 +254,12 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-18: Aura de Ódio e desvantagem do ataque à distância
+- Aura de Ódio (Quebrador de Juramento 7º+): o paladino e os mortos-vivos/corruptores a até 3 m dele (9 m no 18º)
+  somam o mod. de Car do paladino ao dano corpo a corpo; vale a maior aura, e some se o paladino não puder agir.
+- Ataque à distância: o inimigo vizinho só dá desvantagem se puder agir (antes contava até caído inconsciente).
+- Regras em Rust (`hate_aura`, `ranged_crowded`); `tests/mesa.mjs` com 415 casos.
+
 ### 2026-12-18: Destruição Divina sem travar e na aba Magias
 - O navegador travava no primeiro uso: a luz do brilho era criada na hora, e o three.js recompila todos os shaders
   quando o número de luzes muda. Agora lâmina, halo e luz são criados uma vez com a mesa (guardados apagados,
@@ -843,7 +849,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
-- [ ] Quebrador de Juramento: Aura de Ódio e Aspecto Terrível ainda são só texto.
+- [ ] Quebrador de Juramento: Aspecto Terrível e Controlar Mortos-Vivos ainda são só texto.
 - [ ] Arma versátil usada com as duas mãos (dano maior e Combate com Armas Grandes).
 - [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.

@@ -118,6 +118,8 @@ interface Core {
   cleave_bonus?(feat: boolean, meleeWeapon: boolean, ownTurn: boolean, crit: boolean, dropped: boolean, bonusUsed: boolean): number;
   cleave_turn?(active: boolean, granted: boolean, bonusUsed: boolean): number;
   great_weapon_reroll?(active: boolean): number;
+  ranged_crowded?(): number;
+  hate_aura?(paladin: number, squares: number, selfOrKin: boolean, able: boolean): number;
   sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }

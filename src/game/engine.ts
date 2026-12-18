@@ -1,4 +1,4 @@
-import { advanceOrder, cleaveBonus, cleaveTurn, flanking, greatWeaponReroll, initiative, powerAttack, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, canAct, cleaveBonus, cleaveTurn, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
@@ -955,11 +955,26 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (intent.power && !power) return fail(gwm ? 'O golpe poderoso (−5/+10) precisa de arma corpo a corpo pesada.' : 'O golpe poderoso (−5/+10) é do talento Mestre de Armas Grandes.');
       if (cleave && !meleeWeapon) return fail('O ataque bônus do Mestre de Armas Grandes é com arma corpo a corpo.');
       if (power) { info.toHit -= 5; info.dmgMod += 10; }
+      // Aura de Ódio (Quebrador de Juramento 7º+): o paladino e mortos-vivos/corruptores perto dele somam o Car dele
+      // ao dano corpo a corpo; várias auras não se somam, vale a maior
+      let hate = 0, hateBy = '';
+      if (!info.ranged) {
+        const kin = isUndead(a) || isFiend(a);
+        for (const p of Object.values(s.creatures)) {
+          if (p.sceneId !== a.sceneId) continue;
+          const lv = classLevels(p).find((k) => k.id === 'paladin' && k.sub === 'oathbreaker')?.level ?? 0;
+          if (!lv || !hateAura(lv, dist(p.x, p.y, a.x, a.y), p.id === a.id || kin, canAct(p))) continue;
+          const m = mod(abilityScore(p, 'cha'));
+          if (m > hate) { hate = m; hateBy = p.name; }
+        }
+        if (hate > 0) info.dmgMod += hate;
+      }
       // vantagem e desvantagem se anulam, não importa quantas fontes de cada
       const advWhy: string[] = [], disWhy: string[] = [];
       if (info.ranged) {
         if (lane === 'interposed') disWhy.push('criatura na linha de ataque');
-        const enemyAdjacent = Object.values(s.creatures).some((o) => o.sceneId === a.sceneId && !o.dead && o.hostile !== a.hostile && o.id !== a.id && dist(o.x, o.y, a.x, a.y) <= 1);
+        // só ameaça quem atira um inimigo vizinho que pode agir (não conta caído inconsciente, paralisado...)
+        const enemyAdjacent = rangedCrowded(s, a);
         if (dd > info.range) disWhy.push('alcance longo');
         if (enemyAdjacent) disWhy.push('inimigo adjacente');
       }
@@ -1135,6 +1150,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });
       damage(s, t, dmgTotal, events, crit);
       if (power) log(s, 'combat', `⚔ Golpe poderoso (Mestre de Armas Grandes): −5 no acerto, +10 no dano.`);
+      if (hate > 0) log(s, 'combat', `☠ Aura de Ódio de ${hateBy}: +${hate} no dano (já somado).`);
       // Mestre de Armas Grandes: crítico ou derrubar alguém libera um ataque como ação bônus
       if (cb && cleaveBonus(gwm, meleeWeapon, true, crit, t.hp <= 0, cb.bonusUsed) && !cb.cleave) {
         cb.cleave = true;
