@@ -21,6 +21,13 @@ for (const inCombat of [false, true]) {
   };
   engine.animateViews(new Map([['sabaath', view]]), 1 / 60, 1);
   fig.root.updateMatrixWorld(true);
+  for (const [i, knee] of fig.knees.entries()) {
+    if (inCombat) assert.ok(knee.rotation.x > 0.2 && knee.rotation.x < 0.4);
+    else assert.ok(Math.abs(knee.rotation.x) < 1e-6);
+    assert.ok(Math.abs(fig.legs[i].rotation.x + knee.rotation.x) < 1e-6);
+    const height = (fig.legs[i].position.y + knee.position.y) * fig.body.scale.y;
+    assert.ok(Math.abs(knee.getWorldPosition(new engine.Vector3()).y - height) < 1e-5);
+  }
   const right = fig.gauntlets[1].getWorldPosition(new engine.Vector3());
   const left = fig.gauntlets[0].getWorldPosition(new engine.Vector3());
   if (inCombat) {
