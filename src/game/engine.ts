@@ -46,6 +46,8 @@ export type GameEvent =
       outcome?: 'hit' | 'miss' | 'crit' | 'fumble' | 'pass' | 'fail' | 'heal';
       /** Dano: o que cada alvo levou de fato, quando difere do rolado (metade no teste, resistência...). */
       applied?: { who: string; amount: number; why?: string }[];
+      /** Ajustes mostrados depois que o dado para (ex.: −5 do golpe poderoso); `value` já inclui todos. */
+      post?: { label: string; amount: number }[];
       /** Dano repetido (Mísseis Mágicos: cada dardo soma o mesmo valor). */
       times?: number;
       /** Rolagens de iniciativa do mesmo combate aparecem juntas. */
@@ -1044,7 +1046,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         : advWhy.length && disWhy.length ? ` (vantagem e desvantagem se anulam: ${[...advWhy, ...disWhy].join(', ')})` : '') + bl.txt;
       events.push({
         k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad',
-        faces: d20Faces(r), mod: info.toHit + bl.v + extraMod, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
+        faces: d20Faces(r), mod: info.toHit + bl.v + extraMod + (power ? 5 : 0), vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
+        post: power ? [{ label: 'golpe poderoso', amount: -5 }] : undefined,
       });
       // arma arremessada: acerto = fica com o alvo; erro = perdida; a mão saca outra igual do inventário
       const thrownNote = intent.weapon === 'thrown' ? throwWeapon(a, t, hit) : '';

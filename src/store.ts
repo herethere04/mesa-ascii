@@ -122,6 +122,8 @@ export interface StageRoll {
   vsLabel?: string;
   outcome?: string;
   applied?: { who: string; amount: number; why?: string }[];
+  /** Ajustes que entram depois que o dado para (o total já os inclui). */
+  post?: { label: string; amount: number }[];
   times?: number;
   /** Iniciativa: várias criaturas rolando juntas. */
   rows?: { id?: string; who: string; value: number; roll: number; mod: number }[];

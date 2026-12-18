@@ -254,6 +254,12 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-18: −5 do Golpe poderoso visível na rolagem
+- O −5 de acerto do Golpe poderoso (Mestre de Armas Grandes) já entrava no total, mas ficava escondido dentro do modificador.
+  Agora a rolagem mostra primeiro o resultado normal (dado + modificador, sem o −5) e a barra contra a CA.
+  Em seguida aparece "− 5 golpe poderoso": o número cai e a barra encolhe até o total real.
+- O evento de dado ganhou `post` (ajustes mostrados depois da rolagem). O `present.ts` espera mais 1,9 s nessas rolagens.
+
 ### 2026-12-18: Aura de Ódio e desvantagem do ataque à distância
 - Aura de Ódio (Quebrador de Juramento 7º+): o paladino e os mortos-vivos/corruptores a até 3 m dele (9 m no 18º)
   somam o mod. de Car do paladino ao dano corpo a corpo; vale a maior aura, e some se o paladino não puder agir.

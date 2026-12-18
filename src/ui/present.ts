@@ -93,15 +93,18 @@ function wait(ms: number) {
   });
 }
 
+/** Tempo a mais no palco quando um ajuste (−5 do golpe poderoso) entra depois do dado. */
+export const POST_MS = 1900;
+
 async function showRoll(e: Extract<GameEvent, { k: 'dice' }>) {
   const t = e.faces?.some((f) => f.sides === 20) ? T.d20 : /dano/i.test(e.label) ? T.dmg : T.other;
   const roll: StageRoll = {
     key: ++key, who: e.who, label: e.label, value: e.value, detail: e.detail, tone: e.tone,
-    faces: e.faces ?? [], mod: e.mod, vs: e.vs, vsLabel: e.vsLabel, outcome: e.outcome, applied: e.applied, times: e.times, landAt: performance.now() + t.roll,
+    faces: e.faces ?? [], mod: e.mod, vs: e.vs, vsLabel: e.vsLabel, outcome: e.outcome, applied: e.applied, post: e.post, times: e.times, landAt: performance.now() + t.roll,
   };
   stage.set({ roll });
   armSafety();
-  await wait(t.roll + t.hold);
+  await wait(t.roll + t.hold + (e.post?.length ? POST_MS : 0));
 }
 
 async function showInit(list: DiceEv[]) {

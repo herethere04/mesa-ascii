@@ -67,9 +67,22 @@ function useLanded(roll: StageRoll | null) {
   return landed;
 }
 
+/** Liga `after` um pouco depois que o dado para, quando há ajuste depois da rolagem (−5 do golpe poderoso). */
+function useAfter(roll: StageRoll | null, landed: boolean) {
+  const [after, setAfter] = useState(false);
+  useEffect(() => {
+    setAfter(false);
+    if (!roll?.post?.length || !landed) return;
+    const t = setTimeout(() => setAfter(true), 1600); // depois que a barra terminou de encher
+    return () => clearTimeout(t);
+  }, [roll?.key, landed]); // eslint-disable-line react-hooks/exhaustive-deps
+  return after;
+}
+
 export function DiceStage() {
   const roll = useStore(stage, (s) => s.roll);
   const landed = useLanded(roll);
+  const after = useAfter(roll, landed);
   if (!roll) return null;
 
   if (roll.rows) {
@@ -100,8 +113,14 @@ export function DiceStage() {
   const m = roll.label.match(/^(.*?)\s+(?:contra|em)\s+(.+)$/);
   const action = m ? m[1] : roll.label, target = m ? m[2] : '';
   const hasVs = roll.vs !== undefined;
-  const margin = hasVs ? roll.value - roll.vs! : 0;
-  const success = roll.outcome === 'hit' || roll.outcome === 'crit' || roll.outcome === 'pass' || (hasVs && !roll.outcome && margin >= 0);
+  // ajuste depois do dado: primeiro o total sem ele; depois ele entra e o número e a barra mudam
+  const post = roll.post?.length ? roll.post : null;
+  const postSum = post ? post.reduce((n, p) => n + p.amount, 0) : 0;
+  const waiting = !!post && !after;
+  const value = waiting ? roll.value - postSum : roll.value;
+  const margin = hasVs ? value - roll.vs! : 0;
+  const success = waiting ? margin >= 0
+    : roll.outcome === 'hit' || roll.outcome === 'crit' || roll.outcome === 'pass' || (hasVs && !roll.outcome && margin >= 0);
   const dmgType = isDamage ? (roll.detail.match(/de dano\s+([a-zà-úç]+)/i)?.[1] ?? '') : '';
   const times = roll.times && roll.times > 1 ? roll.times : 0;
   const mathLine = kept.length > 0 && (roll.mod || kept.length > 1 || times)
@@ -117,7 +136,7 @@ export function DiceStage() {
   const adj = isDamage && roll.applied?.length && (roll.applied.length > 1 || roll.applied[0].amount !== roll.value) ? roll.applied : null;
   const typeTxt = dmgType ? `de dano ${dmgType}` : 'de dano';
   // barra: onde o total caiu em relação à CA/CD
-  const lo = hasVs ? Math.min(roll.vs!, roll.value) - 6 : 0, hi = hasVs ? Math.max(roll.vs!, roll.value) + 6 : 1;
+  const lo = hasVs ? Math.min(roll.vs!, roll.value, roll.value - postSum) - 6 : 0, hi = hasVs ? Math.max(roll.vs!, roll.value, roll.value - postSum) + 6 : 1;
   const pct = (v: number) => `${((v - lo) / (hi - lo)) * 100}%`;
   const big = roll.faces.length > 4 ? 46 : roll.faces.length > 2 ? 60 : 78;
   return (
@@ -170,14 +189,18 @@ export function DiceStage() {
         ) : (
           <div className="dline r1">
             {mathLine}
-            <span className="dbig">{roll.value}</span>
+            {post && after && post.map((p, i) => (
+              <span key={i} className="dm-post">{p.amount >= 0 ? '+' : '−'} {Math.abs(p.amount)} <small>{p.label}</small></span>
+            ))}
+            {post && after && <span className="dm-eq">=</span>}
+            <span className={`dbig ${post && after ? 'dpost' : ''}`} key={after ? 'a' : 'b'}>{value}</span>
             {hasVs && <span className="dvs">vs {roll.vsLabel ?? 'CD'} <b>{roll.vs}</b></span>}
           </div>
         )}
         {hasVs && roll.outcome !== 'crit' && roll.outcome !== 'fumble' && (
           <div className="dmeter r2">
             <div className="dm-track">
-              <div className={`dm-fill ${success ? 'good' : 'bad'}`} style={{ width: landed ? pct(roll.value) : '0%' }} />
+              <div className={`dm-fill ${success ? 'good' : 'bad'} ${post && after ? 'after' : ''}`} style={{ width: landed ? pct(value) : '0%' }} />
               <div className="dm-mark" style={{ left: pct(roll.vs!) }}><span>{roll.vsLabel ?? 'CD'} {roll.vs}</span></div>
             </div>
             <div className={`dm-note ${success ? 'good' : 'bad'}`}>
@@ -185,7 +208,7 @@ export function DiceStage() {
             </div>
           </div>
         )}
-        {otext && <div className={`doutcome r3 ${otone}`}>{otext}</div>}
+        {otext && !waiting && <div className={`doutcome r3 ${otone}`}>{otext}</div>}
         {isDamage && !adj && <div className="ddetail r2">{stripDice(roll.detail).replace(/^\d+ de dano [a-zà-úç]+\s*/i, '').replace(/\(metade em quem passou\)/, '')}</div>}
         {!otext && !isDamage && !hasVs && roll.detail && <div className="ddetail r2">{stripDice(roll.detail)}</div>}
       </div>

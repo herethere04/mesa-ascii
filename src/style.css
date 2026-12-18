@@ -1376,3 +1376,11 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .ab-smite span { color: #f2d27a; font-size: 12px; margin-right: 4px; }
 .ab-smite button { padding: 2px 8px; font-size: 11.5px; }
 .ab-smite button.on { color: #1a1206; background: #e8c86a; border-color: #f2d27a; }
+
+/* ajuste que entra depois do dado parar (−5 do golpe poderoso): aparece, e o total cai junto com a barra */
+.dicestage .dm-post { color: #ff8a70; font-size: 1.05em; animation: dpostin 0.35s ease-out both; white-space: nowrap; }
+.dicestage .dm-post small { font-size: 0.62em; color: #c9a08a; margin-left: 3px; letter-spacing: 0.04em; }
+.dicestage .dbig.dpost { animation: dpostdrop 0.45s ease-out both; }
+.dicestage .dm-fill.after { transition: width 0.55s ease-in-out, background 0.3s; }
+@keyframes dpostin { from { opacity: 0; transform: translateY(-8px) scale(1.3); } to { opacity: 1; transform: none; } }
+@keyframes dpostdrop { 0% { transform: scale(1.35); color: #ff8a70; } 100% { transform: none; } }
