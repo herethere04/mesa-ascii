@@ -44,7 +44,7 @@ export const PREMADE_SHEETS: CharacterSheet[] = [
     alignment: 'Neutro',
     base: { str: 15, dex: 10, con: 13, int: 8, wis: 12, cha: 14 },
     asiPicks: ['str', 'str', 'con'],
-    asis: { 'paladin:4': { plus: ['str', 'cha'] } },
+    asis: { 'paladin:4': { feat: 'great_weapon_master' } },
     skills: ['athletics', 'intimidation', 'insight', 'perception'],
     choices: { 'paladin:Estilo de Luta': ['Combate com Armas Grandes'] },
     spells: { paladin: ['bless', 'cure_wounds', 'divine_favor', 'shield_of_faith'] },

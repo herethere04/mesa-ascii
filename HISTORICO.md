@@ -268,6 +268,8 @@ transmite o novo `GameState` → todos re-renderizam.
   vira uma sombra preta que escurece em volta (evento `smite`, tocado junto do golpe).
 - Nova subclasse do paladino: Quebrador de Juramento (magias de juramento, Canalizar Divindade, Aura de Ódio etc. como
   texto). Lord Black Sabaath (ficha pronta) passou de Vingança para Quebrador de Juramento.
+- Ficha pronta de Lord Black: o incremento do 4º nível virou o talento Mestre de Armas Grandes (Força 17, Carisma 14).
+  Cópias já salvas no navegador continuam como estavam: apagar e readicionar o pronto, ou trocar no criador.
 
 - **2026-12-17** — Sabaath flexiona levemente os joelhos na guarda de combate com a Espada Colossal. A altura do corpo acompanha a flexão para manter as botas apoiadas.
 - **2026-12-17** — Alinha a Espada Colossal à frente do personagem em guarda de combate, preservando a elevação, os golpes e o transporte no ombro. Teste com três direções de frente.
