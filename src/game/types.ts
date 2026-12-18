@@ -95,6 +95,8 @@ export interface Creature {
   name: string;
   kind: 'pc' | 'npc';
   ownerKey?: string; // chave do jogador dono (PCs)
+  /** CA já revelada aos jogadores (um ataque alcançou a CA desta criatura). */
+  acKnown?: boolean;
   className?: string;
   templateId?: string;
   level: number;
@@ -244,6 +246,8 @@ export interface Effect {
   /** Forma do Pavor (bruxo do Morto-vivo): amedronta ao acertar, uma vez por turno. */
   dread?: boolean;
   usedTurn?: string;
+  /** Aspecto Terrível: CD do teste repetido no fim do turno, longe do paladino (`by`). */
+  aspect?: number;
   /** Peça de xadrez da Promoção (Mestre do Tabuleiro). */
   piece?: 'rook' | 'knight' | 'bishop' | 'queen';
   /** Benefício especial da peça (na Rainha, o da peça escolhida). */
@@ -426,7 +430,7 @@ export type Intent =
   | { t: 'attuneDone'; id: string }
   | { t: 'swapHands'; id: string }
   | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number; cell?: { x: number; y: number } }
-  | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread'; bonus?: boolean }
+  | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread' | 'aspect'; bonus?: boolean }
   | { t: 'promote'; id: string; target: string; piece: 'rook' | 'knight' | 'bishop' | 'queen'; special?: 'rook' | 'knight' | 'bishop'; checkmate?: boolean }
   | { t: 'unpromote'; id: string; target: string }
   | { t: 'leap'; id: string; x: number; y: number; kind: 'king' | 'piece' }

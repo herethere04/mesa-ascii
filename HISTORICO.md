@@ -147,6 +147,10 @@ transmite o novo `GameState` → todos re-renderizam.
 - A Espada Colossal é um montante próprio com o GLB do Hyper3D. O motor exige os dois espaços vazios para empunhá-la e bloqueia outros itens de mão até guardá-la. A animação mantém as duas mãos no mesmo cabo.
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-18 | CA dos monstros secreta para os jogadores até o primeiro ataque que a alcança (escudo com "?" que quebra) | Pedido do dono. Vale por criatura (`acKnown`): todo monstro novo começa secreto. O mestre sempre vê o número. Quem decide é o Rust (`ac_secret`). |
+| 2026-12-18 | Jogadores só veem a vida de personagens de jogadores | Pedido do dono. Barras no mapa, iniciativa, lista de alvos e ajustes de PV do mestre (registro secreto) escondem a vida dos monstros. |
+| 2026-12-18 | Clique fora da janela de Ações/Magias só fecha a janela | Antes o clique chegava ao tabuleiro e o personagem andava. |
+| 2026-12-18 | Lista de alvos do ataque com arma só tem quem o atacante enxerga | Pedido do dono: linha de visão e luz (`canSee`). |
 | 2026-12-17 | Visão clara num círculo em volta do personagem; além dele, penumbra cada vez mais escura | Pedido do dono. O alcance vem da ficha (`senses.sight`, editável pelo mestre); sem ele, o maior sentido, no mínimo 18 m. Só muda o desenho (shader), não as regras de ver. |
 | 2026-12-17 | Flanqueamento como regra da casa ligada por padrão: 2+ adversários em volta do alvo dão vantagem a quem ataca corpo a corpo colado nele | Pedido do dono; vale para jogadores e inimigos. À distância não conta. |
 | 2026-12-17 | Arma arremessada: no acerto vai para o inventário do alvo, no erro se perde; a mão saca outra igual da mochila | Pedido do dono; dá para recuperar a arma saqueando ou furtando o alvo. |
@@ -253,6 +257,20 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-18: Aspecto Terrível, CA secreta e vida escondida
+- **Aspecto Terrível** (Quebrador de Juramento, Canalizar Divindade): em Ações → Outras ações. Gasta a ação e o único uso
+  de Canalizar Divindade (volta no descanso curto ou longo). Cada inimigo a até 9 m que vê o paladino testa Sabedoria contra a CD de magia.
+  Quem falha fica amedrontado por 1 minuto. No fim de cada turno, quem está a mais de 9 m do paladino repete o teste.
+  Animação: sombra na lâmina e o texto "Aspecto Terrível". As regras ficam no Rust (`channel_uses`, `dread_aspect`,
+  `dread_aspect_retry` e a ação `aspect` em `actions/ability.rs`).
+- **CA secreta**: nos ataques contra monstros, os jogadores veem "?" no escudo, sem barra nem margem. O primeiro ataque cujo
+  total alcança a CA racha e parte o escudo: as metades voam, a CA aparece e fica revelada daquela criatura em diante.
+  O registro mostra "CA ?" enquanto ela for secreta.
+- **Vida**: os jogadores só veem a vida de personagens de jogadores (barra no mapa, iniciativa, lista de alvos). A dos monstros fica com o mestre.
+- O botão "Fim do turno" saiu da moldura do HUD; continua no painel de iniciativa.
+- Clique fora da janela de Ações/Magias só fecha a janela (não anda mais).
+- Ataque com arma: a lista de alvos só mostra quem o atacante enxerga.
 
 ### 2026-12-18: −5 do Golpe poderoso visível na rolagem
 - O −5 de acerto do Golpe poderoso (Mestre de Armas Grandes) já entrava no total, mas ficava escondido dentro do modificador.
@@ -855,7 +873,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
-- [ ] Quebrador de Juramento: Aspecto Terrível e Controlar Mortos-Vivos ainda são só texto.
+- [ ] Quebrador de Juramento: Controlar Mortos-Vivos ainda é só texto (Aspecto Terrível feito).
+- [ ] Amedrontado ainda não impede andar na direção da fonte do medo.
 - [ ] Arma versátil usada com as duas mãos (dano maior e Combate com Armas Grandes).
 - [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.

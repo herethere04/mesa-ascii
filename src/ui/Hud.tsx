@@ -469,7 +469,7 @@ export function InitiativeTable() {
                     </td>
                     <td className="hp">{seen && (isDm || own || c.kind === 'pc')
                       ? <span className="hpnum">{c.hp}/{c.maxHp}{c.tempHp ? `+${c.tempHp}` : ''}</span>
-                      : seen ? <span className="hpb"><span style={{ width: `${(c.hp / c.maxHp) * 100}%` }} /></span> : null}
+                      : null}
                     </td>
                   </tr>
                 );
@@ -571,8 +571,6 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
   const lightTip = `${LIGHT_LABEL[lv]}${lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}${lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''} · ${sensesText(senses)}`;
-  const endTurn = ctrl && myTurn && !c.dead
-    ? <button className="hud-end" onClick={() => send({ t: 'endTurn', id: c.id })}>Fim do turno ›</button> : null;
   return (
     <div className={`hud ${myTurn ? 'myturn' : ''}`}>
       <img className="hud-frame" src={HUD_FRAME} alt="" draggable={false} decoding="sync" />
@@ -613,7 +611,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
           {!hasFx(c) && <span className="none">nenhuma</span>}
         </div>
       </div>
-      <ActionBar g={g} c={c} isDm={isDm} ctrl={ctrl} renderer={renderer} extra={endTurn} />
+      <ActionBar g={g} c={c} isDm={isDm} ctrl={ctrl} renderer={renderer} />
     </div>
   );
 }

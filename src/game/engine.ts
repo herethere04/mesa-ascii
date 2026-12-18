@@ -1,4 +1,4 @@
-import { advanceOrder, canAct, cleaveBonus, cleaveTurn, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, cleaveTurn, dreadAspect, dreadAspectRetry, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
@@ -48,6 +48,8 @@ export type GameEvent =
       applied?: { who: string; amount: number; why?: string }[];
       /** Ajustes mostrados depois que o dado para (ex.: −5 do golpe poderoso); `value` já inclui todos. */
       post?: { label: string; amount: number }[];
+      /** CA secreta para os jogadores (escudo com ?); acBreak: este ataque a revelou (escudo quebra). */
+      acHidden?: boolean; acBreak?: boolean;
       /** Dano repetido (Mísseis Mágicos: cada dardo soma o mesmo valor). */
       times?: number;
       /** Rolagens de iniciativa do mesmo combate aparecem juntas. */
@@ -63,6 +65,7 @@ export type GameEvent =
   | { k: 'attack'; id: string; target: string }
   /** Destruição Divina: a lâmina brilha (ou vira sombra, no Quebrador de Juramento) no golpe. */
   | { k: 'smite'; id: string; dark: boolean }
+  | { k: 'aspect'; id: string }
   /** Magia conjurada: a tela toca a animação (origem = conjurador; alvos; ponto mirado; teleporte de `from` para `to`). */
   | { k: 'spell'; id: string; spell: string; level: number; targets: string[]; at?: { x: number; y: number }; src?: { x: number; y: number }; dst?: { x: number; y: number }; hit?: boolean }
   /** `wait`: segundos até mostrar o saque (a abertura do baú fechado toca antes; quem abriu espera). */
@@ -458,6 +461,14 @@ function beginTurn(s: GameState, cb: CombatState, events: GameEvent[], curId?: s
       else if (ended && o.id === ended.id && e.ttlOwnEnds !== undefined && --e.ttlOwnEnds <= 0) dropEffect(o, e);
       else if (started && e.by === started.id && e.ttlStart) dropEffect(o, e);
     }
+  }
+  // Aspecto Terrível: quem termina o turno a mais de 9 m do paladino repete o teste de Sabedoria
+  if (ended && !ended.dead) for (const e of [...(ended.effects ?? [])]) {
+    const by = e.aspect ? s.creatures[e.by] : undefined;
+    if (!e.aspect || (by && by.sceneId === ended.sceneId && !dreadAspectRetry(dist(by.x, by.y, ended.x, ended.y)))) continue;
+    const b = saveBonus(ended, 'wis') - stressPen(s, ended), r = d20(), tot = r.value + b;
+    if (tot >= e.aspect) dropEffect(ended, e);
+    log(s, 'combat', `☠ ${ended.name} está longe do Aspecto Terrível e testa Sabedoria de novo: ${r.value}${fmtMod(b)} = ${tot} vs CD ${e.aspect} — ${tot >= e.aspect ? 'o medo passa' : 'continua amedrontado'}.`);
   }
   announceTurn(s, events);
   // névoa mortal: quem começa o turno nela testa Constituição CD 20
@@ -1044,15 +1055,19 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       events.push({ k: 'attack', id: a.id, target: t.id });
       const advTxt = (adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}, ${(adv === 'adv' ? advWhy : disWhy).join(', ')}: ${r.rolls.join('/')})`
         : advWhy.length && disWhy.length ? ` (vantagem e desvantagem se anulam: ${[...advWhy, ...disWhy].join(', ')})` : '') + bl.txt;
+      // CA secreta: os jogadores só a conhecem depois do primeiro ataque que a alcança
+      const sec = acSecret(t, total, ac);
+      if (sec === 2) t.acKnown = true;
+      const caTxt = sec === 1 ? 'CA ?' : `CA ${ac}`;
       events.push({
-        k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs CA ${ac}${advTxt}`, tone: hit ? 'good' : 'bad',
+        k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(info.toHit)} vs ${caTxt}${advTxt}`, tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined,
         faces: d20Faces(r), mod: info.toHit + bl.v + extraMod + (power ? 5 : 0), vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
         post: power ? [{ label: 'golpe poderoso', amount: -5 }] : undefined,
       });
       // arma arremessada: acerto = fica com o alvo; erro = perdida; a mão saca outra igual do inventário
       const thrownNote = intent.weapon === 'thrown' ? throwWeapon(a, t, hit) : '';
       if (!hit) {
-        log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
+        log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value}${fmtMod(info.toHit)} = ${total} vs ${caTxt} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
         if (thrownNote) log(s, 'combat', thrownNote);
         events.push({ k: 'miss', id: t.id });
         return { ok: true, events };
@@ -1147,7 +1162,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       } else if (save && extraText) {
         extraText += ` (${save.text})`;
       }
-      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs CA ${ac}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
+      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value}${fmtMod(info.toHit)} = ${total} vs ${caTxt}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
       if (thrownNote) log(s, 'combat', thrownNote);
       events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces),
         applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });
@@ -1636,14 +1651,17 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const crit = result === 2;
         const hit = result > 0;
         const advTxt = (adv ? ` (${adv === 'adv' ? 'vantagem' : 'desvantagem'}: ${(adv === 'adv' ? advWhy : disWhy).join(', ')})` : '') + bl.txt;
+        const sec = acSecret(t, total, ac);
+        if (sec === 2) t.acKnown = true;
+        const caTxt = sec === 1 ? 'CA ?' : `CA ${ac}`;
         events.push({ k: 'attack', id: c.id, target: t.id });
         events.push({
-          k: 'dice', to: 'all', who: c.name, id: c.id, label: `${sp.name} contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(stats.attack)} vs CA ${ac}${advTxt}`,
-          tone: hit ? 'good' : 'bad', faces: d20Faces(r), mod: stats.attack + bl.v, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
+          k: 'dice', to: 'all', who: c.name, id: c.id, label: `${sp.name} contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(stats.attack)} vs ${caTxt}${advTxt}`,
+          tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined, faces: d20Faces(r), mod: stats.attack + bl.v, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
         });
         fxEv.hit = hit;
         if (!hit) {
-          log(s, 'combat', `${head}: ataque ${r.value}${fmtMod(stats.attack)} = ${total} vs CA ${ac} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
+          log(s, 'combat', `${head}: ataque ${r.value}${fmtMod(stats.attack)} = ${total} vs ${caTxt} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
           events.push({ k: 'miss', id: t.id });
           return { ok: true, events };
         }
@@ -1653,7 +1671,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const dm = healAddsMod(sp) ? mod(abilityScore(c, stats.ability as Ability)) : 0;
         if (dm) { rr.total += dm; rr.text += ` ${fmtMod(dm)}`; }
         const [amt, note] = adjustDamage(t, Math.max(0, rr.total), sp.damageType ?? '');
-        log(s, 'combat', `${head}: ${crit ? 'CRÍTICO' : 'acerta'} (${r.value}${fmtMod(stats.attack)} = ${total} vs CA ${ac}) — ${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}].${advTxt}`);
+        log(s, 'combat', `${head}: ${crit ? 'CRÍTICO' : 'acerta'} (${r.value}${fmtMod(stats.attack)} = ${total} vs ${caTxt}) — ${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}].${advTxt}`);
         events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: Math.max(0, rr.total), detail: `${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}]`, tone: 'bad', faces: rr.dice, mod: Math.max(0, rr.total) - faceSum(rr.dice),
           applied: amt !== Math.max(0, rr.total) ? [{ who: t.name, amount: amt, why: why(note) }] : undefined });
         if (sp.id === 'guiding_bolt') addEffect(t, { spell: sp.id, name: 'Raio Guiador', by: c.id, adv: true, cond: 'marcado (Raio Guiador)', ttlEnds: 2 });
@@ -1864,11 +1882,16 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const inFight = !!s.combat && s.combat.order.some((o) => o.creatureId === c.id);
       const cb = inFight && isTurnOf(s, c.id) ? s.combat : null;
       const cunning = classLevel(c, 'rogue') >= 2;
-      const NAME = { dash: 'Disparada', disengage: 'Desengajar', dodge: 'Esquivar', hide: 'Esconder', secondWind: 'Retomar o Fôlego', dread: 'Forma do Pavor' } as const;
+      const NAME = { dash: 'Disparada', disengage: 'Desengajar', dodge: 'Esquivar', hide: 'Esconder', secondWind: 'Retomar o Fôlego', dread: 'Forma do Pavor', aspect: 'Aspecto Terrível' } as const;
       if (!inFight && ['dash', 'disengage', 'dodge'].includes(intent.act)) return fail(`${NAME[intent.act]} só serve no combate.`);
       let cost: 'action' | 'bonus' = intent.bonus ? 'bonus' : 'action';
       const undeadLv = c.classes?.find((k) => k.id === 'warlock' && k.sub === 'undead') ? classLevel(c, 'warlock') : 0;
-      if (intent.act === 'dread') {
+      const breakerLv = classLevels(c).find((k) => k.id === 'paladin' && k.sub === 'oathbreaker')?.level ?? 0;
+      if (intent.act === 'aspect') {
+        if (!breakerLv) return fail('Só o paladino Quebrador de Juramento tem o Aspecto Terrível.');
+        if ((c.used?.channel ?? 0) >= channelUses(breakerLv)) return fail('Canalizar Divindade já foi usado: volta num descanso curto ou longo.');
+        cost = 'action';
+      } else if (intent.act === 'dread') {
         if (!undeadLv) return fail('Só o bruxo do patrono Morto-vivo tem a Forma do Pavor.');
         if ((c.used?.dread ?? 0) >= c.prof) return fail('Forma do Pavor sem usos: volta no descanso longo.');
         cost = 'bonus';
@@ -1912,6 +1935,26 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           c.conditions = c.conditions.filter((x) => x !== 'amedrontado');
           log(s, 'combat', `💀 ${c.name} assume a Forma do Pavor (1 minuto): ${r.total} PV temporários (${r.text}), imune a medo e, uma vez por turno, quem for atingido testa Sabedoria ou fica amedrontado. (${c.prof - c.used.dread} uso(s) até o descanso longo.)`);
           events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: 'Forma do Pavor: PV temporários', value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
+          break;
+        }
+        case 'aspect': {
+          (c.used ??= {}).channel = (c.used.channel ?? 0) + 1;
+          const dc = c.spellcasting?.dc ?? 8 + c.prof + mod(abilityScore(c, 'cha'));
+          const light = lightGrid(s, c.sceneId);
+          const res: string[] = [], gifts: Creature[] = [];
+          events.push({ k: 'aspect', id: c.id });
+          for (const t of Object.values(s.creatures)) {
+            if (t.id === c.id || t.sceneId !== c.sceneId || t.dead || t.conditions.includes('inconsciente')) continue;
+            const immune = !!t.effects?.some((e) => e.dread) || !!t.stat?.condImmune?.includes('amedrontado');
+            if (!dreadAspect(breakerLv, dist(c.x, c.y, t.x, t.y), !!t.hostile !== !!c.hostile, canSee(s, t, c, light), immune)) continue;
+            const b = saveBonus(t, 'wis') - stressPen(s, t), r = d20(), tot = r.value + b;
+            if (tot < dc) addEffect(t, { spell: 'dread_aspect', name: 'Aspecto Terrível', by: c.id, cond: 'amedrontado', ttlOwnEnds: 10, aspect: dc });
+            res.push(`${t.name} ${r.value}${fmtMod(b)} = ${tot} ${tot < dc ? '(amedrontado)' : '(resiste)'}`);
+            events.push({ k: 'dice', to: addressOf(t) === 'dm' ? 'dm' : 'all', who: t.name, id: t.id, label: `Aspecto Terrível (Sabedoria CD ${dc})`, value: tot, detail: `d20 ${r.value} ${fmtMod(b)}`, faces: d20Faces(r), mod: b, vs: dc, vsLabel: 'CD', tone: tot < dc ? 'bad' : 'good' });
+            if (r.value === 1) gifts.push(t);
+          }
+          log(s, 'combat', `☠ ${c.name} canaliza a divindade no Aspecto Terrível: uma aura de pavor a 9 m (Sabedoria CD ${dc}; falhou = amedrontado por 1 minuto). ${res.length ? res.join('; ') : 'Nenhum inimigo o viu.'}`);
+          for (const t of gifts) giftNat1(s, t, events);
           break;
         }
         case 'secondWind': {
@@ -2366,7 +2409,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (!c) return fail('?');
       if (intent.amount < 0) {
         if (c.dead) return fail('Já está morto.');
-        log(s, 'system', `${c.name}: ${intent.amount} PV (${Math.max(0, c.hp + intent.amount)}/${c.maxHp}).`);
+        if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: ${intent.amount} PV (${Math.max(0, c.hp + intent.amount)}/${c.maxHp}).`);
+        else log(s, 'secret', `${c.name}: ${intent.amount} PV (${Math.max(0, c.hp + intent.amount)}/${c.maxHp}).`, { to: 'dm' });
         damage(s, c, -intent.amount, events, false); // aplica morte/inconsciência como num golpe
         return { ok: true, events };
       }
@@ -2374,7 +2418,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       c.hp = Math.min(c.maxHp, c.hp + intent.amount);
       if (c.hp > before) events.push({ k: 'heal', id: c.id, amount: c.hp - before });
       if (c.hp > 0) { c.conditions = c.conditions.filter((x) => x !== 'inconsciente' && x !== 'morto'); c.dead = false; }
-      log(s, 'system', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`);
+      if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`);
+      else log(s, 'secret', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`, { to: 'dm' });
       return { ok: true, events };
     }
 
@@ -2386,7 +2431,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         names.push(c.name);
         const sc = c.spellcasting;
         if (sc?.pactUsed) sc.pactUsed = sc.pactUsed.map(() => 0);
-        if (c.used) { c.used.secondWind = 0; c.used.nat1 = 0; }
+        if (c.used) { c.used.secondWind = 0; c.used.nat1 = 0; if (c.used.channel) c.used.channel = 0; }
         if (c.attuning) finishAttune(s, c, events);
         if (intent.kind === 'long') {
           endConcentration(s, c, 'descanso');

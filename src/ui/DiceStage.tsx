@@ -79,10 +79,25 @@ function useAfter(roll: StageRoll | null, landed: boolean) {
   return after;
 }
 
+/** CA secreta que este ataque revelou: o escudo racha (crack) e depois se parte (broken), já sem o "?". */
+function useBreak(roll: StageRoll | null, ready: boolean) {
+  const [phase, setPhase] = useState(0);
+  useEffect(() => {
+    setPhase(0);
+    if (!roll?.acBreak || !ready) return;
+    const a = setTimeout(() => setPhase(1), 250), b = setTimeout(() => setPhase(2), 900);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [roll?.key, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  return phase;
+}
+
+const SHIELD = 'M50 4 L94 18 L90 62 Q84 96 50 112 Q16 96 10 62 L6 18 Z';
+
 export function DiceStage() {
   const roll = useStore(stage, (s) => s.roll);
   const landed = useLanded(roll);
   const after = useAfter(roll, landed);
+  const brk = useBreak(roll, landed && (!roll?.post?.length || after));
   if (!roll) return null;
 
   if (roll.rows) {
@@ -119,7 +134,9 @@ export function DiceStage() {
   const waiting = !!post && !after;
   const value = waiting ? roll.value - postSum : roll.value;
   const margin = hasVs ? value - roll.vs! : 0;
-  const success = waiting ? margin >= 0
+  // CA secreta: "?" no escudo, sem barra nem margem, até o escudo quebrar
+  const secret = !!roll.acHidden && brk < 2;
+  const success = waiting && !secret ? margin >= 0
     : roll.outcome === 'hit' || roll.outcome === 'crit' || roll.outcome === 'pass' || (hasVs && !roll.outcome && margin >= 0);
   const dmgType = isDamage ? (roll.detail.match(/de dano\s+([a-zà-úç]+)/i)?.[1] ?? '') : '';
   const times = roll.times && roll.times > 1 ? roll.times : 0;
@@ -157,10 +174,21 @@ export function DiceStage() {
             : <Die sides={20} value={roll.value} landed={landed} size={big} />}
         </div>
         {hasVs && (
-          <div className={`dshield ${landed ? (success ? 'beat' : 'held') : ''}`}>
-            <svg viewBox="0 0 100 116"><path d="M50 4 L94 18 L90 62 Q84 96 50 112 Q16 96 10 62 L6 18 Z" /></svg>
+          <div className={`dshield ${landed && !(secret && waiting) && !(roll.acBreak && brk < 2) ? (success ? 'beat' : 'held') : ''} ${secret ? 'secret' : ''} ${brk === 1 ? 'cracking' : ''} ${roll.acBreak && brk === 2 ? 'revealed' : ''}`}>
+            <svg viewBox="0 0 100 116"><path d={SHIELD} /></svg>
             <span className="dsl">{roll.vsLabel ?? 'CD'}</span>
-            <span className="dsv">{roll.vs}</span>
+            <span className="dsv">{secret ? '?' : roll.vs}</span>
+            {roll.acBreak && brk === 1 && (
+              <svg className="ds-crack" viewBox="0 0 100 116"><path d="M50 6 L44 30 L56 46 L46 66 L55 84 L50 110" /><path d="M56 46 L76 40" /><path d="M46 66 L26 74" /></svg>
+            )}
+            {roll.acBreak && brk === 2 && ['l', 'r'].map((side) => (
+              <div key={side} className={`ds-half ${side}`}>
+                <svg viewBox="0 0 100 116"><path d={SHIELD} /></svg>
+                <span className="dsl">{roll.vsLabel ?? 'CD'}</span>
+                <span className="dsv">?</span>
+              </div>
+            ))}
+            {roll.acBreak && brk === 2 && <div className="ds-shards">{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ ['--a' as string]: `${i * 40 + 10}deg` }} />)}</div>}
           </div>
         )}
       </div>
@@ -194,10 +222,10 @@ export function DiceStage() {
             ))}
             {post && after && <span className="dm-eq">=</span>}
             <span className={`dbig ${post && after ? 'dpost' : ''}`} key={after ? 'a' : 'b'}>{value}</span>
-            {hasVs && <span className="dvs">vs {roll.vsLabel ?? 'CD'} <b>{roll.vs}</b></span>}
+            {hasVs && <span className="dvs">vs {roll.vsLabel ?? 'CD'} <b>{secret ? '?' : roll.vs}</b></span>}
           </div>
         )}
-        {hasVs && roll.outcome !== 'crit' && roll.outcome !== 'fumble' && (
+        {hasVs && !secret && roll.outcome !== 'crit' && roll.outcome !== 'fumble' && (
           <div className="dmeter r2">
             <div className="dm-track">
               <div className={`dm-fill ${success ? 'good' : 'bad'} ${post && after ? 'after' : ''}`} style={{ width: landed ? pct(value) : '0%' }} />
@@ -208,7 +236,7 @@ export function DiceStage() {
             </div>
           </div>
         )}
-        {otext && !waiting && <div className={`doutcome r3 ${otone}`}>{otext}</div>}
+        {otext && !waiting && !(roll.acBreak && brk < 2) && <div className={`doutcome r3 ${otone}`}>{otext}</div>}
         {isDamage && !adj && <div className="ddetail r2">{stripDice(roll.detail).replace(/^\d+ de dano [a-zà-úç]+\s*/i, '').replace(/\(metade em quem passou\)/, '')}</div>}
         {!otext && !isDamage && !hasVs && roll.detail && <div className="ddetail r2">{stripDice(roll.detail)}</div>}
       </div>

@@ -120,6 +120,10 @@ interface Core {
   great_weapon_reroll?(active: boolean): number;
   ranged_crowded?(): number;
   hate_aura?(paladin: number, squares: number, selfOrKin: boolean, able: boolean): number;
+  channel_uses?(paladin: number): number;
+  dread_aspect?(paladin: number, squares: number, foe: boolean, sees: boolean, immune: boolean): number;
+  dread_aspect_retry?(squares: number): number;
+  ac_secret?(playerSide: boolean, known: boolean, total: number, ac: number): number;
   sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }

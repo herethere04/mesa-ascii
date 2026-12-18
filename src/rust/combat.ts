@@ -184,3 +184,28 @@ export function hateAura(paladin: number, squares: number, selfOrKin: boolean, a
   if (core?.hate_aura) return !!core.hate_aura(paladin, squares, selfOrKin, able);
   return paladin >= 7 && able && selfOrKin && squares <= (paladin >= 18 ? 6 : 2);
 }
+
+/** Usos de Canalizar Divindade do paladino (decidido no Rust). */
+export function channelUses(paladin: number): number {
+  if (core?.channel_uses) return core.channel_uses(paladin);
+  return paladin >= 3 ? 1 : 0;
+}
+
+/** Aspecto Terrível pega esta criatura? (decidido no Rust) */
+export function dreadAspect(paladin: number, squares: number, foe: boolean, sees: boolean, immune: boolean): boolean {
+  if (core?.dread_aspect) return !!core.dread_aspect(paladin, squares, foe, sees, immune);
+  return paladin >= 3 && foe && sees && !immune && squares <= 6;
+}
+
+/** Quem está amedrontado pelo Aspecto repete o teste no fim do turno se estiver longe. */
+export function dreadAspectRetry(squares: number): boolean {
+  if (core?.dread_aspect_retry) return !!core.dread_aspect_retry(squares);
+  return squares > 6;
+}
+
+/** CA secreta (decidido no Rust): 0 à vista, 1 continua secreta, 2 revelada por este ataque. */
+export function acSecret(t: Creature, total: number, ac: number): 0 | 1 | 2 {
+  const side = t.kind === 'pc' || !!t.ownerKey, known = !!t.acKnown;
+  if (core?.ac_secret) return core.ac_secret(side, known, total, ac) as 0 | 1 | 2;
+  return side || known ? 0 : total >= ac ? 2 : 1;
+}

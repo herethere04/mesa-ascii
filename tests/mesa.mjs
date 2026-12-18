@@ -172,6 +172,51 @@ export function checkHouse(engine, instance, arena) {
         }
       }
     }
+    // Aspecto Terrível: inimigos a 9 m que veem o paladino testam Sabedoria; um uso por descanso
+    let scared = 0;
+    for (let seed = 0; seed < 12; seed++) {
+      for (const [lv, far, sub] of [[4, false, 'oathbreaker'], [4, true, 'oathbreaker'], [4, false, 'vengeance'], [2, false, 'oathbreaker']]) {
+        const { s, a, t, other } = melee();
+        a.classes = [{ id: 'paladin', level: lv, sub }];
+        a.abilities.cha = 16;
+        Object.assign(t, { hostile: !a.hostile, dead: false, conditions: [], x: far ? a.x + 8 : a.x + 2, y: a.y });
+        Object.assign(other, { hostile: a.hostile, dead: false, conditions: [], x: a.x - 1, y: a.y });
+        const [ts, rs] = run(s, { t: 'act', id: a.id, act: 'aspect' }, seed);
+        assert.deepEqual(rs.result, ts.result, `aspecto ${lv}/${far}/${sub}`);
+        assert.deepEqual(rs.s, ts.s, `aspecto ${lv}/${far}/${sub}`);
+        assert.equal(rs.result.ok, lv >= 3 && sub === 'oathbreaker', `aspecto ${lv}/${sub}`);
+        if (rs.result.ok) {
+          const saved = rs.result.events.filter((e) => e.k === 'dice');
+          assert.equal(saved.length, far ? 0 : 1, 'só o inimigo perto testa');
+          assert.ok(!rs.s.creatures[other.id].effects?.some((e) => e.aspect), 'aliado não se assusta');
+          if (rs.s.creatures[t.id].effects?.some((e) => e.aspect && e.cond === 'amedrontado')) scared++;
+          const again = run(rs.s, { t: 'act', id: a.id, act: 'aspect' }, seed);
+          assert.deepEqual(again[1].result, again[0].result, 'segundo uso');
+          assert.equal(again[1].result.ok, false, 'um uso por descanso');
+        }
+        checked++;
+      }
+    }
+    assert.ok(scared > 0, 'algum inimigo amedrontado');
+    // CA secreta: o escudo mostra "?" até um ataque alcançar a CA; aí a criatura fica com a CA revelada
+    for (let seed = 0; seed < 20; seed++) {
+      for (const known of [false, true]) {
+        const { s, a, t } = melee();
+        Object.assign(t, { kind: 'npc', ownerKey: undefined, acKnown: known || undefined });
+        const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'main' }, seed);
+        assert.deepEqual(rs.result, ts.result, 'ca secreta');
+        assert.deepEqual(rs.s, ts.s, 'ca secreta');
+        const dice = rs.result.events.find((e) => e.k === 'dice');
+        if (dice) {
+          const reached = dice.value >= dice.vs;
+          assert.equal(!!dice.acHidden, !known, 'escudo com ?');
+          assert.equal(!!dice.acBreak, !known && reached, 'escudo quebra');
+          assert.equal(!!rs.s.creatures[t.id].acKnown, known || reached, 'CA revelada');
+          assert.equal(/CA \?/.test(dice.detail), !known && !reached, dice.detail);
+        }
+        checked++;
+      }
+    }
     // ataque à distância: inimigo inconsciente ao lado não dá desvantagem
     for (const cond of [[], ['inconsciente']]) {
       const { s, a, t, other } = melee();
@@ -200,5 +245,5 @@ export function checkHouse(engine, instance, arena) {
   } finally {
     crypto.getRandomValues = rng; Math.random = random; Date.now = now;
   }
-  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes, Aura de Ódio, ataque à distância e visão clara idênticos OK`);
+  console.log(`${checked} casos de flanqueamento, arma arremessada, Destruição Divina, Mestre de Armas Grandes, Combate com Armas Grandes, Aura de Ódio, Aspecto Terrível, CA secreta, ataque à distância e visão clara idênticos OK`);
 }

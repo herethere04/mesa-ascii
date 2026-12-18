@@ -846,7 +846,8 @@ export class Renderer {
       v.label.classList.toggle('boss', !!c.boss);
       v.label.classList.toggle('dead', !!c.dead);
       v.label.classList.toggle('pc', c.kind === 'pc');
-      const showBar = !c.dead && (this.view.showHp || v.inCombat);
+      // jogadores só veem a vida de personagens de jogadores; a dos monstros fica com o mestre
+      const showBar = !c.dead && (this.view.showHp || v.inCombat) && (this.view.isDm || c.kind === 'pc' || !!c.ownerKey);
       v.hpBar.style.display = showBar ? 'block' : 'none';
       (v.hpBar.firstChild as HTMLDivElement).style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
     }

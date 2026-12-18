@@ -105,6 +105,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       else if (e.k === 'miss') r.miss(e.id);
       else if (e.k === 'heal') r.heal(e.id, e.amount);
       else if (e.k === 'smite') r.smite(e.id, e.dark);
+      else if (e.k === 'aspect') { r.smite(e.id, true); r.floatText(e.id, 'Aspecto Terrível', 'miss el-necrotic'); }
       else if (e.k === 'attack') fxClock.impact = r.lunge(e.id, e.target, fxClock.next);
       else if (e.k === 'spell') fxClock.impact = r.spellFx(e);
       else if (e.k === 'openLoot') ui.set({ lootId: e.container, lootAt: performance.now() + (e.wait ?? 0) * 1000 });

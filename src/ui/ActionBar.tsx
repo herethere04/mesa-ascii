@@ -1,3 +1,4 @@
+import { channelUses } from '../rust/combat';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
@@ -20,7 +21,7 @@ import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost
 import type { Renderer } from '../render/Renderer';
 import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
 import { DND_CLASS } from '../game/dnd/dados';
-import { LIGHT_SOURCES, lightOptions, rangedField, laneHint } from '../game/vision';
+import { canSee, lightGrid, LIGHT_SOURCES, lightOptions, rangedField, laneHint } from '../game/vision';
 import { BackBtn, CloseBtn, HUD_ART } from './botoes';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
@@ -214,10 +215,18 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   useEffect(() => {
     if (!menu) return;
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (step) { setStep(null); setPicked([]); } else if (view) setView(null); else close(); } };
-    const down = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(); };
+    // clique fora da janela só fecha: no mapa, o clique não chega ao tabuleiro (não anda nem seleciona)
+    const down = (e: PointerEvent) => {
+      if (!box.current || box.current.contains(e.target as Node)) return;
+      close();
+      if (e.button === 0 && e.target instanceof HTMLCanvasElement) {
+        e.stopPropagation();
+        window.addEventListener('pointerup', (u) => u.stopPropagation(), { capture: true, once: true });
+      }
+    };
     window.addEventListener('keydown', key);
-    window.addEventListener('mousedown', down);
-    return () => { window.removeEventListener('keydown', key); window.removeEventListener('mousedown', down); };
+    window.addEventListener('pointerdown', down, true);
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', down, true); };
   }, [menu, step, view]);
 
   const cb = g.combat;
@@ -233,6 +242,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   const sc = c.spellcasting;
   const rogue = classLevel(c, 'rogue') >= 2;
   const fighter = classLevel(c, 'fighter') >= 1;
+  const breakerLv = classLevels(c).find((k) => k.id === 'paladin' && k.sub === 'oathbreaker')?.level ?? 0;
   const undeadLv = c.classes?.some((k) => k.id === 'warlock' && k.sub === 'undead') ? classLevel(c, 'warlock') : 0;
   const potionBonus = (g.rules.potion ?? 'bonus') === 'bonus';
   const potions = c.inventory.filter((it) => ITEMS[it.itemId]?.type === 'potion');
@@ -338,7 +348,9 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     const smiteLevels = smiteWeapon && classLevel(c, 'paladin') >= 2
       ? [...new Set(slotChoices(c, 1).filter((o) => o.left > 0).map((o) => o.level))].sort((x, y) => x - y) : [];
     const allowSelf = !!sp && (friendly || max > 1);
-    const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => t.id !== c.id || allowSelf);
+    // ataque com arma: só os inimigos que o atacante enxerga (linha de visão e luz)
+    const light = step.kind === 'attack' ? lightGrid(g, c.sceneId) : null;
+    const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => (t.id !== c.id || allowSelf) && (!light || canSee(g, c, t, light)));
     const go = (ids: string[]) => {
       if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon, empower: step.empower, smite: step.smite, power: step.power || undefined, cleave: step.cleave || undefined });
       else send({ t: 'cast', id: c.id, spell: step.sp.id, targets: ids, level: step.level || undefined });
@@ -380,7 +392,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
             const blocked = lane === 'blocked';
             const long = step.kind === 'attack' && d > step.range && d <= step.longRange;
             const on = picked.includes(t.id);
-            const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp} PV` : t.hp < t.maxHp / 2 ? 'ferido' : '';
+            const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp} PV` : '';
             return (
               <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''} ${far || blocked ? 'off' : ''}`} disabled={far || blocked}
                 onMouseEnter={() => renderer.focus(t.x, t.y)}
@@ -565,6 +577,10 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
         <Opt label="↶ Desengajar" off={fightOnly} desc="Gasta a ação: pelo resto do turno, sair do alcance dos inimigos não provoca ataques de oportunidade."  sub="sair de perto sem ataques de oportunidade" onClick={() => { send({ t: 'act', id: c.id, act: 'disengage' }); close(); }} />
         <Opt label="◇ Esquivar" off={fightOnly} desc="Gasta a ação: até o começo do seu próximo turno, ataques contra você têm desvantagem se você vê o atacante."  sub="ataques contra você com desvantagem até seu próximo turno" onClick={() => { send({ t: 'act', id: c.id, act: 'dodge' }); close(); }} />
         <Opt label="◌ Esconder" off={aw} desc="Gasta a ação e rola Destreza (Furtividade). O mestre compara com a Percepção de quem procura você."  sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide' }); close(); }} />
+        {breakerLv >= 3 && <Opt label="☠ Aspecto Terrível" off={aw || ((c.used?.channel ?? 0) >= channelUses(breakerLv) ? 'Canalizar Divindade já usado (volta no descanso curto ou longo)' : '')}
+          sub={`Canalizar Divindade · inimigos a 9 m · Sabedoria CD ${c.spellcasting?.dc ?? '?'}`}
+          desc="Quebrador de Juramento: gasta a ação e o Canalizar Divindade para virar uma figura de pavor. Cada inimigo a até 9 m que vê você testa Sabedoria ou fica amedrontado por 1 minuto. Quem termina o turno a mais de 9 m de você repete o teste e, se passar, o medo acaba."
+          onClick={() => { send({ t: 'act', id: c.id, act: 'aspect' }); close(); }} />}
         {lvB >= 6 && <Opt label="♚ Salto do Rei" off={waiting ? notTurn : sorceryLeft(c) < 2 ? 'precisa de 2 pontos de feitiçaria' : ''} sub="2 pontos · sem ação · até 3 m" desc="Salta até 3 m em qualquer direção, por cima de obstáculos e criaturas, sem gastar deslocamento e sem provocar ataques de oportunidade. Depois de clicar, escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'king' } }); }} />}
         {pieceLeap(c) && <Opt label={pieceLeap(c) === 'knight' ? '♞ Salto do Cavalo' : '♛ Salto da Rainha'} off={waiting ? notTurn : ''} sub={`sem ação · ${pieceLeap(c) === 'knight' ? 'em L' : 'até 3 m'} · uma vez`} desc="Benefício especial da peça: pula por cima de tudo, sem provocar ataques de oportunidade, e termina num espaço livre. Uma vez por promoção. Escolha a casa no mapa (Esc cancela)." onClick={() => { close(); ui.set({ leap: { id: c.id, kind: 'piece' } }); }} />}
         {c.light

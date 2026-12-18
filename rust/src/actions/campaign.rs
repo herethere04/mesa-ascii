@@ -135,10 +135,16 @@ fn decide(input: &V, dm: bool) -> V {
                     return fail("Já está morto.");
                 }
                 let next = (hp + amount).max(0.);
-                object! {damage:-amount,message:format!("{who}: {amount} PV ({next}/{max}).")}
+                // a vida dos monstros fica só com o mestre
+                let key = if c["side"] == true { "message" } else { "secret" };
+                let mut out = object! {damage:-amount};
+                out[key] = format!("{who}: {amount} PV ({next}/{max}).").into();
+                out
             } else {
                 let next = (hp + amount).min(max);
-                let mut out = object! {health:next,revive:next>0.,message:format!("{who}: +{amount} PV ({next}/{max}).")};
+                let mut out = object! {health:next,revive:next>0.};
+                let key = if c["side"] == true { "message" } else { "secret" };
+                out[key] = format!("{who}: +{amount} PV ({next}/{max}).").into();
                 // número verde na tela
                 if next > hp {
                     out["event"] = object! {k:"heal",id:i["id"].clone(),amount:next-hp};

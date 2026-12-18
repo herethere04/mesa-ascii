@@ -1,8 +1,12 @@
 import type { Creature, Effect, GameState, Intent, LogEntry, Rules } from '../game/types';
 import type { Ctx, GameEvent, Result } from '../game/engine';
 import { d20, roll } from '../game/dice';
-import { classLevel } from '../game/magia';
-import { saveBonus, skillBonus } from '../game/templates';
+import { classLevel, classLevels } from '../game/magia';
+import { canSee, lightGrid } from '../game/vision';
+import { dist } from '../game/grid';
+import { dreadAspect } from './combat';
+import { mod, saveBonus, skillBonus } from '../game/templates';
+import { abilityScore } from '../game/sintonia';
 import { core, request } from './core';
 
 interface Effects {
@@ -29,6 +33,9 @@ interface Plan {
   copy?: string;
   summary?: string;
   gift?: boolean;
+  foes?: boolean;
+  channel?: number;
+  aspect?: { id: string; gift: boolean; event: Extract<GameEvent, {k:'dice'}>; effect?: Effect }[];
 }
 
 function decide(input: object, ctx: Ctx) {
@@ -78,10 +85,21 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
       ? classLevel(c,'warlock') : 0,
     fighter:act === 'secondWind' ? classLevel(c,'fighter') : undefined,
     prof:c.prof, dread:c.used?.dread, wind:c.used?.secondWind, temp:c.tempHp, hp:c.hp, max:c.maxHp,
+    breaker:act === 'aspect' ? classLevels(c).find(k => k.id === 'paladin' && k.sub === 'oathbreaker')?.level ?? 0 : undefined,
+    channel:act === 'aspect' ? c.used?.channel : undefined,
   };
   let p = decide(input,ctx);
   if (p.d20) p = decide({...input,stealth:skillBonus(c,'stealth'),face:d20().value},ctx);
   else if (p.expr) p = decide({...input,roll:roll(p.expr)},ctx);
+  else if (p.foes) {
+    // Aspecto Terrível: quem o Aspecto alcança (o Rust decide) testa Sabedoria
+    const lv = input.breaker ?? 0, light = lightGrid(s,c.sceneId);
+    const foes = Object.values(s.creatures).filter(t => t.id !== c.id && t.sceneId === c.sceneId && !t.dead && !t.conditions.includes('inconsciente')
+      && dreadAspect(lv,dist(c.x,c.y,t.x,t.y),!!t.hostile !== !!c.hostile,canSee(s,t,c,light),
+        !!t.effects?.some(e => e.dread) || !!t.stat?.condImmune?.includes('amedrontado')))
+      .map(t => ({id:t.id,name:t.name,to:t.ownerKey || 'dm',wis:saveBonus(t,'wis'),stress:fx.stressPen(s,t),face:d20().value}));
+    p = decide({...input,foes,dc:c.spellcasting?.dc ?? 8 + c.prof + mod(abilityScore(c,'cha'))},ctx);
+  }
   if (p.error) return {ok:false,error:p.error,events};
   if (cb && p.cost) {
     if (p.cost === 'action') { cb.actionUsed = true; cb.attacksLeft = 0; }
@@ -96,6 +114,14 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
     (c.used ??= {}).dread = p.dread;
     c.conditions = c.conditions.filter(x => x !== 'amedrontado');
   }
+  if (p.aspect) {
+    (c.used ??= {}).channel = p.channel ?? 1;
+    events.push({k:'aspect',id:c.id});
+    for (const h of p.aspect) {
+      if (h.effect) fx.addEffect(s.creatures[h.id],h.effect);
+      events.push(h.event);
+    }
+  }
   if (p.message) fx.log(s,'combat',p.message);
   if (p.secret) fx.log(s,'secret',p.secret,{to});
   if (p.copy) fx.log(s,'secret',p.copy,{to:'dm'});
@@ -103,5 +129,6 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
     events.push(p.event);
     if (p.copy) events.push({...p.event,to:'dm'});
   }
+  for (const h of p.aspect ?? []) if (h.gift) fx.giftNat1(s,s.creatures[h.id],events);
   return {ok:true,events};
 }

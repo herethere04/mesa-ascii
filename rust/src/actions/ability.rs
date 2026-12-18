@@ -52,13 +52,13 @@ fn decide(v: &V, dm: bool) -> V {
         "dash" => "Disparada",
         "disengage" => "Desengajar",
         "dodge" => "Esquivar",
-        "hide" | "dread" | "secondWind" => "",
+        "hide" | "dread" | "secondWind" | "aspect" => "",
         _ => return fail("Ação inválida."),
     };
     if !fight && !label.is_empty() {
         return fail(&format!("{label} só serve no combate."));
     }
-    let bonus = v["bonus"] == true || matches!(act, "dread" | "secondWind");
+    let bonus = v["bonus"] == true && act != "aspect" || matches!(act, "dread" | "secondWind");
     let mut level = 0;
     match act {
         "dread" => {
@@ -68,6 +68,15 @@ fn decide(v: &V, dm: bool) -> V {
             }
             if n(&v["dread"]) >= n(&v["prof"]) {
                 return fail("Forma do Pavor sem usos: volta no descanso longo.");
+            }
+        }
+        "aspect" => {
+            level = n(&v["breaker"]);
+            if level == 0 {
+                return fail("Só o paladino Quebrador de Juramento tem o Aspecto Terrível.");
+            }
+            if n(&v["channel"]) >= crate::combat::channel_uses(level) {
+                return fail("Canalizar Divindade já foi usado: volta num descanso curto ou longo.");
             }
         }
         "secondWind" => {
@@ -125,6 +134,36 @@ fn decide(v: &V, dm: bool) -> V {
         "dodge" => {
             out["effect"] = object! {spell:"dodge",name:"Esquivar",by:id,dodge:true,cond:"esquivando",ttlStart:true};
             format!("{who} se esquiva: ataques contra ele têm desvantagem até o próximo turno.")
+        }
+        "aspect" => {
+            // o anfitrião só rola os testes depois da validação, para quem o Aspecto alcança
+            if v["foes"].is_null() {
+                return object! {foes:true};
+            }
+            let dc = value(&v["dc"]);
+            let mut parts = Vec::new();
+            let mut hits = json::array![];
+            for f in v["foes"].members() {
+                let name = f["name"].as_str().unwrap_or_default();
+                let face = value(&f["face"]);
+                let b = value(&f["wis"]) - value(&f["stress"]);
+                let total = face + b;
+                let failed = total < dc;
+                parts.push(format!("{name} {face}{b:+} = {total} ({})", if failed { "amedrontado" } else { "resiste" }));
+                let mut h = object! {id:f["id"].clone(), gift:face==1.,
+                    event:object!{k:"dice", to:if f["to"]=="dm" {"dm"} else {"all"}, who:name, id:f["id"].clone(),
+                        label:format!("Aspecto Terrível (Sabedoria CD {dc})"), value:total, detail:format!("d20 {face} {b:+}"),
+                        faces:json::array![object!{sides:20,value:face,dropped:false}], mod:b, vs:dc, vsLabel:"CD",
+                        tone:if failed {"bad"} else {"good"}}};
+                if failed {
+                    h["effect"] = object! {spell:"dread_aspect",name:"Aspecto Terrível",by:id,cond:"amedrontado",ttlOwnEnds:10,aspect:dc};
+                }
+                hits.push(h).ok();
+            }
+            out["aspect"] = hits;
+            out["channel"] = (n(&v["channel"]) + 1).into();
+            let res = if parts.is_empty() { "Nenhum inimigo o viu.".to_string() } else { parts.join("; ") };
+            format!("☠ {who} canaliza a divindade no Aspecto Terrível: uma aura de pavor a 9 m (Sabedoria CD {dc}; falhou = amedrontado por 1 minuto). {res}")
         }
         "hide" => {
             if v["face"].is_null() {
@@ -195,5 +234,21 @@ mod tests {
         assert_eq!(decide(&v, false)["d20"], true);
         v["actionUsed"] = true.into();
         assert!(decide(&v, false).has_key("error"));
+    }
+    #[test]
+    fn dreadful_aspect_frightens_who_fails() {
+        let mut v = object! {act:"aspect",id:"b",name:"Black",owned:true,breaker:4,channel:1};
+        assert!(decide(&v, false).has_key("error"));
+        v["channel"] = 0.into();
+        assert_eq!(decide(&v, false)["foes"], true);
+        v["dc"] = 13.into();
+        v["foes"] = json::array![object!{id:"l",name:"Lobo",to:"dm",wis:1,stress:0,face:5},object!{id:"o",name:"Orc",to:"dm",wis:0,stress:0,face:15}];
+        let p = decide(&v, false);
+        assert_eq!(p["channel"], 1);
+        assert_eq!(p["aspect"][0]["effect"]["aspect"], 13);
+        assert!(p["aspect"][1]["effect"].is_null());
+        assert_eq!(p["cost"], json::JsonValue::Null);
+        v["bonus"] = true.into();
+        assert!(!decide(&v, false).has_key("error"));
     }
 }

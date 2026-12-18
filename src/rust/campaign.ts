@@ -42,7 +42,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
   const decision = intent.t === 'dm.resolveDecision' ? g.decisions.find(d => d.id === intent.id) : undefined;
   const c = decision ? g.creatures[decision.victimId] : 'id' in intent ? g.creatures[intent.id] : undefined;
   const input: Record<string, unknown> = { intent, decision, owned: !!c?.ownerKey && ctx.playerKey === c.ownerKey };
-  if (c) input.actor = { name:c.name, dead:c.dead, hp:c.hp, maxHp:c.maxHp,
+  if (c) input.actor = { name:c.name, dead:c.dead, hp:c.hp, maxHp:c.maxHp, side:c.kind === 'pc' || !!c.ownerKey,
     classes:intent.t === 'carryAspect' ? c.classes : undefined };
   if ('ids' in intent && intent.ids) {
     const actors: Record<string, unknown> = Object.create(null);
@@ -74,7 +74,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
     if (!step.rest) continue;
     const spells = a.spellcasting;
     if (spells?.pactUsed) spells.pactUsed = spells.pactUsed.map(() => 0);
-    if (a.used) { a.used.secondWind = 0; a.used.nat1 = 0; }
+    if (a.used) { a.used.secondWind = 0; a.used.nat1 = 0; if (a.used.channel) a.used.channel = 0; }
     if (a.attuning) fx.finishAttune(g,a,events);
     if (step.rest === 'long') {
       fx.endConcentration(g,a,'descanso');

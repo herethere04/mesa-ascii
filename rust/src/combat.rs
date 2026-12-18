@@ -532,3 +532,54 @@ fn aura_of_hate() {
     assert!(!hate_aura(7, 1., false, true));
     assert!(!hate_aura(7, 1., true, false));
 }
+
+// Canalizar Divindade do paladino (livro de 2014): um uso a partir do 3º nível; volta no descanso curto ou longo.
+#[no_mangle]
+pub extern "C" fn channel_uses(paladin: i32) -> i32 {
+    if paladin >= 3 { 1 } else { 0 }
+}
+
+// Aspecto Terrível (Quebrador de Juramento): cada inimigo a até 6 quadrados (9 m) que vê o paladino
+// e não é imune a medo testa Sabedoria ou fica amedrontado por 1 minuto.
+#[no_mangle]
+pub extern "C" fn dread_aspect(paladin: i32, squares: f64, foe: bool, sees: bool, immune: bool) -> bool {
+    paladin >= 3 && foe && sees && !immune && squares <= 6.
+}
+
+// No fim de cada turno, quem está amedrontado pelo Aspecto e terminou a mais de 6 quadrados
+// do paladino repete o teste.
+#[no_mangle]
+pub extern "C" fn dread_aspect_retry(squares: f64) -> bool {
+    squares > 6.
+}
+
+#[test]
+fn dreadful_aspect() {
+    assert_eq!(channel_uses(2), 0);
+    assert_eq!(channel_uses(3), 1);
+    assert_eq!(channel_uses(20), 1);
+    assert!(dread_aspect(3, 6., true, true, false));
+    assert!(!dread_aspect(3, 7., true, true, false));
+    assert!(!dread_aspect(2, 1., true, true, false));
+    assert!(!dread_aspect(3, 1., false, true, false));
+    assert!(!dread_aspect(3, 1., true, false, false));
+    assert!(!dread_aspect(3, 1., true, true, true));
+    assert!(dread_aspect_retry(7.));
+    assert!(!dread_aspect_retry(6.));
+}
+
+// CA secreta dos monstros (regra da casa): os jogadores veem "?" no escudo até o primeiro ataque
+// cujo total alcança a CA; aí o escudo quebra e a CA daquela criatura fica revelada.
+// 0 = CA à vista, 1 = continua secreta, 2 = revelada agora.
+#[no_mangle]
+pub extern "C" fn ac_secret(player_side: bool, known: bool, total: f64, ac: f64) -> i32 {
+    if player_side || known { 0 } else if total >= ac { 2 } else { 1 }
+}
+
+#[test]
+fn secret_armor_class() {
+    assert_eq!(ac_secret(true, false, 5., 15.), 0);
+    assert_eq!(ac_secret(false, true, 5., 15.), 0);
+    assert_eq!(ac_secret(false, false, 14., 15.), 1);
+    assert_eq!(ac_secret(false, false, 15., 15.), 2);
+}
