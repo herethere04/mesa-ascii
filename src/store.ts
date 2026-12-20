@@ -63,7 +63,8 @@ function loadKey(): string {
   let k = localStorage.getItem('mesa-player-key');
   if (!k) {
     k = 'pk-' + crypto.randomUUID().slice(0, 12);
-    localStorage.setItem('mesa-player-key', k);
+    // armazenamento cheio ou bloqueado: a chave vale só nesta visita, mas a tela abre
+    try { localStorage.setItem('mesa-player-key', k); } catch { /* sem armazenamento */ }
   }
   // cada aba pode ser um jogador diferente para testes locais
   const tab = sessionStorage.getItem('mesa-tab-key');

@@ -780,6 +780,14 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
       t.dead = false; t.sceneId = 'templo';
       r = applyIntent(s, { t: 'act', id: a.id, act: 'control', target: t.id }, dm);
       assert.match(r.error ?? '', /Escolha um morto-vivo/, tag + ' controle outra cena');
+      // Poupar os Moribundos estabiliza: para de rolar salvaguardas
+      ({ s, a, t } = arena());
+      const ally = Object.values(s.creatures).find((o) => o.id !== a.id && o.id !== t.id);
+      Object.assign(ally, { x: a.x + 1, y: a.y, hp: 0, conditions: ['inconsciente'], deathSaves: { ok: 0, fail: 2 } });
+      a.spellcasting.cantrips = ['spare_the_dying'];
+      r = applyIntent(s, { t: 'cast', id: a.id, targets: [ally.id], spell: 'spare_the_dying' }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      assert.equal(ally.deathSaves?.stable, true, tag + ' estabilizado');
       // cena nova com ambiente inválido
       r = applyIntent(s, { t: 'dm.newScene', name: 'X', w: 10, h: 10, base: 'g', ambient: 'meio-dia' }, dm);
       assert.equal(r.ok, false, tag + ' ambiente inválido');

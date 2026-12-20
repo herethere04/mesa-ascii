@@ -2020,7 +2020,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           }
           if (E.special === 'stabilize') {
             if (t.hp > 0 || t.dead) { parts.push(`${t.name} não está morrendo`); continue; }
-            if (!t.conditions.includes('estável')) t.conditions.push('estável');
+            // estável: para de rolar salvaguardas contra a morte (o HUD mostra "estável")
+            (t.deathSaves ??= { ok: 0, fail: 0 }).stable = true;
+            if (!t.conditions.includes('inconsciente')) t.conditions.push('inconsciente');
             parts.push(`${t.name} fica estável`);
             continue;
           }

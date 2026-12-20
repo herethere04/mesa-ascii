@@ -58,13 +58,15 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
   const photo = useFigurePortrait(c);
   const atks = attackOptions(c);
   const players = Object.values(g.players);
-  const roll = (expr: string, label: string) => ctrl && send({ t: 'roll', expr, label: `${label} (${c.name})` });
+  const roll = (expr: string, label: string) => ctrl && send({ t: 'roll', expr, label: `${label} (${c.name})`.slice(0, 80) });
   const sc = c.spellcasting;
   const gems = (n: number, used: number) => Array.from({ length: n }, (_, k) => <i key={k} className={`fa-gem ${k < n - used ? 'on' : ''}`} />);
   const gear = SLOTS.map((sl) => ({ sl, it: c.equipment[sl] })).filter((x) => !!item(x.it));
   const feats = (c.feats ?? []).map((id) => FEAT[id]?.name ?? id);
   const gift = c.darkGift ? DARK_GIFT[c.darkGift] : undefined;
   const horror = (c.stress ?? 0) > 0 || (c.exhaustion ?? 0) > 0 || !!c.curses?.length || !!c.fearSeeds?.length || !!c.inMist || !!gift;
+  // monstro visto por quem não vê tudo (jogador ou tela de transmissão): PV e CA secreta escondidos
+  const secret = !canSee && c.kind !== 'pc' && !c.ownerKey;
   const role = c.kind === 'pc' ? 'personagem de jogador' : c.hostile ? 'hostil' : 'neutro';
 
   return (
@@ -91,10 +93,10 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
         <div className="fa-band">
           <div className="fa-big hp">
             <UiIcon id="hp" />
-            <div><b>{c.hp}<small>/{c.maxHp}</small><TempHp c={c} /></b><span>Pontos de vida</span>
+            <div><b>{secret ? '?' : <>{c.hp}<small>/{c.maxHp}</small><TempHp c={c} /></>}</b><span>Pontos de vida</span>
               <div className="fa-hpbar"><HpFill c={c} /></div></div>
           </div>
-          <div className="fa-big"><UiIcon id="ac" /><div><b>{armorClass(c)}</b><span>Classe de armadura</span></div></div>
+          <div className="fa-big"><UiIcon id="ac" /><div><b>{secret && !c.acKnown ? '?' : armorClass(c)}</b><span>Classe de armadura</span></div></div>
           <div className="fa-big"><UiIcon id="speed" /><div><b>{(c.speed * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m</b><span>Deslocamento</span></div></div>
           <div className="fa-big" onClick={() => roll(`1d20${fmtMod(mod(abilityScore(c, 'dex')))}`, 'Iniciativa')} title={ctrl ? 'clique para rolar' : undefined}>
             <UiIcon id="initiative" /><div><b>{fmtMod(mod(abilityScore(c, 'dex')))}</b><span>Iniciativa</span></div>

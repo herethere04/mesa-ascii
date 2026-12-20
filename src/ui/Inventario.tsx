@@ -126,7 +126,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const drop = (it: ItemInstance) => {
     const d = ITEMS[it.itemId];
     if (!ctrl || !d) return;
-    if (confirm(`Largar ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''} no chão?`)) send({ t: 'dropItem', id: c.id, itemUid: it.uid });
+    if (!confirm(`Largar ${d.name}${it.qty > 1 ? ` (x${it.qty})` : ''} no chão?`)) return;
+    send({ t: 'dropItem', id: c.id, itemUid: it.uid });
     setSel(null);
   };
   const tip = (e: RMouseEvent, d: ItemDef, it: ItemInstance, slot?: Slot) => {

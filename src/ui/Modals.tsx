@@ -1,7 +1,7 @@
 import { HpFill, TempHp } from './HpFill';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ui, useStore } from '../store';
-import { useGame, useIsDm } from './hooks';
+import { useGame, useIsDm, useSeesAll } from './hooks';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
 import { mod, skillBonus } from '../game/templates';
@@ -48,13 +48,21 @@ function ItemTip({ d, it }: { d: ItemDef; it?: ItemInstance }) {
 
 export function SheetModal() {
   const g = useGame();
-  const isDm = useIsDm();
+  const dm = useIsDm();
+  const seesAll = useSeesAll();
   const id = useStore(ui, (s) => s.sheetId);
   const [tab, setTab] = useState<'inv' | 'char'>('inv');
+  const screen = useRef<HTMLDivElement>(null);
+  // foca a janela só ao abrir (Q/E/Tab); depois não rouba o foco de campos fora dela
+  const open = !!g && !!id && !!g.creatures[id];
+  useEffect(() => { if (open && screen.current && !screen.current.contains(document.activeElement)) screen.current.focus(); }, [open, id]);
   const close = () => ui.set({ panel: 'none' });
   if (!g || !id || !g.creatures[id]) return null;
   const c = g.creatures[id];
-  const ctrl = controllable(g, c.id);
+  // modo streaming: a tela do mestre mostra monstros como os jogadores veem, sem os botões do mestre
+  const hidden = dm && !seesAll && c.kind !== 'pc' && !c.ownerKey;
+  const isDm = dm && seesAll;
+  const ctrl = controllable(g, c.id) && !hidden;
   const canSee = ctrl || isDm;
 
   const tabs: { id: 'inv' | 'char'; label: string }[] = [{ id: 'inv', label: 'Inventário' }, { id: 'char', label: 'Personagem' }];
@@ -63,7 +71,7 @@ export function SheetModal() {
   return (<>
     {/* camada que cobre mapa e painéis: com o inventário aberto, só ele recebe cliques */}
     <div className="w3-block" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()} onWheel={(e) => e.stopPropagation()} />
-    <div className="w3-screen" tabIndex={-1} ref={(el) => { if (el && !el.contains(document.activeElement)) el.focus(); }}
+    <div className="w3-screen" tabIndex={-1} ref={screen}
       onKeyDown={(e) => { if (e.key === 'Tab' || e.key === 'q' || e.key === 'e') { if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return; e.preventDefault(); setTab(e.key === 'q' ? prev.id : next.id); } }}>
       <CloseBtn className="w3-x" onClick={close} title="fechar e voltar ao mapa (Esc)" />
       <div className="w3-top">
@@ -83,7 +91,7 @@ export function SheetModal() {
         <div className="w3-top-r">
           <span className="w3-lvl">{c.stat ? 'ND' : 'Nível'}</span> <b>{c.stat ? crLabel(c.stat.cr) : c.level}</b>
           <div className="w3-hpline"><HpFill c={c} /></div>
-          <div className="small">{c.hp}/{c.maxHp}<TempHp c={c} /> PV</div>
+          <div className="small">{canSee || c.kind === 'pc' || c.ownerKey ? <>{c.hp}/{c.maxHp}<TempHp c={c} /></> : '?'} PV</div>
         </div>
       </div>
       <div className="w3-body">

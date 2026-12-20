@@ -273,6 +273,13 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-20: varredura em ficha, inventário e armazenamento
+- Poupar os Moribundos estabiliza de verdade (`deathSaves.stable`): para de rolar salvaguardas; dano volta a rolar.
+- Jogo abre mesmo com o armazenamento do navegador cheio ou bloqueado (chave do jogador só na memória).
+- Ficha e inventário no modo streaming e para jogadores: monstro com PV e CA secreta como "?", sem botões do mestre.
+- A janela da ficha só pega o foco ao abrir (não atrapalha o editor de monstro).
+- Rótulo de rolagem da ficha cortado em 80 caracteres; cancelar "Largar" mantém o item selecionado.
+
 ### 2026-12-20: segunda revisão de código
 - Magia de ataque com concentração que erra não derruba a concentração anterior (só troca ao acertar).
 - Modo streaming mostra "?" na CA ainda não revelada.
