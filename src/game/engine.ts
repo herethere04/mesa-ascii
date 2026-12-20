@@ -1073,6 +1073,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const a = s.creatures[intent.id], t = s.creatures[intent.target];
       if (!a || !t || !owns(s, ctx, a.id)) return fail('Ataque inválido.');
       if (a.id === t.id) return fail('Você não pode atacar a si mesmo.');
+      if (a.sceneId !== t.sceneId) return fail(`${t.name} não está neste lugar.`);
       if (t.dead) return fail(`${t.name} já está morto.`);
       if (a.conditions.includes('inconsciente')) return fail(`${a.name} está inconsciente.`);
       const offhand = intent.weapon === 'off';
@@ -1230,7 +1231,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const caTxt = sec === 1 ? 'CA ?' : `CA ${ac}`;
       events.push({
         k: 'dice', to: 'all', who: a.name, id: a.id, label: `${reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${hitTxt} vs ${caTxt}${advTxt}`, tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined,
-        faces: d20Faces(r), mod: info.toHit + bl.v + extraMod + (power ? 5 : 0), vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
+        faces: d20Faces(r), mod: info.toHit + bl.v + extraMod + (power ? 5 : 0), vs: sec === 1 ? undefined : ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
         post: power ? [{ label: 'golpe poderoso', amount: -5 }] : undefined,
       });
       // arma arremessada: acerto = fica com o alvo; erro = perdida; a mão saca outra igual do inventário
@@ -1378,6 +1379,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const thief = s.creatures[intent.id], victim = s.creatures[intent.target];
       if (!thief || !victim || !owns(s, ctx, thief.id)) return fail('Furto inválido.');
       if (victim.dead) return fail('Alvo morto: use "Saquear".');
+      if (victim.sceneId !== thief.sceneId) return fail(`${victim.name} não está neste lugar.`);
       if (dist(thief.x, thief.y, victim.x, victim.y) > 1) return fail('Chegue ao lado do alvo para furtar.');
       const R = s.rules.steal;
       if (s.combat && s.combat.order.some((o) => o.creatureId === thief.id)) {
@@ -1413,7 +1415,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         dcText = `Percepção passiva ${dc}`;
       }
       // penumbra (ou só a visão no escuro) atrapalha quem tenta perceber: desvantagem, ou −5 na passiva
-      const seen = visionGrid(s, victim)[thief.y * s.scenes[thief.sceneId].w + thief.x];
+      // mesma cena (conferido acima): a grade da vítima usa a largura da cena dela
+      const seen = visionGrid(s, victim)[thief.y * s.scenes[victim.sceneId].w + thief.x];
       if (seen === SEEN_DIM || seen === SEEN_GRAY) { dc -= 5; dcText += ' −5 (penumbra)'; }
       const success = total >= dc;
       const what = gold ? 'moedas' : ITEMS[target!.it.itemId].name;
@@ -1476,7 +1479,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const box = s.containers[intent.container];
       const corpse = s.creatures[intent.container];
       const tx = box ? box.x : corpse?.x, ty = box ? box.y : corpse?.y;
-      if (tx === undefined || ty === undefined) return fail('Não há nada aqui.');
+      if (tx === undefined || ty === undefined || (box ?? corpse)!.sceneId !== c.sceneId) return fail('Não há nada aqui.');
       if (corpse && (!corpse.dead || !s.rules.corpsesLootable)) return fail('Não dá para saquear isso.');
       if (!ctx.isDm && dist(c.x, c.y, tx, ty) > 1) return fail('Chegue mais perto.');
       let wait = 0;
@@ -1497,6 +1500,10 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const box = s.containers[intent.container];
       const corpse = s.creatures[intent.container];
       if (!box && !(corpse && corpse.dead)) return fail('Não há nada aqui.');
+      if ((box ?? corpse)!.sceneId !== c.sceneId) return fail('Não há nada aqui.');
+      // pegar: corpo só com o saque de corpos liberado; baú só depois de aberto (o mestre pode tudo)
+      if (!ctx.isDm && corpse && !box && !s.rules.corpsesLootable) return fail('Não dá para saquear isso.');
+      if (!ctx.isDm && box && !box.open) return fail(box.locked ? 'Está trancado.' : 'Abra primeiro.');
       const tx = box ? box.x : corpse!.x, ty = box ? box.y : corpse!.y;
       if (!ctx.isDm && dist(c.x, c.y, tx, ty) > 1) return fail('Chegue mais perto.');
       const takeGold = () => {
@@ -1816,7 +1823,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const ranged = sp.attack === 'ranged';
         const advWhy: string[] = [], disWhy: string[] = [];
         if (lane === 'interposed') disWhy.push('criatura na linha de ataque');
-        if (ranged && Object.values(s.creatures).some((o) => o.sceneId === c.sceneId && !o.dead && o.hostile !== c.hostile && o.id !== c.id && dist(o.x, o.y, c.x, c.y) <= 1)) disWhy.push('inimigo adjacente');
+        // mesma regra do ataque com arma: só conta inimigo vizinho que pode agir
+        if (ranged && rangedCrowded(s, c)) disWhy.push('inimigo adjacente');
         if (t.conditions.includes('inconsciente')) advWhy.push('alvo inconsciente');
         if (t.conditions.includes('paralisado')) advWhy.push('alvo paralisado');
         if (flanking(s, c, t, !ranged)) advWhy.push('flanqueado');
@@ -1841,7 +1849,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         events.push({ k: 'attack', id: c.id, target: t.id });
         events.push({
           k: 'dice', to: 'all', who: c.name, id: c.id, label: `${sp.name} contra ${t.name}`, value: total, detail: `d20 ${r.value} ${fmtMod(stats.attack)} vs ${caTxt}${advTxt}`,
-          tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined, faces: d20Faces(r), mod: stats.attack + bl.v, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
+          tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined, faces: d20Faces(r), mod: stats.attack + bl.v, vs: sec === 1 ? undefined : ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
         });
         fxEv.hit = hit;
         if (payLater && (core?.slot_spent ? core.slot_spent(true, hit) : hit)) {
@@ -2085,7 +2093,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (!breakerLv) return fail('Só o paladino Quebrador de Juramento tem o Controlar Mortos-Vivos.');
         if ((c.used?.channel ?? 0) >= channelUses(breakerLv)) return fail('Canalizar Divindade já foi usado: volta num descanso curto ou longo.');
         const t = intent.target ? s.creatures[intent.target] : undefined;
-        if (!t) return fail('Escolha um morto-vivo para controlar.');
+        if (!t || t.sceneId !== c.sceneId) return fail('Escolha um morto-vivo para controlar.');
+        if (t.dead) return fail(`${t.name} já está destruído.`);
         const code = controlUndead(breakerLv, isUndead(t), t.stat?.cr ?? 0, dist(c.x, c.y, t.x, t.y), canSee(s, c, t));
         if (code === -1) return fail(`${t.name} não é um morto-vivo.`);
         if (code === -2) return fail(`${t.name} está longe demais (alcance 9 m).`);
@@ -2316,6 +2325,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     }
 
     case 'roll': {
+      if (typeof intent.expr !== 'string' || intent.expr.length > 200) return fail('Expressão de dados longa demais (até 200 caracteres).');
+      if ((intent.expr.match(/[+-]/g)?.length ?? 0) >= 32) return fail('Expressão de dados com termos demais (até 32).');
+      if (intent.label !== undefined && (typeof intent.label !== 'string' || intent.label.length > 80)) return fail('Rótulo da rolagem inválido.');
       const r = roll(intent.expr);
       const who = playerName;
       const label = intent.label ?? intent.expr;
@@ -2331,7 +2343,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       return { ok: true, events };
 
     case 'dm.setCanMoveAll':
-      for (const c of Object.values(s.creatures)) if (c.kind === 'pc') s.canMove[c.id] = intent.allowed;
+      // personagens dos jogadores e o que eles comandam (familiares, companheiros)
+      for (const c of Object.values(s.creatures)) if (c.kind === 'pc' || c.ownerKey) s.canMove[c.id] = intent.allowed;
       events.push({ k: 'toast', to: 'all', text: intent.allowed ? 'Movimento liberado para todos.' : 'Movimento travado.', tone: 'info' });
       return { ok: true, events };
 
@@ -2467,6 +2480,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     }
 
     case 'dm.newScene': {
+      if (!['dungeon', 'day', 'night', 'dusk'].includes(intent.ambient)) return fail('Configuração de cenário inválida.');
+      if (typeof intent.base !== 'string' || intent.base.length !== 1 || !' gdswb#'.includes(intent.base)) return fail('Terreno inválido.');
       const id = newUid('s');
       const w = Math.min(80, Math.max(8, intent.w)), h = Math.min(80, Math.max(8, intent.h));
       s.scenes[id] = { id, name: intent.name, w, h, tiles: intent.base.repeat(w * h), props: [], ambient: intent.ambient, weather: 'clear', spawn: { x: Math.floor(w / 2), y: Math.floor(h / 2) } };

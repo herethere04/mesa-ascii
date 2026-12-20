@@ -132,7 +132,7 @@ export function LootModal() {
   const gold = box ? box.gold : corpse.gold;
   const name = box ? box.name : `Corpo de ${corpse.name}`;
   const tx = box ? box.x : corpse.x, ty = box ? box.y : corpse.y;
-  const far = dist(actor.x, actor.y, tx, ty) > 1;
+  const far = (box ?? corpse).sceneId !== actor.sceneId || dist(actor.x, actor.y, tx, ty) > 1;
   return (
     <Modal title={name} onClose={close}>
       <div className="loot">
@@ -175,7 +175,7 @@ export function StealModal() {
   const v = g.creatures[targetId], thief = g.creatures[selectedId];
   if (!v || !thief) return null;
   const options = stealableItems(g, v);
-  const near = dist(thief.x, thief.y, v.x, v.y) <= 1;
+  const near = v.sceneId === thief.sceneId && dist(thief.x, thief.y, v.x, v.y) <= 1;
   const bonus = skillBonus(thief, 'sleight');
   const R = g.rules.steal;
   const go = (uid: string) => { send({ t: 'steal', id: thief.id, target: v.id, itemUid: uid }); close(); };
@@ -289,7 +289,7 @@ export function RulesModal() {
                 <div className="dim small">{f.help}</div>
               </div>
               {f.type === 'bool' && <button className={val ? 'on' : ''} onClick={() => setDraft(setPath(r, f.path, !val))}>{val ? 'sim' : 'não'}</button>}
-              {f.type === 'number' && <input type="number" value={val as number} onChange={(e) => setDraft(setPath(r, f.path, +e.target.value))} />}
+              {f.type === 'number' && <input type="number" min={0} value={val as number} onChange={(e) => setDraft(setPath(r, f.path, +e.target.value))} />}
               {f.type === 'select' && (
                 <select value={val as string} onChange={(e) => setDraft(setPath(r, f.path, e.target.value))}>
                   {f.options!.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -322,8 +322,8 @@ export function SceneModal() {
         <label>Nome</label>
         <input value={name} onChange={(e) => setName(e.target.value)} />
         <div className="row2">
-          <div><label>Largura</label><input type="number" value={w} onChange={(e) => setW(+e.target.value)} /></div>
-          <div><label>Altura</label><input type="number" value={h} onChange={(e) => setH(+e.target.value)} /></div>
+          <div><label>Largura</label><input type="number" min={8} max={80} value={w} onChange={(e) => setW(+e.target.value)} /></div>
+          <div><label>Altura</label><input type="number" min={8} max={80} value={h} onChange={(e) => setH(+e.target.value)} /></div>
         </div>
         <label>Chão inicial</label>
         <select value={base} onChange={(e) => setBase(e.target.value as TileCode)}>

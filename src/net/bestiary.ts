@@ -1,5 +1,6 @@
 import { BUILTIN_MONSTER, BUILTIN_MONSTERS } from '../game/dnd/bestiario';
 import type { MonsterDef } from '../game/dnd/monstros';
+import { app } from '../store';
 
 // Bestiário do mestre, guardado no navegador dele. Guarda só o que ele criou ou alterou:
 // uma criatura com o mesmo id de uma embutida substitui a original (e pode ser restaurada).
@@ -22,8 +23,15 @@ function read(): MonsterDef[] {
   }
 }
 
-function write(list: MonsterDef[]) {
-  localStorage.setItem(KEY, JSON.stringify(list));
+/** Grava o bestiário; sem espaço no navegador, avisa e devolve false. */
+function write(list: MonsterDef[]): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    app.set({ error: 'Sem espaço no navegador para guardar o bestiário. Exporte e apague criaturas antigas.' });
+    return false;
+  }
 }
 
 /** Todas as criaturas: embutidas (com as alterações do mestre) + as criadas por ele. */
@@ -62,7 +70,8 @@ export function exportBestiary() {
   a.href = URL.createObjectURL(blob);
   a.download = 'bestiario-mesa-ascii.json';
   a.click();
-  URL.revokeObjectURL(a.href);
+  // revogar na hora cancela o download em alguns navegadores (Firefox, Safari)
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /** Junta as criaturas de um .json exportado (substitui as de mesmo id). Devolve quantas entraram. */

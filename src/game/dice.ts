@@ -32,7 +32,9 @@ export function roll(expr: string, crit: Crit = false): RollResult {
     }
   }
   const clean = expr.replace(/\s+/g, '').toLowerCase();
-  const parts = clean.match(/[+-]?[^+-]+/g) ?? ['0'];
+  // mesmos limites do Rust (rust/src/dice.rs): até 200 caracteres e 32 termos
+  const all = clean.length > 200 ? [] : clean.match(/[+-]?[^+-]+/g) ?? ['0'];
+  const parts = all.length > 32 ? [] : all;
   let total = 0;
   let mod = 0;
   const rolls: number[] = [];
@@ -47,6 +49,7 @@ export function roll(expr: string, crit: Crit = false): RollResult {
       if (mode === 1) count *= 2;
       count = Math.min(count, 100);
       const sides = parseInt(m[2], 10);
+      if (!(sides >= 1)) continue;
       if (mode === 2) {
         const keep = m[4] ?? m[5];
         const top = (keep ? Math.min(parseInt(keep, 10), count) : count) * sides;

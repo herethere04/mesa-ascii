@@ -1,4 +1,5 @@
 import Peer, { type DataConnection } from 'peerjs';
+import { events } from '../store';
 
 // Duas formas de conectar a mesa:
 //  - "local": abas do mesmo navegador (BroadcastChannel). Ótimo para testar sozinho.
@@ -45,7 +46,11 @@ export function makePeerTransport(room: string, isHost: boolean): Promise<Transp
     const peer = isHost ? new Peer(PREFIX + room) : new Peer();
     let ready = false;
     const fail = (error: Error) => {
-      if (ready) return;
+      // depois de aberta, a sala continua: só avisa (antes o erro sumia e ninguém sabia por que um amigo não entrava)
+      if (ready) {
+        events.emit({ k: 'toast', to: 'all', tone: 'bad', text: `Conexão online: ${error.message}` });
+        return;
+      }
       clearTimeout(timer);
       reject(error);
       peer.destroy();
@@ -81,7 +86,14 @@ export function makePeerTransport(room: string, isHost: boolean): Promise<Transp
       close: () => peer.destroy(),
     };
     peer.on('error', (e) => fail(new Error(e.type === 'unavailable-id' ? 'Essa sala já existe. Escolha outro código.' : e.type === 'peer-unavailable' ? 'Sala não encontrada. Confira o código e se o mestre está online.' : `Erro de conexão: ${e.type}`)));
+    // caiu o servidor de sinalização: quem já está na mesa continua; tenta voltar para novos jogadores entrarem
+    peer.on('disconnected', () => {
+      if (!ready || peer.destroyed) return;
+      events.emit({ k: 'toast', to: 'all', tone: 'bad', text: isHost ? 'Sinalização online caiu: novos jogadores não conseguem entrar. Tentando reconectar...' : 'Sinalização online caiu. Tentando reconectar...' });
+      window.setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000);
+    });
     peer.on('open', () => {
+      if (ready) { events.emit({ k: 'toast', to: 'all', tone: 'good', text: 'Sinalização online de volta.' }); return; }
       if (isHost) {
         peer.on('connection', wire);
         opened();

@@ -128,6 +128,10 @@ fn reduce(input: &V, dm: bool) -> V {
             if base.len() != 1 || !" gdswb#".contains(&base) {
                 return fail("Terreno inválido.");
             }
+            // mesmas opções do dm.setAmbient
+            if !matches!(text("ambient").as_str(), "dungeon" | "day" | "night" | "dusk") {
+                return fail("Configuração de cenário inválida.");
+            }
             result["create"] = object! {id:id,name:text("name"),w:w,h:h,tiles:base.repeat((w*h) as usize),
             props:[],ambient:text("ambient"),weather:"clear",spawn:{x:w/2,y:h/2}};
             result["active"] = id.into();

@@ -47,8 +47,9 @@ const paladinDc = (c: Creature) => c.spellcasting?.dc ?? 8 + c.prof + mod(abilit
 /** O alvo do Controlar Mortos-Vivos como o Rust o lê. */
 function controlTarget(s: GameState, c: Creature, id?: string) {
   const t = id ? s.creatures[id] : undefined;
-  if (!t) return undefined;
-  return {id:t.id, name:t.name, to:t.ownerKey || 'dm', undead:/morto-vivo/i.test(t.stat?.type ?? ''), cr:t.stat?.cr ?? 0,
+  // outra cena não é alvo: o Rust pede para escolher um morto-vivo
+  if (!t || t.sceneId !== c.sceneId) return undefined;
+  return {id:t.id, name:t.name, dead:!!t.dead, to:t.ownerKey || 'dm', undead:/morto-vivo/i.test(t.stat?.type ?? ''), cr:t.stat?.cr ?? 0,
     squares:dist(c.x,c.y,t.x,t.y), sees:canSee(s,c,t)};
 }
 

@@ -90,7 +90,7 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
     busy: !!att, remaining: att && intent.t === 'attuneDone' ? att.start + att.need - Date.now() : undefined,
     attuned: !!c && !!it && isAttuned(c,it.uid),
     block: c && it && (intent.t === 'attune' || (intent.t === 'equip' && d?.attune)) ? attuneBlock(c,it) : null,
-    source: source && { name:source.name, x:source.x, y:source.y, kind:box?.kind, locked:box?.locked,
+    source: source && { name:source.name, x:source.x, y:source.y, sameScene: !!c && source.sceneId === c.sceneId, kind:box?.kind, locked:box?.locked,
       open:box?.open, gold:source.gold, corpse:!!corpse, dead:corpse?.dead, uids:items.map(i => i.uid) },
     lootable:s.rules.corpsesLootable,
     purse: intent.t === 'dm.addItemToContainer' ? box?.gold : c?.gold,

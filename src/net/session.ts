@@ -10,6 +10,7 @@ import { migrateState, refreshFromSheet } from '../game/migrar';
 import { app, events, ui } from '../store';
 import { freezeAt, present, resetStage } from '../ui/present';
 import { makeLocalTransport, makeOnlineTransport, type Msg, type Transport } from './transport';
+import { logEntryFor, visibleStateFor } from './projection';
 
 // Sessão de rede. O mestre é o anfitrião e dono do estado ("autoridade").
 // Jogadores mandam intenções; o mestre valida com as regras e devolve o estado novo.
@@ -81,11 +82,23 @@ function sendEvents(evs: GameEvent[]): GameEvent[] {
   return local;
 }
 
+/** Estado inteiro para um jogador: só o que ele pode ver (ver `projection.ts`). */
+function sendState(peer: string, type: 'state' | 'welcome' = 'state', extra: Record<string, unknown> = {}) {
+  const g = app.get().game;
+  const key = peerToKey.get(peer);
+  if (!g || !transport || key === undefined) return;
+  transport.send({ type, state: visibleStateFor(g, key), ...extra }, peer);
+}
+
 function broadcastState(delta?: Delta) {
   const g = app.get().game;
   if (!g || !transport) return;
   needSnapshot = false;
-  if (peerToKey.size) transport.send(delta ?? { type: 'state', state: g });
+  for (const [peer, key] of peerToKey) {
+    // o incremental leva as linhas novas do registro: as secretas de outros vão sem o texto
+    if (delta) transport.send({ ...delta, log: delta.log.map((l) => logEntryFor(l, key)) }, peer);
+    else sendState(peer);
+  }
 }
 
 /** Ações que rolam dados na tela: a tela segura o estado de antes até o dado parar. */
@@ -168,7 +181,7 @@ function onHostMessage(msg: Msg, from: string) {
   const g = app.get().game;
   if (!g) return;
   if (msg.type === 'sync' && peerToKey.has(from)) {
-    transport?.send({ type: 'state', state: g }, from);
+    sendState(from);
     return;
   }
   if (msg.type === 'hello') {
@@ -188,6 +201,9 @@ function onHostMessage(msg: Msg, from: string) {
       const pc = sheet
         ? sheetToCreature(sheet, key, g.activeSceneId, spot.x, spot.y)
         : createPc(String(msg.charName || name).slice(0, 32), String(msg.classId), key, g.activeSceneId, spot.x, spot.y);
+      // o mestre liberou todo mundo: quem chega depois também anda
+      const others = Object.values(g.creatures).filter((c) => c.kind === 'pc');
+      if (others.length && others.every((c) => g.canMove[c.id])) g.canMove[pc.id] = true;
       g.creatures[pc.id] = pc;
       g.log.push({ id: g.nextLogId++, t: Date.now(), kind: 'system', text: `${pc.name}, ${pc.className}, entrou na aventura.` });
     } else {
@@ -198,10 +214,10 @@ function onHostMessage(msg: Msg, from: string) {
     }
     g.rev = core ? core.revision(g.rev) : g.rev + 1;
     app.set({ game: g });
-    transport?.send({ type: 'welcome', state: g, playerKey: key }, from);
+    sendState(from, 'welcome', { playerKey: key });
     // Quem acabou de entrar já recebeu a mesa completa.
     for (const peer of peerToKey.keys()) {
-      if (peer !== from) transport?.send({ type: 'state', state: g }, peer);
+      if (peer !== from) sendState(peer);
     }
     needSnapshot = false;
     events.emit({ k: 'toast', to: 'dm', text: `${name} entrou na mesa`, tone: 'info' });

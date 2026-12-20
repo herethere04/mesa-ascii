@@ -127,7 +127,8 @@ export function DiceStage() {
   // "Ataque (Espada) contra Goblin" → ação e alvo separados
   const m = roll.label.match(/^(.*?)\s+(?:contra|em)\s+(.+)$/);
   const action = m ? m[1] : roll.label, target = m ? m[2] : '';
-  const hasVs = roll.vs !== undefined;
+  // CA secreta: o evento nem traz o número (só o escudo com "?")
+  const hasVs = roll.vs !== undefined || !!roll.acHidden;
   // ajuste depois do dado: primeiro o total sem ele; depois ele entra e o número e a barra mudam
   const post = roll.post?.length ? roll.post : null;
   const postSum = post ? post.reduce((n, p) => n + p.amount, 0) : 0;

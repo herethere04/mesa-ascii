@@ -323,7 +323,8 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
     return;
   }
   if (sel && controllable(g, sel.id) && !c) {
-    const b = moveBudget(g, sel.id);
+    // decide pelo estado atual, não pela tela segurada durante os dados (a vez pode já ter chegado)
+    const b = moveBudget(app.get().game ?? g, sel.id);
     if (!b.can) {
       events.emit({ k: 'toast', to: 'all', text: b.why ?? 'Você não pode se mover agora.', tone: 'info' });
       return;

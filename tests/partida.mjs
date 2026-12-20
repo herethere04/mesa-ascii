@@ -140,31 +140,34 @@ async function checkRoom(e,demo) {
     let waiting=waitFor(client,'welcome');
     client.send(hello);
     const before=(await waiting).state;
+    // cada jogador recebe só a parte dele da mesa (projection.ts)
+    const view=key=>e.visibleStateFor(game,key);
+    assert.deepEqual(before,view('nova'));
     const chat={type:'intent',intent:{t:'chat',text:'mensagem'}};
     waiting=waitFor(client,'delta');
     client.send(chat);
     const skipped=await waiting;
-    assert.deepEqual(e.receiveDelta(before,skipped),game);
+    assert.deepEqual(e.receiveDelta(before,skipped),view('nova'));
     waiting=waitFor(client,'delta');
     client.send(chat);
     assert.equal(e.receiveDelta(before,await waiting),'sync');
     waiting=waitFor(client,'state');
     client.send({type:'sync'});
-    assert.deepEqual((await waiting).state,game);
+    assert.deepEqual((await waiting).state,view('nova'));
     const actor=Object.values(game.creatures)[0];
     actor.attuned=['item-ausente'];
     waiting=waitFor(client,'state');
     client.send(chat);
     const updated=await waiting;
     assert.equal(updated.state.creatures[actor.id].attuned,undefined);
-    assert.deepEqual(updated.state,game);
+    assert.deepEqual(updated.state,view('nova'));
     old=await e.makeLocalTransport(room,false);
     waiting=waitFor(old,'welcome');
     old.send({type:'hello',name:'Versão anterior',playerKey:'antiga'});
     await waiting;
     waiting=waitFor(old,'state', m=>m.state.log.at(-1).text==='mensagem');
     client.send(chat);
-    assert.deepEqual((await waiting).state,game);
+    assert.deepEqual((await waiting).state,view('antiga'));
   } finally {
     client.close();
     old?.close();

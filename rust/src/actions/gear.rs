@@ -134,11 +134,17 @@ fn equip(v: &V, dm: bool, kind: &str) -> V {
 
 fn loot(v: &V, dm: bool, open: bool) -> V {
     let b = &v["source"];
-    if b.is_null() || (!open && b["corpse"] == true && b["dead"] != true) {
+    // recipiente de outra cena nunca está "aqui", mesmo que caia nas mesmas coordenadas
+    if b.is_null() || b["sameScene"] != true || (!open && b["corpse"] == true && b["dead"] != true) {
         return fail("Não há nada aqui.");
     }
-    if open && b["corpse"] == true && (b["dead"] != true || v["lootable"] != true) {
+    // abrir ou pegar: corpo só morto e com o saque de corpos liberado; pegar de um baú só depois de
+    // aberto (trancado sem chave nunca abre). O mestre pode tudo, menos outra cena.
+    if (open || !dm) && b["corpse"] == true && (b["dead"] != true || v["lootable"] != true) {
         return fail("Não dá para saquear isso.");
+    }
+    if !open && !dm && b["corpse"] != true && b["open"] != true {
+        return fail(if b["locked"] == true { "Está trancado." } else { "Abra primeiro." });
     }
     let delta =
         |k: &str| (v[k].as_f64().unwrap_or_default() - b[k].as_f64().unwrap_or_default()).abs();
@@ -402,11 +408,27 @@ mod tests {
     #[test]
     fn closed_chest_waits_for_the_animation() {
         let chest = |open: bool| object! {intent:object!{t:"openContainer",container:"b1"},exists:true,owned:true,name:"Ana",player:"p1",x:1,y:1,
-        source:object!{name:"Baú",x:1,y:2,kind:"chest",open:open,corpse:false,uids:json::array![]}};
+        source:object!{name:"Baú",x:1,y:2,sameScene:true,kind:"chest",open:open,corpse:false,uids:json::array![]}};
         let out = decide(&chest(false), false);
         assert_eq!(out["event"]["wait"], crate::chestfx::REVEAL);
         assert_eq!(out["message"], "Ana abriu Baú.");
         assert_eq!(decide(&chest(true), false)["event"]["wait"], 0.);
+    }
+    #[test]
+    fn loot_needs_same_scene_open_chest_and_lootable_corpse() {
+        let take = |source: V, lootable: bool| object! {intent:object!{t:"takeFromContainer",container:"b1",itemUid:"all"},exists:true,owned:true,
+        name:"Ana",player:"p1",x:1,y:1,lootable:lootable,source:source};
+        let chest = |open: bool, locked: bool, same: bool| object! {name:"Baú",x:1,y:2,sameScene:same,kind:"chest",open:open,locked:locked,corpse:false,gold:5,uids:json::array!["a"]};
+        assert_eq!(decide(&take(chest(false, true, true), true), false)["error"], "Está trancado.");
+        assert_eq!(decide(&take(chest(false, false, true), true), false)["error"], "Abra primeiro.");
+        assert_eq!(decide(&take(chest(true, false, false), true), false)["error"], "Não há nada aqui.");
+        assert!(!decide(&take(chest(true, true, true), true), false).has_key("error"));
+        // o mestre pega de baú fechado, mas nunca de outra cena
+        assert!(!decide(&take(chest(false, true, true), true), true).has_key("error"));
+        assert_eq!(decide(&take(chest(true, false, false), true), true)["error"], "Não há nada aqui.");
+        let corpse = object! {name:"Lobo",x:1,y:2,sameScene:true,corpse:true,dead:true,gold:0,uids:json::array!["a"]};
+        assert_eq!(decide(&take(corpse.clone(), false), false)["error"], "Não dá para saquear isso.");
+        assert!(!decide(&take(corpse, true), false).has_key("error"));
     }
     #[test]
     fn dm_gives_coins_into_the_purse() {

@@ -31,7 +31,8 @@ export function applyAction(s: GameState, intent: Intent, dm: boolean): Change |
       if (s.creatures[intent.id]) input.address = s.creatures[intent.id].ownerKey || 'dm';
       break;
     case 'dm.setCanMoveAll':
-      input.pcs = pcs();
+      // personagens dos jogadores e o que eles comandam (familiares, companheiros)
+      input.pcs = Object.values(s.creatures).filter(c => c.kind === 'pc' || !!c.ownerKey).map(c => c.id);
       break;
     case 'dm.newScene':
       input.uid = newUid('s');

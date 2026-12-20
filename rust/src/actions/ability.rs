@@ -88,6 +88,9 @@ fn decide(v: &V, dm: bool) -> V {
                     return fail("Escolha um morto-vivo para controlar.");
                 }
                 let tname = t["name"].as_str().unwrap_or_default();
+                if t["dead"] == true {
+                    return fail(&format!("{tname} já está destruído."));
+                }
                 let code = crate::combat::control_undead(level, t["undead"] == true, value(&t["cr"]), value(&t["squares"]), t["sees"] == true);
                 match code {
                     -1 => return fail(&format!("{tname} não é um morto-vivo.")),
@@ -289,6 +292,9 @@ mod tests {
         v["target"] = object! {id:"z",name:"Zumbi",undead:false,cr:0.25,squares:2,sees:true,to:"dm",wis:-2,stress:0};
         assert!(decide(&v, false).has_key("error"));
         v["target"]["undead"] = true.into();
+        v["target"]["dead"] = true.into();
+        assert_eq!(decide(&v, false)["error"], "Zumbi já está destruído.");
+        v["target"]["dead"] = false.into();
         assert_eq!(decide(&v, false)["save"], true);
         v["target"]["face"] = 5.into();
         let p = decide(&v, false);

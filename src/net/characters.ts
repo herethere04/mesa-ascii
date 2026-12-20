@@ -1,5 +1,6 @@
 import { migrateSheet, type CharacterSheet } from '../game/dnd/ficha';
 import { PREMADE_SHEETS, upgradePremade } from '../game/dnd/prontos';
+import { app } from '../store';
 
 // Personagens do jogador, guardados no navegador dele (biblioteca local).
 // Cada entrada guarda a ficha completa de D&D 5e (Livro do Jogador 2014).
@@ -26,12 +27,19 @@ export function listChars(): CharEntry[] {
   // migração do menu antigo: o último personagem usado vira o primeiro da biblioteca
   const old = localStorage.getItem('mesa-char');
   const seed: CharEntry[] = old ? [{ id: 'ch-' + crypto.randomUUID().slice(0, 12), name: old, classId: 'rogue', createdAt: Date.now() }] : [];
-  localStorage.setItem(KEY, JSON.stringify(seed));
+  try { localStorage.setItem(KEY, JSON.stringify(seed)); } catch { /* sem espaço: a lista fica só na memória */ }
   return seed;
 }
 
-function write(list: CharEntry[]) {
-  localStorage.setItem(KEY, JSON.stringify(list));
+/** Grava a biblioteca; sem espaço (fotos nas fichas enchem rápido), avisa e devolve false. */
+function write(list: CharEntry[]): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    app.set({ error: 'Sem espaço no navegador para guardar a ficha. Apague personagens antigos ou fotos grandes e tente de novo.' });
+    return false;
+  }
 }
 
 /** Cria ou atualiza a entrada de uma ficha. */

@@ -47,7 +47,8 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
 
   function start(r: Renderer) {
     rRef.current = r;
-    (window as unknown as { __r: Renderer }).__r = r;
+    // atalho de depuração no console, só no desenvolvimento
+    if (import.meta.env.DEV) (window as unknown as { __r: Renderer }).__r = r;
     let shown = false;
     const lift = () => {
       if (rRef.current !== r) return;
@@ -130,6 +131,8 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       const gg = shownGame();
       if (gg && gg.activeSceneId !== lastScene) {
         lastScene = gg.activeSceneId;
+        // saque e furto abertos eram da cena anterior
+        if (ui.get().lootId || ui.get().stealTargetId) ui.set({ lootId: null, stealTargetId: null });
         const mine = myCreatures(gg).find((c) => c.sceneId === gg.activeSceneId);
         const sc = gg.scenes[gg.activeSceneId];
         r.focus(mine?.x ?? sc.spawn.x, mine?.y ?? sc.spawn.y, true);
@@ -178,7 +181,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
           {role === 'dm' && <DmPanel />}
           <div className="rightcol">
             <LogPanel />
-            <InitiativeTable />
+            <InitiativeTable renderer={rRef.current} />
           </div>
           <CharPanel renderer={rRef.current} />
           {role === 'dm' && <Decisions />}

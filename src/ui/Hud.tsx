@@ -447,7 +447,7 @@ export function LogPanel() {
 
 const ft = (feet: number) => `${(feet * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
 
-export function InitiativeTable() {
+export function InitiativeTable({ renderer }: { renderer: Renderer }) {
   const g = useGame();
   const isDm = useIsDm();
   const streaming = useStore(ui, (s) => s.stream);
@@ -483,7 +483,7 @@ export function InitiativeTable() {
                       if (!seen) return;
                       // jogador só seleciona os próprios; os outros só centralizam a câmera
                       if (own) ui.set({ selectedId: c.id });
-                      (window as unknown as { __r: Renderer }).__r?.focus(c.x, c.y);
+                      renderer.focus(c.x, c.y);
                     }}>
                     <td className="mk">{i === cb.turn ? '▶' : i + 1}</td>
                     <td className="nm">{seen ? c.name : '??? (na escuridão)'}{out && seen ? <span className="dim"> (caído)</span> : null}</td>

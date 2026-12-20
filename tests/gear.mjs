@@ -99,7 +99,7 @@ export function checkGear(engine,instance,arena) {
     t.inventory=[entry('ruby','r3')]; t.equipment={feet:entry('boots','b2')};
     s.rules.corpsesLootable=true;
     replay(s,[open(t.id),take(t.id,'all')]);
-    s.containers.sack={...chest,id:'sack',kind:'sack',x:a.x,y:a.y,locked:false,items:[],gold:0};
+    s.containers.sack={...chest,id:'sack',kind:'sack',x:a.x,y:a.y,locked:false,open:true,items:[],gold:0};
     const ground=replay(s,[bind('dropItem','boots'),take('sack','all')]);
     assert.ok(!ground.containers.sack);
     for (const wasm of [undefined,instance]) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bestiario } from './bestiario/Bestiario';
 import { app, useStore } from '../store';
@@ -14,8 +14,21 @@ import { Crumbs, Mode, randomRoom } from './menuParts';
 const AMBIENT: Record<SceneData['ambient'], string> = { night: 'Noite', dusk: 'Crepúsculo', day: 'Dia', dungeon: 'Masmorra' };
 const DM_CTX = { isDm: true, playerKey: 'dm' };
 
+/** Grava a campanha; sem espaço no navegador, avisa no menu em vez de quebrar a tela. */
+function store(g: GameState): boolean {
+  try {
+    saveGame(g);
+    return true;
+  } catch {
+    app.set({ error: 'Sem espaço no navegador para salvar a campanha. Exporte uma cópia e apague campanhas antigas.' });
+    return false;
+  }
+}
+
 export function MenuDm({ onBack }: { onBack: () => void }) {
   const [saves, setSaves] = useState(listSaves);
+  // saves antigos sem a contagem de lugares no índice: abre cada um uma vez só, não a cada desenho
+  const places = useMemo(() => new Map(saves.map((sv) => [sv.id, sv.scenes ?? Object.keys(loadSave(sv.id)?.scenes ?? {}).length])), [saves]);
   const [game, setGame] = useState<GameState | null>(null);
   const [place, setPlace] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -30,7 +43,7 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
 
   // grava e força o React a redesenhar (o estado é mutado pelas regras)
   const persist = (g: GameState) => {
-    saveGame(g);
+    store(g);
     setGame({ ...g });
     setSaves(listSaves());
   };
@@ -52,7 +65,7 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
     try {
       const st = JSON.parse(await f.text()) as GameState;
       if (st.version !== 1 || !st.scenes) throw new Error();
-      saveGame(st);
+      if (!store(st)) return;
       setSaves(listSaves());
       open(st);
     } catch {
@@ -75,7 +88,7 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
       {saves.length === 0 && !creating && <div className="hint">Nenhuma campanha ainda. Crie a primeira abaixo.</div>}
       <div className="list tall">
         {saves.map((s) => {
-          const n = s.scenes ?? Object.keys(loadSave(s.id)?.scenes ?? {}).length;
+          const n = places.get(s.id) ?? 0;
           return (
             <div key={s.id} className="save-row">
               <button onClick={() => { const st = loadSave(s.id); if (st) open(st); else app.set({ error: 'Não foi possível abrir esta campanha. O arquivo original foi preservado.' }); }}>
@@ -91,7 +104,7 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
         })}
       </div>
       {creating ? (
-        <NewCampaign onCancel={() => setCreating(false)} onCreate={(g) => { saveGame(g); setSaves(listSaves()); setCreating(false); open(g); }} />
+        <NewCampaign onCancel={() => setCreating(false)} onCreate={(g) => { if (!store(g)) return; setSaves(listSaves()); setCreating(false); open(g); }} />
       ) : (
         <div className="row">
           <button className="on" onClick={() => setCreating(true)}>+ Nova campanha</button>
@@ -144,10 +157,13 @@ function CampaignView({ game, place, setPlace, persist, onBack }: {
   const connecting = useStore(app, (s) => s.connecting);
   const sc = place ? game.scenes[place] : null;
 
+  const code = room.trim().toUpperCase();
   const openTable = () => {
     if (!sc) return;
+    // sala vazia: todas as mesas sem código cairiam no mesmo canal
+    if (!code) { app.set({ error: 'Escreva o código da sala.' }); return; }
     if (game.activeSceneId !== sc.id) applyIntent(game, { t: 'dm.setScene', sceneId: sc.id, movePlayers: true }, DM_CTX);
-    hostGame(game, room.trim().toUpperCase(), online);
+    hostGame(game, code, online);
   };
 
   return (
@@ -190,7 +206,7 @@ function CampaignView({ game, place, setPlace, persist, onBack }: {
           </div>
           <Mode online={online} setOnline={setOnline} />
           {game.activeSceneId !== sc.id && <div className="hint">Os personagens dos jogadores serão levados para este lugar.</div>}
-          <button className="primary" disabled={connecting} onClick={openTable}>{connecting ? 'abrindo...' : '>> ABRIR MESA'}</button>
+          <button className="primary" disabled={connecting || !code} onClick={openTable}>{connecting ? 'abrindo...' : '>> ABRIR MESA'}</button>
         </div>
       )}
     </div>

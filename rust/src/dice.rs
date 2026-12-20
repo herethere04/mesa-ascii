@@ -19,8 +19,16 @@ thread_local! {
     static TERMS: RefCell<Vec<Term>>=const {RefCell::new(Vec::new())};
 }
 
+/// Maior expressão de dados aceita (caracteres) e o máximo de termos (dados e números).
+pub const MAX_EXPR: usize = 200;
+pub const MAX_TERMS: usize = 32;
+
 /// Modo do crítico: 0 sem crítico, 1 dados em dobro, 2 máximo dos dados + rolagem normal.
 fn parse(expr: &str, critical: u32) -> Option<Vec<Term>> {
+    // expressão vinda de qualquer jogador (/r): limita tamanho e número de termos
+    if expr.len() > MAX_EXPR {
+        return None;
+    }
     let mut terms = vec![];
     let clean: String = expr
         .chars()
@@ -68,7 +76,7 @@ fn parse(expr: &str, critical: u32) -> Option<Vec<Term>> {
             let count = count.min(100);
             if critical == 2 {
                 let kept = keep.map_or(count, |(_, k)| k.min(count));
-                terms.push(Term::Max(sign * (kept as u32 * sides) as f64));
+                terms.push(Term::Max(sign * kept as f64 * f64::from(sides)));
             }
             terms.push(Term::Dice {
                 sign,
@@ -79,6 +87,9 @@ fn parse(expr: &str, critical: u32) -> Option<Vec<Term>> {
         } else {
             terms.push(Term::Number(sign * part.parse::<u32>().ok()? as f64));
         }
+    }
+    if terms.len() > MAX_TERMS {
+        return None;
     }
     if terms.is_empty() {
         terms.push(Term::Number(0.));
@@ -215,5 +226,14 @@ mod tests {
         assert!(matches!(t[2], Term::Max(n) if n == 8.));
         assert!(matches!(t[4], Term::Max(n) if n == -4.));
         assert!(matches!(parse("3d6", 0).unwrap()[..], [Term::Dice { count: 3, .. }]));
+    }
+
+    #[test]
+    fn limits_and_huge_sides() {
+        assert!(parse(&"+1".repeat(40), 0).is_none());
+        assert!(parse(&"1".repeat(201), 0).is_none());
+        assert!(parse("1d0", 0).is_none());
+        let t = parse("100d4294967295", 2).unwrap();
+        assert!(matches!(t[0], Term::Max(n) if n == 100. * 4294967295.));
     }
 }

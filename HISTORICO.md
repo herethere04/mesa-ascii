@@ -261,6 +261,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-20 | Alvo flanqueado anula só a desvantagem do alcance longo | Regra da casa pedida pelo dono para o tiro de apoio ao corpo a corpo. |
 | 2026-12-20 | Foto do HUD recortada no navegador e guardada como webp 256 px na ficha | Limite de 500 KB no arquivo, mas o que vai para o save e a rede fica com poucos KB. |
 | 2026-12-20 | CA secreta vale também na tela do mestre | Pedido do dono: a tela do mestre fica igual à dos jogadores até o escudo quebrar. |
+| 2026-12-20 | O anfitrião manda a cada jogador uma cópia filtrada do estado (`visibleStateFor`) | Segredos do mestre, baús fechados, fichas de monstros e chaves de outros jogadores não chegam ao navegador do jogador. |
+| 2026-12-20 | Movimento fora de combate é livre, limitado só pela trava do mestre (e em combate pelo turno) | Pedido do dono; o clique de andar usa o estado atual mesmo com a tela segurada nos dados. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
@@ -270,6 +272,20 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: correções da revisão de código e movimento
+- **Saque**: só na mesma cena; jogador só pega de baú aberto ("Abra primeiro." / "Está trancado.") e de corpo
+  só com a regra de saquear corpos ligada. O mestre põe qualquer item direto no baú, mesmo fechado.
+- **Ataque, furto e Controlar Mortos-Vivos**: alvo na mesma cena; não controla alvo já destruído.
+- **Projeção por jogador** (`src/net/projection.ts`): cada jogador recebe só o que pode ver. Registro secreto
+  alheio (inclusive `/rs`) vai sem texto, decisões não vão, baú fechado vai vazio, monstros com PV em quartos e
+  sem atributos/ataques (CA só se já revelada), chaves dos outros jogadores mascaradas. O incremental também.
+- **CA secreta** fora do evento do dado; `/r` limitado a 200 caracteres e 32 termos, sem estouro com dados enormes.
+- Conexão online avisa queda e tenta reconectar; falhas ao salvar (save, fichas, bestiário) aparecem na tela;
+  não abre mesa com código vazio; limites nos campos numéricos; cena nova valida ambiente e terreno.
+- **Movimento**: o clique de andar decide pelo estado atual, não pela tela segurada durante os dados (a vez
+  já chegou e o clique era recusado com "Aguarde seu turno"). "Liberar todos" inclui o que o jogador comanda,
+  e quem entra depois de todos liberados já chega liberado.
 
 ### 2026-12-20: alcance à distância, salvaguardas contra a morte, modo streaming e travadas
 - **Alcance**: ataque à distância só até o alcance da ficha (sem alcance longo) e só em alvo à vista dentro da
@@ -970,6 +986,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
+- [ ] Conferir numa partida real o movimento logo depois das rolagens dos inimigos e com companheiros liberados.
+- [ ] Modo Local num PC lento: o prazo de 2,5 s para o mestre responder pode vencer; aumentar se acontecer.
 - [ ] Conferir numa partida real o alcance limitado pela visão clara (arco de 24 m atira até 18 m sem visão maior).
 - [ ] Modo streaming: testar com jogadores na cena e decidir se esconde também o painel do mestre.
 - [ ] Conferir num PC real se o glossário de itens ainda trava.

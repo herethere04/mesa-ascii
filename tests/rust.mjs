@@ -605,6 +605,7 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
       a.kind = 'pc'; a.hp = 3; a.maxHp = 20; t.stat.attacks = [{ kind: 'melee', name: 'Golpe', reach: 5, toHit: 30, damage: '1d4+3', damageType: 'contundente' }];
       t.x = 2;
       s.combat = { round: 1, turn: 0, order: [{ creatureId: t.id, initiative: 20, roll: 20 }, { creatureId: a.id, initiative: 5, roll: 5 }], movedSquares: 0, actionUsed: false, bonusUsed: false };
+      fixed(9); // d20 = 10: acerta (+30) sem crítico
       r = applyIntent(s, { t: 'attack', id: t.id, target: a.id, weapon: 0 }, dm);
       assert.ok(r.ok && a.hp === 0 && !a.dead && a.conditions.includes('inconsciente'), tag + ' caiu ' + JSON.stringify([r.error, a.hp, a.dead, a.conditions, s.log.slice(-3).map(l => l.text)]));
       assert.deepEqual(a.deathSaves, { ok: 0, fail: 0 }, tag);
@@ -613,7 +614,7 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
       assert.equal(a.deathSaves.ok, 1, tag + ' sucesso');
       assert.ok(r.events.some((e) => e.label === 'Salvaguarda contra a morte'), tag);
       assert.equal(s.combat.order[s.combat.turn].creatureId, t.id, tag + ' a vez volta');
-      crypto.getRandomValues = rng;
+      fixed(9);
       r = applyIntent(s, { t: 'attack', id: t.id, target: a.id, weapon: 0 }, dm);
       assert.ok(r.ok, tag + ' ' + r.error);
       assert.ok(a.deathSaves.fail >= 1, tag + ' falha por dano');
@@ -633,4 +634,96 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
     }
   } finally { crypto.getRandomValues = rng; }
   console.log('Alcance e visão à distância, entrada no combate, salvaguardas contra a morte e espaço de magia ao errar OK');
+}
+
+// Regressões da revisão: alvo em outra cena, baú fechado/trancado, corpo proibido, /rs e /r, projeção por jogador.
+{
+  for (const wasm of [undefined, instance]) {
+    connect(wasm);
+    const tag = wasm ? 'rust' : 'ts';
+    const player = { isDm: false, playerKey: 'pc' };
+    // ataque e furto em quem está em outra cena (mesmas coordenadas)
+    let { s, a, t } = arena();
+    t.x = a.x + 1; t.y = a.y; t.sceneId = 'templo';
+    let r = applyIntent(s, { t: 'attack', id: a.id, target: t.id, weapon: 0 }, dm);
+    assert.match(r.error ?? '', /não está neste lugar/, tag + ' ataque');
+    r = applyIntent(s, { t: 'steal', id: a.id, target: t.id, itemUid: 'random' }, dm);
+    assert.match(r.error ?? '', /não está neste lugar/, tag + ' furto');
+    // baú: outra cena, fechado, trancado; corpo com saque proibido
+    ({ s, a } = arena());
+    const chest = { id: 'bau', name: 'Baú', kind: 'chest', sceneId: a.sceneId, x: a.x + 1, y: a.y, rot: 0, items: [], gold: 10, open: false, locked: false };
+    s.containers = { bau: chest };
+    r = applyIntent(s, { t: 'takeFromContainer', id: a.id, container: 'bau', itemUid: 'all' }, player);
+    assert.match(r.error ?? '', /Abra primeiro/, tag + ' fechado');
+    chest.locked = true;
+    a.inventory = a.inventory.filter((i) => i.itemId !== 'key_rusty' && i.itemId !== 'thieves_tools');
+    r = applyIntent(s, { t: 'takeFromContainer', id: a.id, container: 'bau', itemUid: 'all' }, player);
+    assert.match(r.error ?? '', /trancado/, tag + ' trancado');
+    r = applyIntent(s, { t: 'openContainer', id: a.id, container: 'bau' }, player);
+    assert.match(r.error ?? '', /trancado/, tag + ' abrir trancado');
+    chest.locked = false; chest.sceneId = 'templo';
+    r = applyIntent(s, { t: 'openContainer', id: a.id, container: 'bau' }, player);
+    assert.match(r.error ?? '', /nada aqui/, tag + ' outra cena');
+    chest.sceneId = a.sceneId;
+    // o mestre põe qualquer item direto no baú, mesmo fechado
+    r = applyIntent(s, { t: 'dm.addItemToContainer', container: 'bau', itemId: 'ruby', qty: 1 }, dm);
+    assert.ok(r.ok && chest.items.length === 1, tag + ' mestre guarda');
+    r = applyIntent(s, { t: 'openContainer', id: a.id, container: 'bau' }, player);
+    assert.ok(r.ok, tag + ' ' + r.error);
+    r = applyIntent(s, { t: 'takeFromContainer', id: a.id, container: 'bau', itemUid: 'all' }, player);
+    assert.ok(r.ok && chest.gold === 0, tag + ' ' + r.error);
+    ({ s, a, t } = arena());
+    Object.assign(t, { x: a.x + 1, y: a.y, dead: true, hp: 0 });
+    s.rules.corpsesLootable = false;
+    r = applyIntent(s, { t: 'takeFromContainer', id: a.id, container: t.id, itemUid: 'gold' }, player);
+    assert.match(r.error ?? '', /saquear/, tag + ' corpo proibido');
+    // /r: tamanho e termos
+    r = applyIntent(s, { t: 'roll', expr: '1'.repeat(201) }, player);
+    assert.ok(!r.ok, tag + ' longa');
+    r = applyIntent(s, { t: 'roll', expr: '+1'.repeat(40) }, player);
+    assert.ok(!r.ok, tag + ' termos');
+    assert.ok(Number.isFinite(engine.roll('1d0').total), tag + ' 1d0');
+    // /rs: o registro de outro jogador chega sem o texto
+    ({ s } = arena());
+    r = applyIntent(s, { t: 'roll', expr: '1d20', secret: true }, player);
+    assert.ok(r.ok, tag);
+    const secret = s.log.at(-1);
+    assert.equal(secret.to, 'dm');
+    const view = engine.visibleStateFor(s, 'outro');
+    assert.equal(view.log.length, s.log.length);
+    assert.equal(view.log.at(-1).text, '', tag + ' /rs');
+    assert.deepEqual(view.decisions, []);
+  }
+  // projeção: monstros sem bloco nem PV exatos; chaves alheias mascaradas; baú fechado vazio
+  const { s, a, t } = arena();
+  a.ownerKey = 'chave-secreta';
+  s.players = { 'chave-secreta': { key: 'chave-secreta', name: 'Ana', online: true }, eu: { key: 'eu', name: 'Eu', online: true } };
+  s.containers = { bau: { id: 'bau', name: 'Baú', kind: 'chest', sceneId: a.sceneId, x: 0, y: 0, rot: 0, items: [{ uid: 'i', itemId: 'ruby', qty: 1 }], gold: 9, open: false } };
+  t.hp = 7; t.maxHp = 20;
+  const v = engine.visibleStateFor(s, 'eu');
+  assert.ok(!JSON.stringify(v).includes('chave-secreta'), 'chave alheia');
+  assert.ok(v.players.eu && v.creatures[a.id].ownerKey && v.creatures[a.id].ownerKey !== 'eu');
+  assert.deepEqual([v.creatures[t.id].hp, v.creatures[t.id].maxHp], [50, 100]);
+  assert.equal(v.creatures[t.id].stat?.attacks.length ?? 0, 0);
+  assert.deepEqual([v.containers.bau.items, v.containers.bau.gold], [[], 0]);
+  console.log('Outra cena, baú fechado ou trancado, corpo proibido, /r, /rs e projeção por jogador OK');
+}
+
+{
+  // Movimento: fora de combate anda à vontade se liberado; "liberar todos" inclui quem o jogador comanda
+  const g = engine.newDemoCampaign('Movimento livre');
+  const sc = g.scenes[g.activeSceneId];
+  const pc = engine.sheetToCreature(engine.PREMADE_SHEETS[0], 'p1', sc.id, 3, 17);
+  pc.id = 'pc-livre'; g.creatures[pc.id] = pc;
+  const pet = { ...structuredClone(pc), id: 'pet-livre', kind: 'npc', x: 3, y: 18 };
+  g.creatures[pet.id] = pet;
+  const p1 = { isDm: false, playerKey: 'p1' };
+  assert.equal(applyIntent(g, { t: 'move', id: pc.id, x: 3, y: 19 }, p1).ok, false);
+  assert.ok(applyIntent(g, { t: 'dm.setCanMoveAll', allowed: true }, dm).ok);
+  assert.ok(applyIntent(g, { t: 'move', id: pc.id, x: 20, y: 17 }, p1).ok);
+  assert.deepEqual([pc.x, pc.y], [20, 17]);
+  const rp = applyIntent(g, { t: 'move', id: pet.id, x: 4, y: 19 }, p1); assert.ok(rp.ok, rp.error);
+  assert.ok(applyIntent(g, { t: 'dm.setCanMoveAll', allowed: false }, dm).ok);
+  assert.equal(applyIntent(g, { t: 'move', id: pet.id, x: 5, y: 19 }, p1).ok, false);
+  console.log('Movimento livre fora de combate e "liberar todos" com companheiros OK');
 }
