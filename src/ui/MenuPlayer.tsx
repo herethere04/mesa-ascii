@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { app, useStore } from '../store';
 import { joinGame } from '../net/session';
-import { addPremades, deleteChar, listChars, missingPremades, saveSheet, updateChar, type CharEntry } from '../net/characters';
+import { addPremades, deleteChar, listChars, missingPremades, remember, saveSheet, updateChar, type CharEntry } from '../net/characters';
 import { DND_CLASS } from '../game/dnd/dados';
 import { classLabel, raceOf, type CharacterSheet } from '../game/dnd/ficha';
 import { CharacterCreator } from './criador/CharacterCreator';
@@ -28,8 +28,8 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
     if (!char) { app.set({ error: 'Escolha um personagem.' }); return; }
     const code = room.trim().toUpperCase();
     if (!code) { app.set({ error: 'Digite o código da sala que o mestre passou.' }); return; }
-    localStorage.setItem('mesa-name', name.trim());
-    localStorage.setItem('mesa-last-room', code);
+    remember('mesa-name', name.trim());
+    remember('mesa-last-room', code);
     updateChar(char.id, { lastPlayedAt: Date.now(), lastRoom: code });
     joinGame(code, name.trim() || char.name, char.name, char.classId, online, char.sheet);
   };

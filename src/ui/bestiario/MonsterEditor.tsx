@@ -174,12 +174,12 @@ export function MonsterEditor({ initial, onSave, onCancel }: { initial: MonsterD
 
           <Section title="Aparência e equipamento">
             <div className="me-grid">
-              <Field label="Modelo 3D">
+              <Field label="Corpo">
                 <select value={m.look.body} onChange={(e) => patch({ look: { ...m.look, body: e.target.value as BodyKind } })}>
                   {BODIES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
                 </select>
               </Field>
-              <Field label="Modelo 3D"><CharacterVisualSelect value={m.look.model} onChange={(model) => patch({ look: { ...m.look, model } })} /></Field>
+              <Field label="Visual pronto (opcional)"><CharacterVisualSelect value={m.look.model} onChange={(model) => patch({ look: { ...m.look, model } })} /></Field>
               {!m.look.model && <>
                 <Field label="Pele / couro"><input type="color" value={m.look.skin} onChange={(e) => patch({ look: { ...m.look, skin: e.target.value } })} /></Field>
                 <Field label="Cabelo / detalhes"><input type="color" value={m.look.hair} onChange={(e) => patch({ look: { ...m.look, hair: e.target.value } })} /></Field>
@@ -243,7 +243,7 @@ function AttackRow({ a, m, onChange, onRemove }: { a: MonsterAttack; m: MonsterD
   return (
     <div className="me-attack">
       <input className="grow" value={a.name} placeholder="Nome" onChange={(e) => onChange({ name: e.target.value })} />
-      <select value={a.kind} onChange={(e) => onChange({ kind: e.target.value as MonsterAttack['kind'], reach: e.target.value === 'ranged' ? 80 : 5, longRange: e.target.value === 'ranged' ? 320 : undefined })}>
+      <select value={a.kind} onChange={(e) => onChange({ kind: e.target.value as MonsterAttack['kind'], reach: e.target.value === 'ranged' ? 80 : 5, longRange: undefined })}>
         <option value="melee">corpo a corpo</option>
         <option value="ranged">à distância</option>
       </select>
@@ -253,7 +253,6 @@ function AttackRow({ a, m, onChange, onRemove }: { a: MonsterAttack; m: MonsterD
       </label>
       <label title="Em pés">{a.kind === 'melee' ? 'alcance' : 'distância'}
         <input type="number" step={5} min={5} value={a.reach} onChange={(e) => onChange({ reach: +e.target.value || 5 })} />
-        {a.kind === 'ranged' && <>/<input type="number" step={5} value={a.longRange ?? a.reach} onChange={(e) => onChange({ longRange: +e.target.value || undefined })} /></>}
       </label>
       <label>dano <input value={a.damage} placeholder="1d8+3" onChange={(e) => onChange({ damage: e.target.value.replace(/\s/g, '') })} /></label>
       <select value={a.damageType} onChange={(e) => onChange({ damageType: e.target.value })}>

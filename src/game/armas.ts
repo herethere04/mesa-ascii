@@ -25,7 +25,7 @@ const GROUP: Record<string, string> = {
 const BASE: Record<string, string> = {
   ember_blade: 'longsword', silvered_shortsword: 'shortsword', silvered_longsword: 'longsword', silvered_dagger: 'dagger',
   sun_blade: 'longsword', martyr_femur: 'mace', blood_spear: 'spear', vampiric_staff: 'quarterstaff', crusader_blade: 'shortsword',
-  mace_of_terror: 'mace', wooden_stake: 'club',
+  mace_of_terror: 'mace', wooden_stake: 'club', colossal_sword: 'greatsword',
 };
 
 /** A criatura sabe usar esta arma? Criaturas sem lista (monstros, saves antigos) contam como proficientes. */

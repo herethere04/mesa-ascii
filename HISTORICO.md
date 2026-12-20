@@ -273,6 +273,14 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-20: armazenamento cheio no menu e no bestiário, textos do alcance
+- Entrar na mesa funciona com o armazenamento do navegador cheio (nome e última sala só não ficam lembrados).
+- Bestiário: salvar, duplicar, apagar e importar só confirmam se gravou; sem espaço, o editor fica aberto e avisa.
+- Esc com o detalhe grande aberto na barra de Ações volta um nível.
+- Resumo da ficha não quebra com talento ou antecedente que não existe mais.
+- Textos do alcance longo removidos (dica de "distância" e segundo número no editor de monstros).
+- Editor de monstros: campos "Corpo" e "Visual pronto (opcional)". Espada colossal conta como montante.
+
 ### 2026-12-20: varredura em ficha, inventário e armazenamento
 - Poupar os Moribundos estabiliza de verdade (`deathSaves.stable`): para de rolar salvaguardas; dano volta a rolar.
 - Jogo abre mesmo com o armazenamento do navegador cheio ou bloqueado (chave do jogador só na memória).

@@ -105,7 +105,7 @@ const PROP_TXT: Record<string, string> = {
   light: 'Leve: com outra arma leve na outra mão, ataca com ela usando a ação bônus.',
   heavy: 'Pesada: criaturas Pequenas atacam com desvantagem.',
   twoHanded: 'Duas mãos: ocupa as duas mãos (sem escudo).',
-  ranged: 'Distância: ataque com Destreza; desvantagem no alcance longo ou com inimigo ao lado.',
+  ranged: 'Distância: ataque com Destreza, só até o alcance normal e em alvo à vista; desvantagem com inimigo ao lado.',
   thrown: 'Arremesso: pode ser jogada como ataque à distância, com o mesmo atributo do corpo a corpo.',
   reach: 'Alcance: ataca a até 3 m.',
   versatile: 'Versátil: pode ser usada com uma ou duas mãos.',
@@ -252,7 +252,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     window.addEventListener('keydown', key);
     window.addEventListener('pointerdown', down, true);
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', down, true); };
-  }, [menu, step, view]);
+  }, [menu, step, view, detail]);
 
   const cb = g.combat;
   const inFight = !!cb?.order.some((o) => o.creatureId === c.id);

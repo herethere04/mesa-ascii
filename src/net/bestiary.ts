@@ -47,20 +47,20 @@ export function findMonster(id: string): MonsterDef | undefined {
   return read().find((m) => m.id === id) ?? BUILTIN_MONSTER[id];
 }
 
-export function saveMonster(m: MonsterDef) {
+/** Devolve false se não coube no navegador (o erro fica em `app.error`). */
+export function saveMonster(m: MonsterDef): boolean {
   const list = read().filter((x) => x.id !== m.id);
-  write([{ ...m, updatedAt: Date.now() }, ...list]);
+  return write([{ ...m, updatedAt: Date.now() }, ...list]);
 }
 
 /** Apaga uma criatura do mestre ou desfaz as alterações numa embutida. */
-export function deleteMonster(id: string) {
-  write(read().filter((x) => x.id !== id));
+export function deleteMonster(id: string): boolean {
+  return write(read().filter((x) => x.id !== id));
 }
 
-export function duplicateMonster(m: MonsterDef): MonsterDef {
+export function duplicateMonster(m: MonsterDef): MonsterDef | null {
   const copy: MonsterDef = { ...JSON.parse(JSON.stringify(m)), id: 'mon-' + crypto.randomUUID().slice(0, 10), name: `${m.name} (cópia)`, source: 'custom' };
-  saveMonster(copy);
-  return copy;
+  return saveMonster(copy) ? copy : null;
 }
 
 /** Baixa um .json com as criaturas criadas ou alteradas pelo mestre. */
@@ -74,12 +74,11 @@ export function exportBestiary() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/** Junta as criaturas de um .json exportado (substitui as de mesmo id). Devolve quantas entraram. */
+/** Junta as criaturas de um .json exportado (substitui as de mesmo id). Devolve quantas entraram (0 se não coube). */
 export function importBestiary(text: string): number {
   const data = JSON.parse(text);
   const list: MonsterDef[] = (Array.isArray(data) ? data : data?.monsters ?? []).filter((m: MonsterDef) => m && m.id && m.name && m.abilities && Array.isArray(m.attacks));
   if (!list.length) throw new Error('vazio');
   const ids = new Set(list.map((m) => m.id));
-  write([...list, ...read().filter((m) => !ids.has(m.id))]);
-  return list.length;
+  return write([...list, ...read().filter((m) => !ids.has(m.id))]) ? list.length : 0;
 }

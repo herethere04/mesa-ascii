@@ -135,8 +135,8 @@ export function FichaView({ s }: { s: CharacterSheet }) {
         {levelChoices(s).filter((ch) => ch.kind !== 'expertise').flatMap((ch) => (s.choices[ch.key] ?? []).slice(0, ch.count).map((n) => (
           <Trait key={ch.key + n} name={n} desc={ch.options.find((o) => o.name === n)?.desc ?? ''} tag={ch.label} />
         )))}
-        {featsOf(s).map((f, i) => <Trait key={'f' + i + f.id} name={FEAT[f.id].name} desc={FEAT[f.id].desc} tag={`talento · ${f.source}`} />)}
-        {bg && (() => { const f = backgroundFeature(s)!; return <Trait name={f.name} desc={f.desc} tag="antecedente" />; })()}
+        {featsOf(s).filter((f) => FEAT[f.id]).map((f, i) => <Trait key={'f' + i + f.id} name={FEAT[f.id].name} desc={FEAT[f.id].desc} tag={`talento · ${f.source}`} />)}
+        {bg && (() => { const f = backgroundFeature(s); return f ? <Trait name={f.name} desc={f.desc} tag="antecedente" /> : null; })()}
         {s.darkGift && DARK_GIFT[s.darkGift]?.traits.map((t, i) => <Trait key={'g' + i} name={t.name} desc={t.desc} tag={`Dom Sombrio · ${DARK_GIFT[s.darkGift!].name}`} />)}
       </div>
 

@@ -4,6 +4,10 @@ import { deleteMonster, duplicateMonster, exportBestiary, importBestiary, listMo
 import { MonsterEditor } from './MonsterEditor';
 import { StatBlock } from './StatBlock';
 import { CloseBtn } from '../botoes';
+import { app } from '../../store';
+
+/** O bestiário fica por cima do menu: o erro de gravação aparece num alerta. */
+const failed = () => alert(app.get().error ?? 'Não deu para guardar no navegador.');
 
 // Bestiário do mestre: criaturas prontas (SRD) e as dele. Ver, criar, duplicar, editar,
 // restaurar a original, exportar/importar. Pode também escolher uma para pôr na mesa.
@@ -38,7 +42,8 @@ export function Bestiario({ onClose, onPick, pickLabel = 'pôr na mesa' }: {
   const cur = list.find((e) => e.def.id === sel);
 
   const save = (m: MonsterDef) => {
-    saveMonster(m);
+    // sem espaço: o editor fica aberto para não perder a criatura
+    if (!saveMonster(m)) return failed();
     refresh();
     setSel(m.id);
     setEditing(null);
@@ -48,6 +53,7 @@ export function Bestiario({ onClose, onPick, pickLabel = 'pôr na mesa' }: {
     if (!f) return;
     try {
       const n = importBestiary(await f.text());
+      if (!n) return failed();
       refresh();
       alert(`${n} criatura(s) importada(s).`);
     } catch {
@@ -100,12 +106,12 @@ export function Bestiario({ onClose, onPick, pickLabel = 'pôr na mesa' }: {
               <div className="row bs-actions">
                 {onPick && <button className="primary" style={{ marginTop: 0 }} onClick={() => onPick(cur.def)}>{pickLabel}</button>}
                 <button onClick={() => setEditing(cur.def)}>editar</button>
-                <button onClick={() => { const c = duplicateMonster(cur.def); refresh(); setSel(c.id); setEditing(c); }}>duplicar</button>
+                <button onClick={() => { const c = duplicateMonster(cur.def); if (!c) return failed(); refresh(); setSel(c.id); setEditing(c); }}>duplicar</button>
                 {cur.builtin && cur.edited && (
-                  <button onClick={() => { if (confirm(`Desfazer suas alterações em ${cur.def.name}?`)) { deleteMonster(cur.def.id); refresh(); } }}>restaurar original</button>
+                  <button onClick={() => { if (confirm(`Desfazer suas alterações em ${cur.def.name}?`)) { if (!deleteMonster(cur.def.id)) return failed(); refresh(); } }}>restaurar original</button>
                 )}
                 {!cur.builtin && (
-                  <button className="danger" onClick={() => { if (confirm(`Apagar ${cur.def.name}? Não dá para desfazer.`)) { deleteMonster(cur.def.id); refresh(); setSel(null); } }}>apagar</button>
+                  <button className="danger" onClick={() => { if (confirm(`Apagar ${cur.def.name}? Não dá para desfazer.`)) { if (!deleteMonster(cur.def.id)) return failed(); refresh(); setSel(null); } }}>apagar</button>
                 )}
                 <span className="grow" />
                 <span className="dim small">{SIZE_LABEL[cur.def.size]} · {cur.builtin ? SOURCE_LABEL[cur.def.source] : 'sua criação'}</span>
