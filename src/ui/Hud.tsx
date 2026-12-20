@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm, useSeesAll } from './hooks';
 import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
+import { remember } from '../net/characters';
 import { currentCombatant, moveLeft, visibleLog, type GameEvent } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
@@ -29,7 +30,7 @@ import { CloseBtn, HUD_ART } from './botoes';
 /** Olho do modo streaming: fechado, a tela do mestre fica igual à dos jogadores (para transmitir). */
 function StreamEye() {
   const on = useStore(ui, (s) => s.stream);
-  const flip = () => { localStorage.setItem('mesa-stream', on ? '0' : '1'); ui.set({ stream: !on }); };
+  const flip = () => { remember('mesa-stream', on ? '0' : '1'); ui.set({ stream: !on }); };
   return (
     <button className={`stream-eye ${on ? 'on' : ''}`} onClick={flip}
       title={on ? 'Modo streaming ligado: a tela mostra só o que os jogadores veem (sem PV dos inimigos). Clique para voltar à visão do mestre.' : 'Modo streaming: deixar a tela igual à dos jogadores (visão limitada, sem PV dos inimigos)'}>
@@ -617,7 +618,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
           </div>
         )}
         <div className="hud-chips">
-          <span title="Classe de Armadura">CA <b>{armorClass(c)}</b></span>
+          <span title="Classe de Armadura">CA <b>{hideHp && !c.acKnown ? '?' : armorClass(c)}</b></span>
           <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : c.speed)}</span>
           {inCombat && cb && (myTurn ? <>
             <span className={`eco ${cb.actionUsed && !cb.attacksLeft ? 'used' : ''}`} title="Ação: atacar, conjurar, Disparada, Esquivar...">ação{cb.attacksLeft ? ` +${cb.attacksLeft}` : ''}</span>
@@ -836,7 +837,7 @@ export function HelpOverlay() {
   const isDm = useIsDm();
   if (!show) return <button className="helpbtn" onClick={() => setShow(true)}>?</button>;
   if (!isDm) return (
-    <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
+    <div className="help" onClick={() => { remember('mesa-help-seen', '1'); setShow(false); }}>
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
   clique direito ......... ações no alvo (furtar, saquear)
@@ -856,7 +857,7 @@ ou confie na visão no escuro da sua raça (em cinza).
     </div>
   );
   return (
-    <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
+    <div className="help" onClick={() => { remember('mesa-help-seen', '1'); setShow(false); }}>
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
   clique direito ......... ações no alvo (furtar, saquear)

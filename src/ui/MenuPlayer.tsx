@@ -87,7 +87,8 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
                 alert('Você já tem um personagem com esse nome.');
                 return;
               }
-              saveSheet(sheet);
+              // sem espaço no navegador: o criador fica aberto para não perder a ficha
+              if (!saveSheet(sheet)) { alert(app.get().error ?? 'Não deu para guardar a ficha.'); return; }
               setChars(listChars());
               setSel(sheet.id);
               setEditing(null);

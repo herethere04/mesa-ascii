@@ -727,3 +727,63 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
   assert.equal(applyIntent(g, { t: 'move', id: pet.id, x: 5, y: 19 }, p1).ok, false);
   console.log('Movimento livre fora de combate e "liberar todos" com companheiros OK');
 }
+
+// Segunda revisão: concentração só troca se a magia de ataque acertar; salvaguardas somem ao curar;
+// todos caídos e estáveis não anunciam a vez; Controlar Mortos-Vivos em alvo morto ou longe; cena inválida.
+{
+  const rng = crypto.getRandomValues;
+  const fixed = (v) => { crypto.getRandomValues = (a) => { a.fill(v); return a; }; };
+  try {
+    for (const wasm of [undefined, instance]) {
+      connect(wasm);
+      const tag = wasm ? 'rust' : 'ts';
+      // Raio de Bruxa que erra: Bênção continua
+      let { s, a, t } = arena();
+      t.x = a.x + 3;
+      a.spellcasting.spells.push('witch_bolt');
+      a.concentration = 'bless';
+      fixed(0);
+      let r = applyIntent(s, { t: 'cast', id: a.id, targets: [t.id], spell: 'witch_bolt', level: 1 }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      assert.equal(a.concentration, 'bless', tag + ' errou: concentração anterior fica');
+      t.hp = t.maxHp = 500;
+      fixed(19);
+      r = applyIntent(s, { t: 'cast', id: a.id, targets: [t.id], spell: 'witch_bolt', level: 1 }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      assert.equal(a.concentration, 'witch_bolt', tag + ' acertou: troca a concentração');
+      crypto.getRandomValues = rng;
+      // curar quem está caído limpa as salvaguardas contra a morte
+      ({ s, a, t } = arena());
+      Object.assign(a, { hp: 0, conditions: ['inconsciente'], deathSaves: { ok: 1, fail: 2 } });
+      r = applyIntent(s, { t: 'dm.heal', id: a.id, amount: 5 }, dm);
+      assert.ok(r.ok, tag);
+      assert.ok(!('deathSaves' in a), tag + ' cura limpa');
+      Object.assign(a, { hp: 0, conditions: ['inconsciente'], deathSaves: { ok: 2, fail: 0 } });
+      r = applyIntent(s, { t: 'dm.rest', ids: [a.id], kind: 'long' }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      assert.ok(!('deathSaves' in a), tag + ' descanso limpa');
+      // todos caídos e estáveis: a vez não é anunciada como se alguém pudesse agir
+      ({ s, a, t } = arena());
+      const down = { hp: 0, conditions: ['inconsciente'], deathSaves: { ok: 3, fail: 0, stable: true } };
+      Object.assign(a, structuredClone(down)); Object.assign(t, structuredClone(down));
+      s.combat = { round: 1, turn: 0, order: [{ creatureId: a.id, initiative: 10, roll: 10 }, { creatureId: t.id, initiative: 5, roll: 5 }], movedSquares: 0, actionUsed: false, bonusUsed: false };
+      r = applyIntent(s, { t: 'dm.nextTurn' }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      assert.ok(!r.events.some((e) => e.k === 'turn'), tag + ' sem anúncio de vez');
+      assert.ok(s.log.some((l) => /Ninguém na iniciativa pode agir/.test(l.text)), tag + ' aviso ao mestre');
+      // Controlar Mortos-Vivos: alvo destruído ou em outra cena
+      ({ s, a, t } = arena());
+      a.classes = [{ id: 'paladin', sub: 'oathbreaker', level: 3 }];
+      t.x = a.x + 1; t.dead = true;
+      r = applyIntent(s, { t: 'act', id: a.id, act: 'control', target: t.id }, dm);
+      assert.match(r.error ?? '', /destruído/, tag + ' controle morto');
+      t.dead = false; t.sceneId = 'templo';
+      r = applyIntent(s, { t: 'act', id: a.id, act: 'control', target: t.id }, dm);
+      assert.match(r.error ?? '', /Escolha um morto-vivo/, tag + ' controle outra cena');
+      // cena nova com ambiente inválido
+      r = applyIntent(s, { t: 'dm.newScene', name: 'X', w: 10, h: 10, base: 'g', ambient: 'meio-dia' }, dm);
+      assert.equal(r.ok, false, tag + ' ambiente inválido');
+    }
+  } finally { crypto.getRandomValues = rng; }
+  console.log('Concentração ao errar, salvaguardas ao curar, todos estáveis, controle em alvo inválido e cena inválida OK');
+}

@@ -1,4 +1,4 @@
-import { channelUses, longShotFlanked } from '../rust/combat';
+import { channelUses } from '../rust/combat';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
@@ -425,9 +425,6 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
             const d = dist(c.x, c.y, t.x, t.y);
             // área a partir de você (cone, linha): o alvo só dá a direção
             const lane = check?.(t) ?? 'clear';
-            const long = step.kind === 'attack' && d > step.range && d <= step.longRange;
-            // tiro de longe em alvo flanqueado: rola normal (regra da casa)
-            const eased = long && longShotFlanked(g, c, t);
             const on = picked.includes(t.id);
             const hp = (isDm && !streaming) || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''} PV` : '';
             return (
@@ -438,7 +435,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
                   setPicked((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : p.length < max ? [...p, t.id] : p));
                 }}>
                 <span className="ab-l">{max > 1 ? (on ? '☑ ' : '☐ ') : ''}{t.id === c.id ? `${t.name} (você)` : t.name}</span>
-                <span className="ab-s">{m(d)}{lane !== 'clear' ? laneHint(lane) : eased ? ' · longe, mas flanqueado: rola normal' : long ? ' · desvantagem (longe)' : shadow && step.kind === 'attack' && d > step.longRange ? ' · Golpe Sombrio' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
+                <span className="ab-s">{m(d)}{lane !== 'clear' ? laneHint(lane) : shadow && step.kind === 'attack' && d > step.longRange ? ' · Golpe Sombrio' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
               </button>
             );
           })}

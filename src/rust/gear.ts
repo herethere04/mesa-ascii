@@ -156,7 +156,7 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
     if (plan.heal) {
       const r = roll(plan.heal), before = c.hp;
       c.hp = core.heal_hp(c.hp,c.maxHp,r.total);
-      if (c.hp>0) c.conditions = c.conditions.filter(x => x!=='inconsciente');
+      if (c.hp>0) { c.conditions = c.conditions.filter(x => x!=='inconsciente'); delete c.deathSaves; }
       fx.log(s,'system',c.name+' usou '+d.name+' e recuperou '+(c.hp-before)+' PV ('+r.text+').');
       events.push({ k:'dice', to:'all', who:c.name, id:c.id, label:d.name, value:r.total,
         detail:r.text, tone:'good', faces:r.dice, mod:r.mod, outcome:'heal' });

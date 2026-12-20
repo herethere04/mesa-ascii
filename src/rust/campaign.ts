@@ -84,6 +84,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
       a.tempHp = 0;
       a.tempBy = undefined;
       a.conditions = a.conditions.filter(x => x !== 'inconsciente');
+      delete a.deathSaves;
       if (spells) spells.used = spells.used.map(() => 0);
       a.used = {};
     }
@@ -103,6 +104,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
     if (p.revive) {
       c.conditions = c.conditions.filter(x => x !== 'inconsciente' && x !== 'morto');
       c.dead = false;
+      delete c.deathSaves;
     }
   }
   if (p.secret) fx.log(g,'secret',p.secret,{to:'dm'});

@@ -42,21 +42,25 @@ function write(list: CharEntry[]): boolean {
   }
 }
 
-/** Cria ou atualiza a entrada de uma ficha. */
-export function saveSheet(sheet: CharacterSheet): CharEntry {
+/** Cria ou atualiza a entrada de uma ficha. Devolve false se não coube no navegador. */
+export function saveSheet(sheet: CharacterSheet): boolean {
   const list = listChars();
   const old = list.find((c) => c.id === sheet.id);
   const entry: CharEntry = { ...old, id: sheet.id, name: sheet.name, classId: sheet.classId, createdAt: old?.createdAt ?? sheet.createdAt, sheet };
-  write(old ? list.map((c) => (c.id === sheet.id ? entry : c)) : [entry, ...list]);
-  return entry;
+  return write(old ? list.map((c) => (c.id === sheet.id ? entry : c)) : [entry, ...list]);
 }
 
-export function updateChar(id: string, patch: Partial<CharEntry>) {
-  write(listChars().map((c) => (c.id === id ? { ...c, ...patch } : c)));
+export function updateChar(id: string, patch: Partial<CharEntry>): boolean {
+  return write(listChars().map((c) => (c.id === id ? { ...c, ...patch } : c)));
 }
 
-export function deleteChar(id: string) {
-  write(listChars().filter((c) => c.id !== id));
+export function deleteChar(id: string): boolean {
+  return write(listChars().filter((c) => c.id !== id));
+}
+
+/** Preferências e marcas pequenas: sem espaço, só não ficam lembradas. */
+export function remember(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* armazenamento cheio */ }
 }
 
 const PREMADE_KEY = 'mesa-prontos-v1';
@@ -93,11 +97,11 @@ export function addPremades(force = false) {
   const retired = list.filter((char) => RETIRED_PREMADES.has(char.id));
   // Guarda as fichas de teste antigas para permitir recuperação de edições locais.
   if (retired.length && !localStorage.getItem(RETIRED_KEY)) {
-    localStorage.setItem(RETIRED_KEY, JSON.stringify(retired));
+    remember(RETIRED_KEY, JSON.stringify(retired));
   }
   if (add.length || retired.length) {
     write([...list.filter((char) => !RETIRED_PREMADES.has(char.id)), ...add]);
   }
-  localStorage.setItem(PREMADE_KEY, '1');
-  localStorage.setItem(OFFERED_KEY, JSON.stringify(PREMADE_SHEETS.map((s) => s.id)));
+  remember(PREMADE_KEY, '1');
+  remember(OFFERED_KEY, JSON.stringify(PREMADE_SHEETS.map((s) => s.id)));
 }

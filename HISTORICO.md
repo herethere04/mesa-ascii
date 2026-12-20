@@ -273,6 +273,15 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-20: segunda revisão de código
+- Magia de ataque com concentração que erra não derruba a concentração anterior (só troca ao acertar).
+- Modo streaming mostra "?" na CA ainda não revelada.
+- Ficha que não cabe no navegador: o criador fica aberto e avisa; preferências não quebram com armazenamento cheio.
+- Salvaguardas contra a morte somem ao curar, reviver e no descanso longo (também no caminho Rust).
+- Todos caídos e estáveis: a vez não é anunciada; o registro avisa e o mestre decide.
+- Removido o resto do alcance longo (checagem morta, dica na barra de Ações e `long_shot_flanked` no Rust).
+- Testes novos: concentração ao errar, salvaguardas ao curar, todos estáveis, Controlar Mortos-Vivos inválido, cena inválida.
+
 ### 2026-12-20: correções da revisão de código e movimento
 - **Saque**: só na mesma cena; jogador só pega de baú aberto ("Abra primeiro." / "Está trancado.") e de corpo
   só com a regra de saquear corpos ligada. O mestre põe qualquer item direto no baú, mesmo fechado.

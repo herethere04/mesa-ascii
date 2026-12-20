@@ -1,4 +1,4 @@
-import { advanceOrder, acSecret, dying, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, longShotFlanked, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, acSecret, dying, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
 import { controllerKey, takeControl } from './controle';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
@@ -501,6 +501,12 @@ function beginTurn(s: GameState, cb: CombatState, events: GameEvent[], curId?: s
     deathSave(s, started, events);
     if (started.dead) return; // saiu da ordem e a vez já passou
     if (started.hp <= 0) { nextTurn(s, events); return; }
+  }
+  // todos caídos e estáveis: a vez parou em quem não pode agir; avisa o mestre em vez de anunciar
+  if (started && !cb.order.some((o) => { const c = s.creatures[o.creatureId]; return c && !c.dead && (!c.conditions.includes('inconsciente') || dying(c)); })) {
+    log(s, 'combat', 'Ninguém na iniciativa pode agir: todos estão caídos e estáveis. O mestre decide (curar alguém ou encerrar o combate).');
+    events.push({ k: 'toast', to: 'dm', text: 'Ninguém pode agir: encerre o combate ou cure alguém.', tone: 'info' });
+    return;
   }
   announceTurn(s, events);
   // névoa mortal: quem começa o turno nela testa Constituição CD 20
@@ -1156,8 +1162,6 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (lane === 'interposed') disWhy.push('criatura na linha de ataque');
         // só ameaça quem atira um inimigo vizinho que pode agir (não conta caído inconsciente, paralisado...)
         const enemyAdjacent = rangedCrowded(s, a);
-        // alcance longo dá desvantagem, a não ser que o alvo esteja flanqueado (regra da casa)
-        if (dd > info.range && !longShotFlanked(s, a, t)) disWhy.push('alcance longo');
         if (enemyAdjacent) disWhy.push('inimigo adjacente');
       }
       if (t.conditions.includes('inconsciente')) advWhy.push('alvo inconsciente');
@@ -1673,7 +1677,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const r = roll(d.heal);
         const before = c.hp;
         c.hp = Math.min(c.maxHp, c.hp + r.total);
-        if (c.hp > 0) c.conditions = c.conditions.filter((x) => x !== 'inconsciente');
+        if (c.hp > 0) { c.conditions = c.conditions.filter((x) => x !== 'inconsciente'); delete c.deathSaves; }
         log(s, 'system', `${c.name} usou ${d.name} e recuperou ${c.hp - before} PV (${r.text}).`);
         events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: d.name, value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
         if (c.hp > before) events.push({ k: 'heal', id: c.id, amount: c.hp - before });
@@ -1809,7 +1813,9 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (useFree && !payLater) log(s, 'combat', `${c.name} usa o uso grátis de ${sp.name} (volta no descanso longo).`);
       if (s.rules.domainMagic !== false && DOMAIN_BLOCKED[sp.id]) log(s, 'combat', `⚠ ${sp.name} no domínio: ${DOMAIN_BLOCKED[sp.id]}.`);
       if (s.rules.domainMagic !== false && REVIVAL_SPELLS.includes(sp.id)) log(s, 'combat', `⚠ Quem estava morto havia 24 horas ou mais volta com uma loucura indefinida (o mestre rola).`);
-      if (sp.concentration) { endConcentration(s, c, `conjurou ${sp.name}`); c.concentration = sp.id; }
+      // magia de ataque: a concentração só troca se acertar (errou, a anterior continua)
+      const concentrate = () => { if (sp.concentration) { endConcentration(s, c, `conjurou ${sp.name}`); c.concentration = sp.id; } };
+      if (!payLater) concentrate();
       const stats = castingStats(c, sp);
       const first = victims.find((v) => v.id !== c.id);
       if (first) c.facing = Math.atan2(first.x - c.x, first.y - c.y);
@@ -1862,6 +1868,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           events.push({ k: 'miss', id: t.id });
           return { ok: true, events };
         }
+        if (payLater) concentrate();
         const expr = spellDamage(sp, c, L)!;
         const cm = critMode(s, crit);
         const rr = roll(expr, cm);
@@ -1929,7 +1936,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           const amount = Math.max(0, r.total + m);
           const before = t.hp;
           t.hp = Math.min(t.maxHp, t.hp + amount);
-          if (t.hp > 0) t.conditions = t.conditions.filter((x) => x !== 'inconsciente');
+          if (t.hp > 0) { t.conditions = t.conditions.filter((x) => x !== 'inconsciente'); delete t.deathSaves; }
           parts.push(`${t.name} +${t.hp - before} PV`);
           events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${sp.name} em ${t.name}`, value: amount, detail: `${r.text}${m ? ` ${fmtMod(m)}` : ''}`, tone: 'good', faces: r.dice, mod: r.mod + m, outcome: 'heal' });
           if (t.hp > before) events.push({ k: 'heal', id: t.id, amount: t.hp - before });
@@ -2007,6 +2014,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
             t.dead = false;
             t.hp = sp.id === 'resurrection' || sp.id === 'true_resurrection' ? t.maxHp : 1;
             t.conditions = t.conditions.filter((x) => x !== 'morto' && x !== 'inconsciente');
+            delete t.deathSaves;
             parts.push(`${t.name} volta à vida com ${t.hp} PV`);
             continue;
           }
@@ -2634,7 +2642,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const before = c.hp;
       c.hp = Math.min(c.maxHp, c.hp + intent.amount);
       if (c.hp > before) events.push({ k: 'heal', id: c.id, amount: c.hp - before });
-      if (c.hp > 0) { c.conditions = c.conditions.filter((x) => x !== 'inconsciente' && x !== 'morto'); c.dead = false; }
+      if (c.hp > 0) { c.conditions = c.conditions.filter((x) => x !== 'inconsciente' && x !== 'morto'); c.dead = false; delete c.deathSaves; }
       if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`);
       else log(s, 'secret', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`, { to: 'dm' });
       return { ok: true, events };
@@ -2659,6 +2667,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           // exaustão: um nível a menos por descanso longo (a da névoa não sai enquanto estiver nela)
           if (c.exhaustion && !c.inMist) c.exhaustion--;
           c.conditions = c.conditions.filter((x) => x !== 'inconsciente');
+          delete c.deathSaves;
           if (sc) sc.used = sc.used.map(() => 0);
           c.used = {};
         }
