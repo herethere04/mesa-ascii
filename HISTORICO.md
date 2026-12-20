@@ -267,7 +267,7 @@ transmite o novo `GameState` → todos re-renderizam.
 ### 2026-12-20: cartão do furto
 - Resultado do furto aparece para o ladrão num cartão no meio da tela (`src/ui/StealCard.tsx`, evento `steal`):
   ícone do item (ou moeda), quantidade e nome ("Roubou 2× Odre de Cerveja de Lasca sem ser notado"), e também
-  as falhas (ninguém percebeu / foi percebido: cartão vermelho, "o mestre decide o que acontece"). Some sozinho em 4,5 s ou com um clique. Substitui o aviso pequeno.
+  as falhas (ninguém percebeu / foi percebido: cartão vermelho; a reação fica com o mestre). Some sozinho em 4,5 s ou com um clique. Substitui o aviso pequeno.
 - `CLAUDE.md`: saiu a regra de delegar o envio ao Haiku (pedido do dono); o envio volta a ser feito direto.
 
 ### 2026-12-20: ataques só em Ações, alvos ao alcance e à vista

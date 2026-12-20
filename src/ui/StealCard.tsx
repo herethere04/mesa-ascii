@@ -44,7 +44,6 @@ export function StealCard() {
         {card.outcome === 'ok' && !coins && card.qty > 1 && <span className="steal-qty">{card.qty}</span>}
       </div>
       <div className="steal-text">{text}</div>
-      {card.outcome === 'noticed' && <div className="steal-note">O mestre decide o que acontece.</div>}
     </div>
   );
 }
