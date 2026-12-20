@@ -273,6 +273,11 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-20: vida e defesa escondidas no modo streaming
+- Menu do botão direito do mestre: no modo streaming, monstro mostra "❤ ?" (sem os botões de ajuste de vida).
+- Inventário (Vitalidade e Defesa) de monstro mostra "?" no modo streaming e para jogadores; CA revelada aparece.
+- Fora do modo streaming, o mestre vê tudo normal.
+
 ### 2026-12-20: limpeza da ponte Rust e checagem do .wasm
 - Removidas 7 declarações mortas em `src/rust/core.ts` e `spell_resource` do Rust; `main.tsx` checa o `.wasm` por `death_save`.
 - Teste novo: o `.wasm` precisa exportar toda função obrigatória declarada na ponte (o CI já roda `test:rust`).

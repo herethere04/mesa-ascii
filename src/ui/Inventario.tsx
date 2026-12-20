@@ -73,6 +73,8 @@ type Drag = { from: 'inv'; uid: string } | { from: 'slot'; slot: Slot };
 const isHand = (s: Slot) => s === 'mainHand' || s === 'offHand';
 
 export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl: boolean; canSee: boolean; isDm: boolean; rules: Rules }) {
+  // monstro visto por jogador ou na tela de transmissão: vida e defesa como "?"
+  const secret = !canSee && c.kind !== 'pc' && !c.ownerKey;
   const [cat, setCat] = useState<Cat>('all');
   const [sort, setSort] = useState<Sort>('tipo');
   const [sel, setSel] = useState<{ d: ItemDef; it: ItemInstance; slot?: Slot } | null>(null);
@@ -312,13 +314,13 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
             <div className="w3-gauge hp">
               <span className="w3-gl">Vitalidade</span>
               <span className="w3-gbar"><HpFill c={c} /></span>
-              <b>{c.hp}<span className="dim">/{c.maxHp}</span><TempHp c={c} /></b>
+              <b>{secret ? '?' : <>{c.hp}<span className="dim">/{c.maxHp}</span><TempHp c={c} /></>}</b>
               <span className="w3-gi">✚</span>
             </div>
             <div className="w3-gauge ac">
               <span className="w3-gl">Defesa</span>
-              <span className="w3-gbar"><i style={{ width: `${Math.min(100, (armorClass(c) / 25) * 100)}%` }} /></span>
-              <b>CA {armorClass(c)}</b>
+              <span className="w3-gbar"><i style={{ width: `${secret && !c.acKnown ? 0 : Math.min(100, (armorClass(c) / 25) * 100)}%` }} /></span>
+              <b>CA {secret && !c.acKnown ? '?' : armorClass(c)}</b>
               <span className="w3-gi">⛨</span>
             </div>
           </div>
