@@ -271,6 +271,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Os PV temporários ficam ligados ao efeito que os deu (`tempBy`): somem com o dano ou quando o efeito acaba
   (fim da magia, Dissipar Magia, concentração, descanso longo).
 - **Ajuda** agora dá +5 PV extras (temporários, +5 por nível acima do 2º) em vez de subir os PV máximos, a pedido do dono.
+- Correção: na barra sobre o personagem no 3D o dourado caía para baixo e à esquerda (o `Renderer` mostrava a barra
+  com `display: block`, que anulava o `flex`); agora fica no fim da barra.
 
 ### 2026-12-18: Controlar Mortos-Vivos
 - **Controlar Mortos-Vivos** (Quebrador de Juramento, Canalizar Divindade): em Ações → Outras ações, uma opção para cada

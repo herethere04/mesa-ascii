@@ -849,7 +849,7 @@ export class Renderer {
       v.label.classList.toggle('pc', c.kind === 'pc');
       // jogadores só veem a vida de personagens de jogadores; a dos monstros fica com o mestre
       const showBar = !c.dead && (this.view.showHp || v.inCombat) && (this.view.isDm || c.kind === 'pc' || !!c.ownerKey);
-      v.hpBar.style.display = showBar ? 'block' : 'none';
+      v.hpBar.style.display = showBar ? 'flex' : 'none';
       // vida e, no fim, a parte dourada dos PV temporários
       const [hpW, tempW] = hpParts(c.hp, c.maxHp, c.tempHp);
       (v.hpBar.children[0] as HTMLDivElement).style.width = `${hpW}%`;
