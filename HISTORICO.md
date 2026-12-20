@@ -250,6 +250,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem (substituída em 2026-12-17) | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-20 | Crítico padrão = dano máximo dos dados + rolagem normal; dados em dobro só como regra da casa | Pedido do dono: o crítico fica mais forte e previsível. Todos os dados do golpe seguem a mesma regra. |
 | 2026-12-20 | Ajuda dá PV temporários ligados à magia, não PV máximos | Pedido do dono: o +5 aparece separado (dourado) e some com o dano ou no fim da magia. Difere do livro de propósito. |
+| 2026-12-20 | Envio ao GitHub delegado ao Haiku com o texto já pronto | Pedido do dono para economizar: o trabalho braçal roda no modelo mais barato e o Opus não refaz a conferência. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
@@ -259,6 +260,10 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: envio feito pelo Haiku
+- Regra nova no `CLAUDE.md`: quando o dono pede para enviar, o Opus manda o texto pronto do histórico e do commit para um
+  subagente Haiku (esforço baixo), que roda o build, cola no `HISTORICO.md`, faz o commit e o push. Objetivo: gastar menos.
 
 ### 2026-12-20: crítico com dano máximo e PV temporários dourados
 - **Crítico (20 natural)**: o padrão agora é **dano máximo + rolagem**: cada dado de dano conta o valor máximo e soma com
