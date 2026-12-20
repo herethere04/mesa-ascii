@@ -22,6 +22,7 @@ import { buildContainer, buildCreature, buildProp, lookKey, type ContainerParts,
 import { ChestFx } from './chestfx';
 import { LIGHT_SOURCES } from '../game/vision';
 import { loading } from './loading';
+import { hpParts } from './hpbar';
 
 // Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> acabamento (post.ts) na tela.
 
@@ -849,7 +850,10 @@ export class Renderer {
       // jogadores só veem a vida de personagens de jogadores; a dos monstros fica com o mestre
       const showBar = !c.dead && (this.view.showHp || v.inCombat) && (this.view.isDm || c.kind === 'pc' || !!c.ownerKey);
       v.hpBar.style.display = showBar ? 'block' : 'none';
-      (v.hpBar.firstChild as HTMLDivElement).style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
+      // vida e, no fim, a parte dourada dos PV temporários
+      const [hpW, tempW] = hpParts(c.hp, c.maxHp, c.tempHp);
+      (v.hpBar.children[0] as HTMLDivElement).style.width = `${hpW}%`;
+      (v.hpBar.children[1] as HTMLDivElement).style.width = `${tempW}%`;
     }
     for (const [id, v] of this.views) if (!seen.has(id)) { this.removeView(v); this.views.delete(id); }
   }
@@ -888,7 +892,9 @@ export class Renderer {
     nm.textContent = c.name;
     const hp = document.createElement('div');
     hp.className = 'hpbar';
-    hp.appendChild(document.createElement('div'));
+    const temp = document.createElement('div');
+    temp.className = 'hp-temp';
+    hp.append(document.createElement('div'), temp);
     label.append(nm, hp);
     this.labelLayer.appendChild(label);
     return {

@@ -3,7 +3,7 @@ import type { Rules } from './types';
 // Regras padrão (SRD 5.2). O mestre pode trocar qualquer uma no painel "Regras da casa".
 export const DEFAULT_RULES: Rules = {
   diagonal: '5-5-5',
-  crit: 'doubleDice',
+  crit: 'maxPlusRoll',
   initiativeTies: 'dex',
   groupNpcInitiative: false,
   npcDieAtZero: true,
@@ -39,7 +39,7 @@ export interface RuleField {
 
 export const RULE_FIELDS: RuleField[] = [
   { path: 'diagonal', label: 'Movimento diagonal', help: '5-5-5: toda diagonal custa 1,5 m. 5-10-5: a cada duas diagonais, a segunda custa o dobro.', type: 'select', options: [['5-5-5', '5-5-5 (padrão 5e)'], ['5-10-5', '5-10-5 (alternado)']] },
-  { path: 'crit', label: 'Acerto crítico', help: 'Como o dano do 20 natural é calculado.', type: 'select', options: [['doubleDice', 'Rola os dados em dobro (padrão)'], ['maxPlusRoll', 'Dano máximo + rolagem']] },
+  { path: 'crit', label: 'Acerto crítico', help: 'Como o dano do 20 natural é calculado. Padrão: cada dado de dano conta o valor máximo e soma com uma rolagem normal dos mesmos dados (2d6 = 12 + 2d6). Regra da casa: rola os dados em dobro (2d6 vira 4d6).', type: 'select', options: [['maxPlusRoll', 'Dano máximo + rolagem (padrão)'], ['double', 'Rola os dados em dobro (regra da casa)']] },
   { path: 'initiativeTies', label: 'Empate na iniciativa', help: 'Quem age primeiro quando a iniciativa empata.', type: 'select', options: [['dex', 'Maior Destreza'], ['random', 'Aleatório']] },
   { path: 'groupNpcInitiative', label: 'Iniciativa em grupo p/ NPCs iguais', help: 'NPCs do mesmo tipo (ex.: 4 goblins) rolam uma iniciativa só.', type: 'bool' },
   { path: 'npcDieAtZero', label: 'NPC morre com 0 PV', help: 'Se desligado, o NPC fica inconsciente.', type: 'bool' },

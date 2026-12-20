@@ -82,6 +82,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
       for (const e of [...(a.effects ?? [])]) fx.dropEffect(a,e);
       a.hp = a.maxHp;
       a.tempHp = 0;
+      a.tempBy = undefined;
       a.conditions = a.conditions.filter(x => x !== 'inconsciente');
       if (spells) spells.used = spells.used.map(() => 0);
       a.used = {};

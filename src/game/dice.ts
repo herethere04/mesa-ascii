@@ -17,10 +17,14 @@ export function rnd(n: number): number {
   return (a[0] % n) + 1;
 }
 
-export function roll(expr: string, critDouble = false): RollResult {
+/** Crítico: `'max'` soma o máximo dos dados a uma rolagem normal; `'double'` (ou `true`) rola em dobro. */
+export type Crit = boolean | 'double' | 'max';
+
+export function roll(expr: string, crit: Crit = false): RollResult {
+  const mode = crit === 'max' ? 2 : crit ? 1 : 0;
   if (core) {
     upload(expr);
-    const count = core.dice_prepare(critDouble);
+    const count = core.dice_prepare(mode);
     if (count >= 0) {
       const entropy = crypto.getRandomValues(new Uint32Array(count));
       numbers(count).set(entropy);
@@ -40,10 +44,17 @@ export function roll(expr: string, critDouble = false): RollResult {
     const m = body.match(/^(\d*)d(\d+)(kh(\d+)|kl(\d+))?$/);
     if (m) {
       let count = m[1] ? parseInt(m[1], 10) : 1;
-      if (critDouble) count *= 2;
+      if (mode === 1) count *= 2;
+      count = Math.min(count, 100);
       const sides = parseInt(m[2], 10);
+      if (mode === 2) {
+        const keep = m[4] ?? m[5];
+        const top = (keep ? Math.min(parseInt(keep, 10), count) : count) * sides;
+        total += sign * top;
+        shown.push(`${sign < 0 ? '- ' : shown.length ? '+ ' : ''}máx ${top}`);
+      }
       const rs: number[] = [];
-      for (let i = 0; i < Math.min(count, 100); i++) rs.push(rnd(sides));
+      for (let i = 0; i < count; i++) rs.push(rnd(sides));
       let kept = rs;
       if (m[4]) kept = [...rs].sort((a, b) => b - a).slice(0, parseInt(m[4], 10));
       if (m[5]) kept = [...rs].sort((a, b) => a - b).slice(0, parseInt(m[5], 10));
@@ -70,16 +81,6 @@ export function d20(adv: 'adv' | 'dis' | null = null): { value: number; rolls: n
   if (!adv) return { value: a, rolls: [a] };
   const b = rnd(20);
   return { value: core ? core.choose_d20(a, b, adv === 'adv') : adv === 'adv' ? Math.max(a, b) : Math.min(a, b), rolls: [a, b] };
-}
-
-/** Valor máximo de uma expressão de dados (para crítico "máximo + rolagem"). */
-export function maxOf(expr: string): number {
-  let total = 0;
-  for (const part of expr.replace(/\s+/g, '').match(/[+-]?[^+-]+/g) ?? []) {
-    const m = part.replace(/^[+-]/, '').match(/^(\d*)d(\d+)$/);
-    if (m) total += (m[1] ? parseInt(m[1], 10) : 1) * parseInt(m[2], 10);
-  }
-  return total;
 }
 
 export const fmtMod = (n: number) => (n >= 0 ? `+${n}` : `${n}`);

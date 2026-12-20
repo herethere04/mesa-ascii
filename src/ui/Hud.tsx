@@ -1,3 +1,4 @@
+import { HpFill, TempHp } from './HpFill';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
@@ -468,7 +469,7 @@ export function InitiativeTable() {
                       {o.roll}{m >= 0 ? `+${m}` : m}{tied && seen ? <span className="tie"> DES {c.abilities.dex}</span> : null}
                     </td>
                     <td className="hp">{seen && (isDm || own || c.kind === 'pc')
-                      ? <span className="hpnum">{c.hp}/{c.maxHp}{c.tempHp ? `+${c.tempHp}` : ''}</span>
+                      ? <span className="hpnum">{c.hp}/{c.maxHp}<TempHp c={c} /></span>
                       : null}
                     </td>
                   </tr>
@@ -582,8 +583,8 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         <div className="hud-lvl">{c.stat ? `${c.className} · ND ${crLabel(c.stat.cr)}` : [c.raceName, c.className, `Nível ${c.level}`].filter(Boolean).join(' · ')}</div>
         <div className={`hud-hp ${pct <= 25 ? 'low' : ''}`}>
           <Heart />
-          <span className="hud-hpbar"><i style={{ width: `${pct}%` }} /></span>
-          <span className="hud-hpn">{c.hp} / {c.maxHp}{c.tempHp ? <em title="PV temporários"> +{c.tempHp}</em> : null}</span>
+          <span className="hud-hpbar"><HpFill c={c} /></span>
+          <span className="hud-hpn">{c.hp} / {c.maxHp}<TempHp c={c} /></span>
         </div>
         <div className="hud-chips">
           <span title="Classe de Armadura">CA <b>{armorClass(c)}</b></span>
@@ -743,7 +744,7 @@ export function ContextMenu() {
       {t && isDm && (
         // vida no topo, sempre à vista (antes ficava no fim da lista e saía da tela)
         <div className="ctx-hp">
-          <span className="ctx-hpv">❤ {t.hp}/{t.maxHp}</span>
+          <span className="ctx-hpv">❤ {t.hp}/{t.maxHp}<TempHp c={t} /></span>
           {[-5, -1, 1, 5].map((n) => <button key={n} className={n < 0 ? 'minus' : 'plus'} onClick={() => send({ t: 'dm.heal', id: t.id, amount: n })}>{n > 0 ? `+${n}` : `−${-n}`}</button>)}
           <button className="plus" disabled={t.hp >= t.maxHp} onClick={() => send({ t: 'dm.heal', id: t.id, amount: t.maxHp })} title="curar tudo">cheio</button>
         </div>

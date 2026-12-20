@@ -5,6 +5,8 @@ use std::cell::RefCell;
 #[derive(Debug)]
 enum Term {
     Number(f64),
+    /// Parte fixa do crítico "máximo + rolagem": o valor máximo dos dados do termo seguinte.
+    Max(f64),
     Dice {
         sign: f64,
         count: usize,
@@ -17,7 +19,8 @@ thread_local! {
     static TERMS: RefCell<Vec<Term>>=const {RefCell::new(Vec::new())};
 }
 
-fn parse(expr: &str, critical: bool) -> Option<Vec<Term>> {
+/// Modo do crítico: 0 sem crítico, 1 dados em dobro, 2 máximo dos dados + rolagem normal.
+fn parse(expr: &str, critical: u32) -> Option<Vec<Term>> {
     let mut terms = vec![];
     let clean: String = expr
         .chars()
@@ -50,7 +53,7 @@ fn parse(expr: &str, critical: bool) -> Option<Vec<Term>> {
             } else {
                 count.parse::<usize>().ok()?
             };
-            let count = count.min(100) * (if critical { 2 } else { 1 });
+            let count = count.min(100) * (if critical == 1 { 2 } else { 1 });
             let (sides, keep) = if let Some((s, k)) = rest.split_once("kh") {
                 (s, Some((true, k.parse::<usize>().ok()?)))
             } else if let Some((s, k)) = rest.split_once("kl") {
@@ -62,9 +65,14 @@ fn parse(expr: &str, critical: bool) -> Option<Vec<Term>> {
             if sides == 0 {
                 return None;
             }
+            let count = count.min(100);
+            if critical == 2 {
+                let kept = keep.map_or(count, |(_, k)| k.min(count));
+                terms.push(Term::Max(sign * (kept as u32 * sides) as f64));
+            }
             terms.push(Term::Dice {
                 sign,
-                count: count.min(100),
+                count,
                 sides,
                 keep,
             });
@@ -81,7 +89,7 @@ fn parse(expr: &str, critical: bool) -> Option<Vec<Term>> {
 // O navegador fornece a entropia. A expressão determina exatamente quantos
 // valores são consumidos, inclusive para dados descartados e críticos.
 #[no_mangle]
-pub extern "C" fn dice_prepare(critical: bool) -> i32 {
+pub extern "C" fn dice_prepare(critical: u32) -> i32 {
     crate::session::WIRE.with(|w| {
         let data = w.borrow();
         let Some(terms) = std::str::from_utf8(&data)
@@ -93,7 +101,7 @@ pub extern "C" fn dice_prepare(critical: bool) -> i32 {
         let count: usize = terms
             .iter()
             .map(|term| match term {
-                Term::Number(_) => 0,
+                Term::Number(_) | Term::Max(_) => 0,
                 Term::Dice { count, .. } => *count,
             })
             .sum();
@@ -118,7 +126,7 @@ pub extern "C" fn dice_result() -> usize {
                 let mut inputs = data.iter();
                 for term in pending.borrow().iter() {
                     let sign = match term {
-                        Term::Number(n) => *n,
+                        Term::Number(n) | Term::Max(n) => *n,
                         Term::Dice { sign, .. } => *sign,
                     };
                     if !shown.is_empty() {
@@ -134,6 +142,10 @@ pub extern "C" fn dice_result() -> usize {
                             total += n;
                             modifier += n;
                             shown.push_str(&n.abs().to_string());
+                        }
+                        Term::Max(n) => {
+                            total += n;
+                            shown.push_str(&format!("máx {}", n.abs()));
                         }
                         Term::Dice {
                             sign,
@@ -182,7 +194,7 @@ mod tests {
     #[test]
     fn count_and_keep() {
         assert!(matches!(
-            parse("4d6kh3", true).unwrap()[0],
+            parse("4d6kh3", 1).unwrap()[0],
             Term::Dice {
                 count: 8,
                 keep: Some((true, 3)),
@@ -190,9 +202,18 @@ mod tests {
             }
         ));
         assert!(matches!(
-            parse("75d10", true).unwrap()[0],
+            parse("75d10", 1).unwrap()[0],
             Term::Dice { count: 100, .. }
         ));
-        assert!(parse("1d0", false).is_none());
+        assert!(parse("1d0", 0).is_none());
+    }
+    #[test]
+    fn maximo_mais_rolagem() {
+        let t = parse("2d6+1d8kh1-1d4", 2).unwrap();
+        assert!(matches!(t[0], Term::Max(n) if n == 12.));
+        assert!(matches!(t[1], Term::Dice { count: 2, .. }));
+        assert!(matches!(t[2], Term::Max(n) if n == 8.));
+        assert!(matches!(t[4], Term::Max(n) if n == -4.));
+        assert!(matches!(parse("3d6", 0).unwrap()[..], [Term::Dice { count: 3, .. }]));
     }
 }

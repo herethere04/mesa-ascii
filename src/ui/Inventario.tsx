@@ -1,3 +1,4 @@
+import { HpFill, TempHp } from './HpFill';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
 import { weaponProficient } from '../game/armas';
 import { send } from '../net/session';
@@ -309,8 +310,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
           <div className="w3-gauges">
             <div className="w3-gauge hp">
               <span className="w3-gl">Vitalidade</span>
-              <span className="w3-gbar"><i style={{ width: `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%` }} /></span>
-              <b>{c.hp}<span className="dim">/{c.maxHp}</span>{c.tempHp ? <span className="gold"> +{c.tempHp}</span> : null}</b>
+              <span className="w3-gbar"><HpFill c={c} /></span>
+              <b>{c.hp}<span className="dim">/{c.maxHp}</span><TempHp c={c} /></b>
               <span className="w3-gi">✚</span>
             </div>
             <div className="w3-gauge ac">

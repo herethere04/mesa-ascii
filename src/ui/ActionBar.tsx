@@ -392,7 +392,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
             const blocked = lane === 'blocked';
             const long = step.kind === 'attack' && d > step.range && d <= step.longRange;
             const on = picked.includes(t.id);
-            const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp} PV` : '';
+            const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''} PV` : '';
             return (
               <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''} ${far || blocked ? 'off' : ''}`} disabled={far || blocked}
                 onMouseEnter={() => renderer.focus(t.x, t.y)}

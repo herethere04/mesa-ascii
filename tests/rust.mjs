@@ -271,7 +271,7 @@ try {
   };
   Date.now = () => 987654321;
   for (const expr of ['d20', '4d6kh3', '3d6kl2+4', '2d8 - 1d4 + 3', '1D10+5', '-3', '5', '', '150d4', '2d6+1d4-1', '-d6+4', '2d10kh0']) {
-    for (const crit of [true,false]) compare(() => {
+    for (const crit of [true,false,'max']) compare(() => {
       cursor = 0;
       return engine.roll(expr,crit);
     },expr + ' crítico ' + crit);

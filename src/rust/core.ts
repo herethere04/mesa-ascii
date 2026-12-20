@@ -53,7 +53,7 @@ interface Core {
   earth_step(now: number): number;
   earth_clear(): void;
   hit_cast(n: number): number;
-  dice_prepare(critical: boolean): number;
+  dice_prepare(critical: number): number;
   dice_result(): number;
   choose_d20(a: number, b: number, adv: boolean): number;
   action(dm: boolean): number;

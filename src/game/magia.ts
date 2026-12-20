@@ -201,11 +201,11 @@ export function maxTargets(sp: SpellDef, slot: number): number {
 export type SpellKind = 'attack' | 'save' | 'heal' | 'auto' | 'buff' | 'light' | 'effect' | 'teleport' | 'utility';
 
 /** Magias de efeito que o motor aplica de verdade (o resto vai para o registro e o mestre decide). */
-export const BUFFS: Record<string, { ac?: number; d4?: 1 | -1; hp?: number; cond?: string; ttlStart?: boolean; self?: boolean }> = {
+export const BUFFS: Record<string, { ac?: number; d4?: 1 | -1; temp?: number; cond?: string; ttlStart?: boolean; self?: boolean }> = {
   shield_of_faith: { ac: 2, cond: 'Escudo da Fé' },
   shield: { ac: 5, cond: 'Escudo Arcano', ttlStart: true, self: true },
   bless: { d4: 1, cond: 'abençoado' },
-  aid: { hp: 5, cond: 'Ajuda' },
+  aid: { temp: 5, cond: 'Ajuda' },
   mage_armor: { ac: 3, cond: 'Armadura Arcana' },
   // proteções em aliados: quem tenta atacar faz o teste (o mestre rola quando acontecer)
   sanctuary: { cond: 'Santuário' },

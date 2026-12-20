@@ -248,6 +248,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-17 | HUD com moldura vazia e peças separadas (abas, X, voltar, ícones redondos) | Cada peça é uma imagem própria em `src/assets/hud/`; o React decide quais abas aparecem (sem Magias para quem não conjura). Substitui as molduras com as abas pintadas. |
 | 2026-12-17 | Condições e efeitos no lugar das mãos no HUD | O que está nas mãos já aparece em Ataque e no inventário; o estado do personagem (medo, veneno, concentração) importa mais durante o turno. |
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem (substituída em 2026-12-17) | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
+| 2026-12-20 | Crítico padrão = dano máximo dos dados + rolagem normal; dados em dobro só como regra da casa | Pedido do dono: o crítico fica mais forte e previsível. Todos os dados do golpe seguem a mesma regra. |
+| 2026-12-20 | Ajuda dá PV temporários ligados à magia, não PV máximos | Pedido do dono: o +5 aparece separado (dourado) e some com o dano ou no fim da magia. Difere do livro de propósito. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
@@ -257,6 +259,18 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: crítico com dano máximo e PV temporários dourados
+- **Crítico (20 natural)**: o padrão agora é **dano máximo + rolagem**: cada dado de dano conta o valor máximo e soma com
+  uma rolagem normal dos mesmos dados (2d6 = 12 + 2d6); o modificador entra uma vez. Vale para todos os dados do golpe
+  (arma, Destruição Divina, arma mágica, Bispo/Rainha, "+2d6 de fogo" dos monstros) e para os ataques de magia.
+  Rolar os dados em dobro virou **regra da casa** (`crit: 'double'`). Mesas salvas com o padrão antigo (`doubleDice`) passam
+  sozinhas para o novo. A regra fica no Rust (`dice_prepare` com o modo 2 em `rust/src/dice.rs`); o TS acompanha.
+- **PV temporários discriminados**: parte dourada no fim de toda barra de vida (3D, HUD, ficha, inventário, janela do
+  personagem) e "+N" dourado depois dos PV (`src/ui/HpFill.tsx`, `src/render/hpbar.ts`).
+- Os PV temporários ficam ligados ao efeito que os deu (`tempBy`): somem com o dano ou quando o efeito acaba
+  (fim da magia, Dissipar Magia, concentração, descanso longo).
+- **Ajuda** agora dá +5 PV extras (temporários, +5 por nível acima do 2º) em vez de subir os PV máximos, a pedido do dono.
 
 ### 2026-12-18: Controlar Mortos-Vivos
 - **Controlar Mortos-Vivos** (Quebrador de Juramento, Canalizar Divindade): em Ações → Outras ações, uma opção para cada

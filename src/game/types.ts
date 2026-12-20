@@ -169,6 +169,8 @@ export interface Creature {
   effects?: Effect[];
   /** Pontos de vida temporários (somem primeiro quando leva dano; não se somam). */
   tempHp?: number;
+  /** Magia ou efeito (id em `effects`) que deu os PV temporários: eles somem quando o efeito acaba. */
+  tempBy?: string;
   /** Raça ou linhagem da ficha (dhampir tem a Mordida Vampírica). */
   raceId?: string;
   /** Tipo de criatura quando não é Humanoide (Hexblood: Fada). */
@@ -342,7 +344,8 @@ export interface CombatState {
 
 export interface Rules {
   diagonal: '5-5-5' | '5-10-5';
-  crit: 'doubleDice' | 'maxPlusRoll';
+  /** `maxPlusRoll`: máximo dos dados + rolagem (padrão); `double`: dados em dobro (regra da casa). */
+  crit: 'maxPlusRoll' | 'double';
   initiativeTies: 'dex' | 'random';
   groupNpcInitiative: boolean;
   npcDieAtZero: boolean;

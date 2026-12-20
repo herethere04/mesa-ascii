@@ -1088,7 +1088,7 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .fa-big > div { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .fa-big b { font-size: 22px; font-weight: normal; line-height: 1.1; }
 .fa-big b small { font-size: 14px; color: var(--ink2); }
-.fa-big b em { font-size: 14px; color: #3d6a2a; font-style: normal; }
+.fa-big b em { font-size: 14px; color: #8a6410; font-style: normal; }
 .fa-big span { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink2); }
 .fa-big .ui-ic { width: 34px; height: 34px; filter: drop-shadow(0 1px 1px rgba(40, 20, 5, 0.45)); }
 .fa-hpbar { height: 4px; margin-top: 4px; background: rgba(60, 30, 10, 0.2); }
@@ -1402,3 +1402,13 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .dicestage .dm-fill.after { transition: width 0.55s ease-in-out, background 0.3s; }
 @keyframes dpostin { from { opacity: 0; transform: translateY(-8px) scale(1.3); } to { opacity: 1; transform: none; } }
 @keyframes dpostdrop { 0% { transform: scale(1.35); color: #ff8a70; } 100% { transform: none; } }
+
+/* PV temporários: a parte dourada no fim da barra de vida e o "+N" dourado depois do número */
+.hpbar, .hud-hpbar, .fa-hpbar, .w3-gbar, .w3-hpline { display: flex; }
+.hpbar > div, .hud-hpbar i, .fa-hpbar i, .w3-gbar i, .w3-hpline i { flex-shrink: 0; }
+.hpbar > .hp-temp, .hud-hpbar .hp-temp, .fa-hpbar .hp-temp, .w3-gbar .hp-temp, .w3-hpline .hp-temp {
+  background: linear-gradient(180deg, #ffe9a0 0%, #e0b23c 50%, #9a6e12 100%);
+  box-shadow: 0 0 6px rgba(240, 196, 80, 0.7), inset 0 1px 0 rgba(255, 245, 210, 0.6);
+  animation: none; transition: width 0.3s;
+}
+.hp-plus { font-style: normal; color: var(--gold); }

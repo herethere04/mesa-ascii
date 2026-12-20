@@ -1,3 +1,4 @@
+import { HpFill, TempHp } from './HpFill';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ui, useStore } from '../store';
 import { useGame, useIsDm } from './hooks';
@@ -81,8 +82,8 @@ export function SheetModal() {
         </div>
         <div className="w3-top-r">
           <span className="w3-lvl">{c.stat ? 'ND' : 'Nível'}</span> <b>{c.stat ? crLabel(c.stat.cr) : c.level}</b>
-          <div className="w3-hpline"><i style={{ width: `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%` }} /></div>
-          <div className="small">{c.hp}/{c.maxHp} PV</div>
+          <div className="w3-hpline"><HpFill c={c} /></div>
+          <div className="small">{c.hp}/{c.maxHp}<TempHp c={c} /> PV</div>
         </div>
       </div>
       <div className="w3-body">

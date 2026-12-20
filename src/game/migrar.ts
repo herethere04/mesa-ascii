@@ -22,6 +22,9 @@ function guessWeaponProfs(c: Creature): string[] | undefined {
 }
 
 export function migrateState(g: GameState) {
+  // o crítico em dobro era o padrão antigo ('doubleDice'); agora o padrão é máximo + rolagem
+  // e o dobro virou regra da casa com outro nome, para não confundir com a escolha antiga
+  if (g.rules && (g.rules.crit as string) === 'doubleDice') g.rules.crit = 'maxPlusRoll';
   if (core?.persistence) {
     // Mantém as referências originais dos itens e das criaturas na mesa.
     const pending = Object.values(g.creatures).filter(c =>

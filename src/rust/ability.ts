@@ -127,8 +127,9 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
     if (p.disengage) cb.disengaged = true;
   }
   if (p.hp !== undefined) { c.hp = p.hp; (c.used ??= {}).secondWind = 1; }
-  if (p.temp !== undefined) c.tempHp = p.temp;
+  // o efeito entra antes: trocar a Forma do Pavor antiga não pode apagar os PV novos
   if (p.effect) fx.addEffect(c,p.effect);
+  if (p.temp !== undefined && p.temp !== c.tempHp) { c.tempHp = p.temp; c.tempBy = p.effect?.spell; }
   if (p.dread !== undefined) {
     (c.used ??= {}).dread = p.dread;
     c.conditions = c.conditions.filter(x => x !== 'amedrontado');

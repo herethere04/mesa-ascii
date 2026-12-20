@@ -9,7 +9,7 @@ import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, Game
 import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid } from './items';
 import { dualWielder, weaponProficient } from './armas';
-import { d20, fmtMod, maxOf, rnd, roll } from './dice';
+import { d20, fmtMod, rnd, roll, type Crit } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
 import { monsterToCreature, splitDamage } from './dnd/monstros';
@@ -156,7 +156,18 @@ function dropEffect(t: Creature, e: Effect) {
   t.effects = (t.effects ?? []).filter((x) => x !== e);
   if (e.control) t.hostile = !!e.wasHostile;
   if (e.cond && !t.effects.some((x) => x.cond === e.cond)) t.conditions = t.conditions.filter((x) => x !== e.cond);
+  // Ajuda de mesas antigas, que ainda subia os PV máximos
   if (e.hp) { t.maxHp -= e.hp; t.hp = Math.min(t.hp, t.maxHp); }
+  // os PV extras que vieram deste efeito acabam com ele
+  if (t.tempBy && t.tempBy === e.spell) { t.tempHp = 0; t.tempBy = undefined; }
+}
+
+/** PV temporários não se somam: fica o maior. `by` liga os PV ao efeito que os deu (somem com ele). */
+function giveTemp(t: Creature, v: number, by?: string): boolean {
+  if (v <= (t.tempHp ?? 0)) return false;
+  t.tempHp = v;
+  t.tempBy = by;
+  return true;
 }
 
 function addEffect(t: Creature, e: Effect) {
@@ -207,6 +218,9 @@ const stressPen = (s: GameState, c: Creature) => (s.rules.stress !== false ? c.s
 
 const isUndead = (t: Creature) => /morto-vivo/i.test(t.stat?.type ?? '');
 /** Combate com Armas Grandes: os dados que caíram 1 ou 2 rolam de novo uma vez (decidido no Rust). */
+/** Como o crítico rola o dano: máximo dos dados + rolagem normal (padrão) ou dados em dobro (regra da casa). */
+const critMode = (s: GameState, crit: boolean): Crit => (!crit ? false : s.rules.crit === 'double' ? 'double' : 'max');
+
 function rerollLow(rr: ReturnType<typeof roll>, label: string): ReturnType<typeof roll> {
   const again = greatWeaponReroll(rr.dice.map((d) => d.value), true);
   if (!again.some(Boolean)) return rr;
@@ -218,7 +232,9 @@ function rerollLow(rr: ReturnType<typeof roll>, label: string): ReturnType<typeo
     return { ...d, value: v };
   });
   const total = rr.total + dice.reduce((n, d, i) => n + d.value - rr.dice[i].value, 0);
-  return { ...rr, dice, rolls: dice.map((d) => d.value), total, text: `${label} = [${shown.join(', ')}] = ${total} (Armas Grandes)` };
+  // parte fixa do crítico "máximo + rolagem" (o que não é dado nem modificador)
+  const top = rr.total - rr.mod - rr.dice.reduce((n, d) => n + d.value, 0);
+  return { ...rr, dice, rolls: dice.map((d) => d.value), total, text: `${label} = ${top ? `máx ${top} + ` : ''}[${shown.join(', ')}] = ${total} (Armas Grandes)` };
 }
 
 const isFiend = (t: Creature) => /ínfero|infero|demônio|diabo/i.test(t.stat?.type ?? '');
@@ -520,6 +536,7 @@ function damage(s: GameState, target: Creature, amount: number, events: GameEven
   }
   if (soak) {
     target.tempHp = temp;
+    if (!temp) target.tempBy = undefined;
     log(s, 'combat', `${target.name} perde ${soak} PV temporários${temp ? ` (restam ${temp})` : ''}.`);
     if (amount <= 0) { events.push({ k:'hit', id:target.id, amount:0, crit }); return; }
   }
@@ -1086,24 +1103,19 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       // o bônus fixo aparece separado: atributo, +10 do golpe poderoso e a Aura de Ódio
       const extraFlat = (power ? 10 : 0) + hate;
       const modTxt = info.dmgMod && extraFlat ? `${fmtMod(info.dmgMod - extraFlat)}${power ? ' +10 golpe poderoso' : ''}${hate > 0 ? ` +${hate} Aura de Ódio` : ''}` : fmtMod(info.dmgMod);
+      // crítico: todos os dados do golpe (arma, extras, Destruição Divina) seguem a mesma regra
+      const cm = critMode(s, crit);
       // Combate com Armas Grandes: arma corpo a corpo de duas mãos rola de novo 1 e 2
       // (a mesa ainda não tem o uso de arma versátil com as duas mãos)
       const gwf = meleeWeapon && !offhand && !!a.styles?.includes('Combate com Armas Grandes') && !!wpn?.props?.includes('twoHanded');
-      if (crit && s.rules.crit === 'maxPlusRoll') {
-        const rr = gwf ? rerollLow(roll(info.damage), info.damage) : roll(info.damage);
-        dmgTotal = maxOf(info.damage) + rr.total + info.dmgMod;
-        dmgText = `máx ${maxOf(info.damage)} + ${rr.text} ${modTxt}`;
-        faces.push(...rr.dice);
-      } else {
-        const rr = gwf ? rerollLow(roll(info.damage, crit), info.damage + (crit ? ' (crítico)' : '')) : roll(info.damage, crit);
-        dmgTotal = rr.total + info.dmgMod;
-        dmgText = `${rr.text} ${modTxt}`;
-        faces.push(...rr.dice);
-      }
+      const rr = gwf ? rerollLow(roll(info.damage, cm), info.damage + (crit ? ' (crítico)' : '')) : roll(info.damage, cm);
+      dmgTotal = rr.total + info.dmgMod;
+      dmgText = `${rr.text} ${modTxt}`;
+      faces.push(...rr.dice);
       // arma mágica: dano extra (Espada Solar contra mortos-vivos, Fêmur contra ínferos e mortos-vivos)
       const xd = wpnMagic ? wpn?.extraDamage : undefined;
       if (xd && (!xd.vs || isUndead(t) || (xd.vs === 'undeadFiend' && isFiend(t)))) {
-        const rr = roll(xd.dice, crit);
+        const rr = roll(xd.dice, cm);
         dmgTotal += rr.total;
         dmgText += ` + ${rr.text} ${xd.type}`;
         faces.push(...rr.dice);
@@ -1112,7 +1124,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const fh = (a.effects ?? []).find((e) => e.firstHit);
       const ownTurn = !!s.combat && isTurnOf(s, a.id) && !reaction;
       if (fh && (!s.combat || (ownTurn && !s.combat.firstHitDone))) {
-        const rr = roll(fh.firstHit!, crit);
+        const rr = roll(fh.firstHit!, cm);
         dmgTotal += rr.total;
         dmgText += ` + ${rr.text} (${fh.name})`;
         faces.push(...rr.dice);
@@ -1132,7 +1144,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const sc = a.spellcasting!, i = (intent.smite ?? 1) - 1;
         if (smitePay === 2) sc.used[i] = (sc.used[i] ?? 0) + 1;
         if (smitePay === 3) { const u = sc.pactUsed ??= []; u[i] = (u[i] ?? 0) + 1; }
-        const rr = gwf ? rerollLow(roll(`${holy}d8`, crit), `${holy}d8${crit ? ' (crítico)' : ''}`) : roll(`${holy}d8`, crit);
+        const rr = gwf ? rerollLow(roll(`${holy}d8`, cm), `${holy}d8${crit ? ' (crítico)' : ''}`) : roll(`${holy}d8`, cm);
         faces.push(...rr.dice);
         const [amt, note] = adjust(rr.total, 'radiante');
         if (note) notes.push(`${why(note)} (radiante)`);
@@ -1153,7 +1165,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         return { ok, text: `teste de ${sv[2]} ${r.value}${fmtMod(bonus)} = ${total} vs CD ${sv[1]}: ${ok ? 'passou' : 'falhou'}` };
       })() : null;
       if (ex) {
-        const rr = roll(ex[1], crit);
+        const rr = roll(ex[1], cm);
         faces.push(...rr.dice);
         let raw = Math.max(0, rr.total), saveNote = '';
         if (save) {
@@ -1200,7 +1212,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       // Lança Sanguinária: derrubar alguém dá PV temporários
       if (wpnMagic && wpn?.killTempHp && !info.ranged && t.hp <= 0) {
         const rr = roll(wpn.killTempHp);
-        if (rr.total > (a.tempHp ?? 0)) a.tempHp = rr.total;
+        giveTemp(a, rr.total);
         log(s, 'combat', `${wpn.name}: ${a.name} ganha ${rr.total} PV temporários (${rr.text}).`);
       }
       // Forma do Pavor: uma vez por turno, quem é atingido testa Sabedoria ou fica amedrontado
@@ -1676,7 +1688,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           return { ok: true, events };
         }
         const expr = spellDamage(sp, c, L)!;
-        const rr = roll(expr, crit);
+        const rr = roll(expr, critMode(s, crit));
         // Arma Espiritual e afins: dano + modificador de conjuração
         const dm = healAddsMod(sp) ? mod(abilityScore(c, stats.ability as Ability)) : 0;
         if (dm) { rr.total += dm; rr.text += ` ${fmtMod(dm)}`; }
@@ -1772,9 +1784,10 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         const B = BUFFS[sp.id];
         const extra = Math.max(0, L - sp.level);
         for (const t of victims) {
-          addEffect(t, { spell: sp.id, name: sp.name, by: c.id, conc, ac: B.ac, d4: B.d4, hp: B.hp ? B.hp * (1 + extra) : undefined, cond: B.cond, ttlStart: B.ttlStart });
+          addEffect(t, { spell: sp.id, name: sp.name, by: c.id, conc, ac: B.ac, d4: B.d4, cond: B.cond, ttlStart: B.ttlStart });
+          if (B.temp) giveTemp(t, B.temp * (1 + extra), sp.id);
         }
-        log(s, 'combat', `${head}${mode === 'self' ? '' : ''}: ${[B.ac ? `+${B.ac} CA` : '', B.d4 ? '+1d4 em ataques e resistências' : '', B.hp ? `+${B.hp * (1 + extra)} PV máximos` : ''].filter(Boolean).join(', ')}${conc ? ' (concentração)' : ''}.`);
+        log(s, 'combat', `${head}${mode === 'self' ? '' : ''}: ${[B.ac ? `+${B.ac} CA` : '', B.d4 ? '+1d4 em ataques e resistências' : '', B.temp ? `+${B.temp * (1 + extra)} PV extras (somem com o dano ou no fim da magia)` : ''].filter(Boolean).join(', ')}${conc ? ' (concentração)' : ''}.`);
         events.push({ k: 'toast', to: 'all', text: `${c.name} conjura ${sp.name}`, tone: 'good' });
         return { ok: true, events };
       }
@@ -1864,8 +1877,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           if (E.temp) {
             const r = roll(E.temp);
             const v = r.total + (E.tempPer ?? 0) * extra;
-            if (v > (t.tempHp ?? 0)) t.tempHp = v;
-            parts.push(`${t.name} ganha ${v} PV temporários`);
+            parts.push(giveTemp(t, v, sp.id) ? `${t.name} ganha ${v} PV temporários` : `${t.name} fica com os ${t.tempHp} PV temporários que já tinha`);
           }
         }
         log(s, 'combat', `${head}${parts.length ? `: ${parts.join('; ')}` : ''}${conc ? ' (concentração)' : ''}.`);
@@ -1950,8 +1962,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         case 'dread': {
           (c.used ??= {}).dread = (c.used.dread ?? 0) + 1;
           const r = roll(`1d10+${undeadLv}`);
-          if (r.total > (c.tempHp ?? 0)) c.tempHp = r.total;
           addEffect(c, { spell: 'dread', name: 'Forma do Pavor', by: c.id, dread: true, cond: 'forma do pavor', ttlEnds: 10 });
+          giveTemp(c, r.total, 'dread');
           c.conditions = c.conditions.filter((x) => x !== 'amedrontado');
           log(s, 'combat', `💀 ${c.name} assume a Forma do Pavor (1 minuto): ${r.total} PV temporários (${r.text}), imune a medo e, uma vez por turno, quem for atingido testa Sabedoria ou fica amedrontado. (${c.prof - c.used.dread} uso(s) até o descanso longo.)`);
           events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: 'Forma do Pavor: PV temporários', value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
@@ -2050,8 +2062,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       let tempTxt = '';
       if (def.temp) {
         const r = roll(def.temp);
-        if (r.total > (t.tempHp ?? 0)) t.tempHp = r.total;
-        tempTxt = ` Ganha ${r.total} PV temporários (${r.text})${t.tempHp !== r.total ? ', mas fica com os que já tinha, que eram mais' : ''}.`;
+        const got = giveTemp(t, r.total, 'promo');
+        tempTxt = ` Ganha ${r.total} PV temporários (${r.text})${got ? '' : ', mas fica com os que já tinha, que eram mais'}.`;
         events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${def.name}: PV temporários de ${t.name}`, value: r.total, detail: r.text, tone: 'good', faces: r.dice, mod: r.mod, outcome: 'heal' });
       }
       const spTxt = sp ? ` Especial: ${sp === 'rook' ? '+2 na CA' : sp === 'knight' ? (piece === 'queen' ? 'um salto de até 3 m' : 'um salto em L') : 'vantagem no 1º ataque de cada turno'}.` : '';
@@ -2475,6 +2487,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           for (const e of [...(c.effects ?? [])]) dropEffect(c, e);
           c.hp = c.maxHp;
           c.tempHp = 0;
+          c.tempBy = undefined;
           // exaustão: um nível a menos por descanso longo (a da névoa não sai enquanto estiver nela)
           if (c.exhaustion && !c.inMist) c.exhaustion--;
           c.conditions = c.conditions.filter((x) => x !== 'inconsciente');

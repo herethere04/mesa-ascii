@@ -1,3 +1,4 @@
+import { HpFill, TempHp } from './HpFill';
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { send } from '../net/session';
@@ -65,7 +66,6 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
   const gift = c.darkGift ? DARK_GIFT[c.darkGift] : undefined;
   const horror = (c.stress ?? 0) > 0 || (c.exhaustion ?? 0) > 0 || !!c.curses?.length || !!c.fearSeeds?.length || !!c.inMist || !!gift;
   const role = c.kind === 'pc' ? 'personagem de jogador' : c.hostile ? 'hostil' : 'neutro';
-  const hpPct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
 
   return (
     <div className="fa-desk">
@@ -91,8 +91,8 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
         <div className="fa-band">
           <div className="fa-big hp">
             <UiIcon id="hp" />
-            <div><b>{c.hp}<small>/{c.maxHp}</small>{c.tempHp ? <em> +{c.tempHp}</em> : null}</b><span>Pontos de vida</span>
-              <div className="fa-hpbar"><i style={{ width: `${hpPct}%` }} /></div></div>
+            <div><b>{c.hp}<small>/{c.maxHp}</small><TempHp c={c} /></b><span>Pontos de vida</span>
+              <div className="fa-hpbar"><HpFill c={c} /></div></div>
           </div>
           <div className="fa-big"><UiIcon id="ac" /><div><b>{armorClass(c)}</b><span>Classe de armadura</span></div></div>
           <div className="fa-big"><UiIcon id="speed" /><div><b>{(c.speed * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m</b><span>Deslocamento</span></div></div>
