@@ -802,7 +802,7 @@ export function HelpOverlay() {
     <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
-  clique direito ......... ações no alvo (atacar, magias, furtar, saquear)
+  clique direito ......... ações no alvo (furtar, saquear)
   abas do painel ......... Ações (atacar, ação bônus, movimento), Magias
                            e Inventário: clique para ver as opções
   arrastar c/ direito .... girar e inclinar a câmera   Q / E ... girar
@@ -822,7 +822,7 @@ ou confie na visão no escuro da sua raça (em cinza).
     <div className="help" onClick={() => { localStorage.setItem('mesa-help-seen', '1'); setShow(false); }}>
       <pre>{`CONTROLES
   clique esquerdo ........ selecionar / andar / agir
-  clique direito ......... ações no alvo (atacar, furtar, saquear)
+  clique direito ......... ações no alvo (furtar, saquear)
   arrastar c/ esquerdo ... andar pelo mapa
   arrastar c/ direito .... girar e inclinar a câmera
   roda do mouse .......... zoom

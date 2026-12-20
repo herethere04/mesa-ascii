@@ -1,10 +1,10 @@
 import { channelUses, longShotFlanked } from '../rust/combat';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { dualWielder, weaponProficient } from '../game/armas';
-import { Ic, SpellIcon } from './icones';
+import { Ic, ItemIcon, SpellIcon } from './icones';
 import { ITEMS, item } from '../game/items';
 import { dist } from '../game/grid';
 import { fmtMod } from '../game/dice';
@@ -68,8 +68,20 @@ function candidates(g: GameState, c: Creature, isDm: boolean, allies: boolean, d
 }
 
 /** Opção de lista, com um botãozinho que abre a descrição dentro da própria caixa. */
-function Opt({ label, sub, onClick, off, title, desc, onInfo }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; title?: string; desc?: ReactNode; onInfo?: () => void }) {
+/** Detalhe grande (ícone grande, título e descrição completa) aberto pelo "?" de uma opção. */
+interface Detail { icon: ReactNode; title: ReactNode; sub?: ReactNode; body?: ReactNode; spell?: SpellDef; act?: { label: string; off?: string; run: () => void } }
+const DetailCtx = createContext<((d: Detail) => void) | null>(null);
+
+/** Ícone grande de uma opção sem imagem: o símbolo do começo do rótulo (⚔, », ↶...). */
+const glyphOf = (label: ReactNode) => (typeof label === 'string' ? [...label.trim()][0] ?? '✦' : '✦');
+
+function Opt({ label, sub, onClick, off, title, desc, onInfo, icon, spell }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; title?: string; desc?: ReactNode; onInfo?: () => void; icon?: ReactNode; spell?: SpellDef }) {
   const [open, setOpen] = useState(false);
+  const show = useContext(DetailCtx);
+  const big = show && (desc || spell) ? () => show({
+    icon: icon ?? <span className="sp-ic glyph huge">{glyphOf(label)}</span>,
+    title: typeof label === 'string' ? label.replace(/^\S+\s/, '') : label, sub, body: desc, spell, act: { label: 'Usar', off, run: onClick },
+  }) : null;
   return (
     <div className={`ab-row ${open ? 'open' : ''}`}>
       <button className={`ab-opt ${off ? 'off' : ''}`} disabled={!!off} title={off || title} onClick={onClick}>
@@ -78,6 +90,8 @@ function Opt({ label, sub, onClick, off, title, desc, onInfo }: { label: ReactNo
       </button>
       {onInfo ? (
         <button className="ab-info" title="ver a magia em detalhe" onClick={(e) => { e.stopPropagation(); onInfo(); }}>?</button>
+      ) : big ? (
+        <button className="ab-info" title="ver em detalhe" onClick={(e) => { e.stopPropagation(); big(); }}>?</button>
       ) : desc && (
         <button className="ab-info" title={open ? 'esconder a descrição' : 'ver a descrição'} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{open ? '−' : '?'}</button>
       )}
@@ -96,6 +110,13 @@ const PROP_TXT: Record<string, string> = {
   reach: 'Alcance: ataca a até 3 m.',
   versatile: 'Versátil: pode ser usada com uma ou duas mãos.',
 };
+
+/** Ícone grande de um ataque: a imagem da arma na mão; ataques do bloco de estatísticas ficam com ⚔. */
+function weaponIcon(c: Creature, key: AttackKey): ReactNode {
+  const it = key === 'main' ? c.equipment.mainHand : key === 'off' ? c.equipment.offHand : null;
+  const d = it && !c.stat?.attacks.length ? ITEMS[it.itemId] : undefined;
+  return d ? <div className="sd-bigic"><ItemIcon d={d} /></div> : <span className="sp-ic glyph huge">⚔</span>;
+}
 
 /** Descrição de um ataque (arma, arremesso ou ataque do bloco de estatísticas). */
 function attackDesc(c: Creature, key: AttackKey, info: ReturnType<typeof attackInfo>): ReactNode {
@@ -208,13 +229,16 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
   // magia aberta em detalhe (imagem grande + ficha completa)
   const [view, setView] = useState<SpellDef | null>(null);
   useEffect(() => setView(null), [menu]);
+  // detalhe grande de qualquer outra opção (ataque, ação, poção, magia de ação bônus...)
+  const [detail, setDetail] = useState<Detail | null>(null);
+  useEffect(() => setDetail(null), [menu, step]);
   const [mate, setMate] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const close = () => { setMenu(null); setStep(null); setPicked([]); setSpecial(null); setMate(false); setView(null); };
+  const close = () => { setMenu(null); setStep(null); setPicked([]); setSpecial(null); setMate(false); setView(null); setDetail(null); };
   useEffect(close, [c.id]);
   useEffect(() => {
     if (!menu) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (step) { setStep(null); setPicked([]); } else if (view) setView(null); else close(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (detail) setDetail(null); else if (step) { setStep(null); setPicked([]); } else if (view) setView(null); else close(); } };
     // clique fora da janela só fecha: no mapa, o clique não chega ao tabuleiro (não anda nem seleciona)
     const down = (e: PointerEvent) => {
       if (!box.current || box.current.contains(e.target as Node)) return;
@@ -368,7 +392,9 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
           <BackBtn onClick={() => { setStep(null); setPicked([]); }} />
           <b>{step.kind === 'attack' ? (step.cleave ? 'Ataque bônus: ' : '') + step.label + (step.power ? ' (−5/+10)' : '') + (step.empower === 'heal' ? ' (+PV)' : step.empower === 'boost' ? ' (+bônus)' : '') + (step.smite ? ` + Destruição Divina ${step.smite}º` : '') : `${step.sp.name}${step.level > step.sp.level ? ` (${step.level}º)` : ''}`}</b>
           <span className="dim">{sp && targetMode(sp) === 'area' ? 'mire numa criatura (centro da área)' : max > 1 ? `escolha até ${max} alvos` : 'escolha o alvo'}</span>
-          <button className={`ab-info ${stepDesc ? 'on' : ''}`} style={{ marginLeft: 'auto' }} title={stepDesc ? 'esconder a descrição' : 'ver a descrição'} onClick={() => setStepDesc(!stepDesc)}>{stepDesc ? '−' : '?'}</button>
+          <button className="ab-info" style={{ marginLeft: 'auto' }} title="ver em detalhe" onClick={() => setDetail(sp
+            ? { icon: null, title: sp.name, spell: sp }
+            : { icon: weaponIcon(c, step.kind === 'attack' ? step.weapon : 'main'), title: step.kind === 'attack' ? step.label : '', body: step.kind === 'attack' ? attackDesc(c, step.weapon, attackInfo(c, step.weapon)) : null })}>?</button>
         </div>
         {smiteLevels.length > 0 && step.kind === 'attack' && (
           // Destruição Divina: o espaço escolhido só é gasto se o golpe acertar
@@ -425,7 +451,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
           const biteLeft = key === 'bite' ? c.prof - (c.used?.bite ?? 0) : 0;
           return (
             <div key={String(key)} className="ab-spell">
-              <Opt label={`⚔ ${info.name}`} off={off}
+              <Opt label={`⚔ ${info.name}`} off={off} icon={weaponIcon(c, key)}
                 sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType} · ${info.ranged ? `${m(info.range)}/${m(info.longRange)}` : info.range > 1 ? 'alcance 3 m' : 'corpo a corpo'}`}
                 desc={key === 'bite'
                   ? <>Mordida Faminta (Dhampir): 1d4 + Con perfurante, com vantagem se você estiver com metade dos PV ou menos. Ao acertar, pode fortalecer a mordida ({biteLeft} de {c.prof} usos até o descanso longo): recupera PV igual ao dano, ou ganha esse valor de bônus no próximo teste ou ataque.<br />{attackDesc(c, key, info)}</>
@@ -544,11 +570,11 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
           <Opt label="◌ Esconder (Ação Ardilosa)" off={bw} desc="Rola Destreza (Furtividade). O mestre compara com a Percepção de quem procura você; sem estar fora de vista, não dá para se esconder."  sub="teste de Furtividade" onClick={() => { send({ t: 'act', id: c.id, act: 'hide', bonus: true }); close(); }} />
         </>}
         {potionBonus && potions.map((it) => (
-          <Opt key={it.uid} label={<><Ic d={ITEMS[it.itemId]} /> Beber {ITEMS[it.itemId].name}{it.qty > 1 ? ` (x${it.qty})` : ''}</>} off={bw} sub={ITEMS[it.itemId].heal ? `cura ${ITEMS[it.itemId].heal}` : undefined} desc={itemDesc(ITEMS[it.itemId])}
+          <Opt key={it.uid} label={<><Ic d={ITEMS[it.itemId]} /> Beber {ITEMS[it.itemId].name}{it.qty > 1 ? ` (x${it.qty})` : ''}</>} off={bw} sub={ITEMS[it.itemId].heal ? `cura ${ITEMS[it.itemId].heal}` : undefined} desc={itemDesc(ITEMS[it.itemId])} icon={<div className="sd-bigic"><ItemIcon d={ITEMS[it.itemId]} /></div>}
             onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
         {bonusSpells.map((sp) => (
-          <Opt key={sp.id} label={<><SpellIcon id={sp.id} level={sp.level} />{sp.name}{sp.level ? ` (${sp.level}º)` : ''}</>} sub={spellLine(sp, c)} off={spellOff(sp)} desc={spellDesc(sp)}
+          <Opt key={sp.id} label={<><SpellIcon id={sp.id} level={sp.level} />{sp.name}{sp.level ? ` (${sp.level}º)` : ''}</>} sub={spellLine(sp, c)} off={spellOff(sp)} desc={spellDesc(sp)} spell={sp}
             onClick={() => cast(sp, sp.level ? slotChoices(c, sp.level).find((s) => s.left > 0)?.level ?? sp.level : 0)} />
         ))}
         {!rogue && myPromo?.bonusDisengage && (
@@ -612,7 +638,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
           ))}
         {myPromo && <Opt label={`✕ Deixar de ser ${myPromo.name}`} sub="encerra a promoção (grátis)" onClick={() => { send({ t: 'unpromote', id: c.id, target: c.id }); close(); }} />}
         {!potionBonus && potions.map((it) => (
-          <Opt key={it.uid} label={<><Ic d={ITEMS[it.itemId]} /> Beber {ITEMS[it.itemId].name}</>} off={aw} sub="Usar um Objeto" desc={itemDesc(ITEMS[it.itemId])} onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
+          <Opt key={it.uid} label={<><Ic d={ITEMS[it.itemId]} /> Beber {ITEMS[it.itemId].name}</>} off={aw} sub="Usar um Objeto" desc={itemDesc(ITEMS[it.itemId])} icon={<div className="sd-bigic"><ItemIcon d={ITEMS[it.itemId]} /></div>} onClick={() => { send({ t: 'useItem', id: c.id, itemUid: it.uid }); close(); }} />
         ))}
       </div>
     );
@@ -648,9 +674,29 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
       <img src={HUD_ART('aba_' + k)} alt="" draggable={false} />
     </button>
   );
+  if (detail) {
+    const act = detail.act && (
+      <button className="sd-cast" disabled={!!detail.act.off} title={detail.act.off} onClick={() => { const run = detail.act!.run; setDetail(null); run(); }}>{detail.act.off || detail.act.label}</button>
+    );
+    body = detail.spell
+      ? <SpellDetail sp={detail.spell} c={c} back={() => setDetail(null)} backLabel="voltar" actions={act} />
+      : (
+        <div className="sd">
+          <div className="sd-head">
+            {detail.icon}
+            <div className="sd-title"><h3>{detail.title}</h3>{detail.sub && <div className="sd-kind">{detail.sub}</div>}</div>
+          </div>
+          {detail.body && <div className="sd-desc">{detail.body}</div>}
+          <div className="sd-bar">
+            <BackBtn className="sd-back" onClick={() => setDetail(null)} title="voltar" />
+            <span className="sd-acts">{act}</span>
+          </div>
+        </div>
+      );
+  }
   return (
     <div className="cp-bar" ref={box}>
-      {(menu || step) && <div className="ab-pop">{strip}{body}</div>}
+      {(menu || step) && <DetailCtx.Provider value={setDetail}><div className="ab-pop">{strip}{body}</div></DetailCtx.Provider>}
       {extra}
       {/* abas na borda de cima: duas de cada lado do cristal do meio da moldura */}
       <div className="hud-tabs l">

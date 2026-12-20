@@ -266,6 +266,12 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-20: detalhe grande em todo "?" das Ações
+- Todo "?" da barra de Ações abre a versão grande (como a das magias): ícone grande (arma na mão, item, ícone da
+  magia ou o símbolo da ação), título, resumo, descrição completa, voltar e "Usar". Vale para ataques, ação bônus,
+  outras ações, poções e o "?" da escolha do alvo (`Detail`/`DetailCtx` em `src/ui/ActionBar.tsx`).
+- Ajuda de controles: o clique direito não lista mais "atacar".
+
 ### 2026-12-20: CA secreta também para o mestre e crítico mais claro
 - **CA secreta**: o mestre também vê "?" no escudo até o primeiro ataque alcançar a CA (antes só os jogadores).
 - **Crítico (máximo + rolagem)**: o palco do dano mostra os dados cheios em dourado ("dados cheios · N") + a rolagem
