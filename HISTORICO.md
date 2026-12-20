@@ -255,6 +255,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-20 | Alvo fora da visão não aparece na lista (sem o ataque às cegas com desvantagem do livro) | Pedido do dono: só se ataca quem se vê. |
 | 2026-12-20 | Alvo flanqueado anula só a desvantagem do alcance longo | Regra da casa pedida pelo dono para o tiro de apoio ao corpo a corpo. |
 | 2026-12-20 | Foto do HUD recortada no navegador e guardada como webp 256 px na ficha | Limite de 500 KB no arquivo, mas o que vai para o save e a rede fica com poucos KB. |
+| 2026-12-20 | CA secreta vale também na tela do mestre | Pedido do dono: a tela do mestre fica igual à dos jogadores até o escudo quebrar. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
@@ -264,6 +265,11 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: CA secreta também para o mestre e crítico mais claro
+- **CA secreta**: o mestre também vê "?" no escudo até o primeiro ataque alcançar a CA (antes só os jogadores).
+- **Crítico (máximo + rolagem)**: o palco do dano mostra os dados cheios em dourado ("dados cheios · N") + a rolagem
+  ("rolagem"), e a conta `dados cheios N + dados + mod = total`. Evento `dice` ganhou `top` (soma dos dados cheios).
 
 ### 2026-12-20: foto no retrato do HUD e cartão do furto para o mestre
 - **Foto do HUD**: no criador de ficha (Detalhes), o jogador escolhe uma imagem dele (até 500 KB), arrasta e aproxima

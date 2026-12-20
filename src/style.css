@@ -1452,3 +1452,14 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .foto-ctl { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 200px; }
 .foto-ctl input[type=range] { width: 100%; }
 .foto-err { color: #e0503c; font-size: 12px; }
+
+/* crítico "máximo + rolagem": dados cheios dourados + a rolagem, lado a lado e rotulados */
+.dicestage .drow.dcrit { gap: 10px; align-items: flex-start; }
+.dicestage .dgroup { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.dicestage .dgroup-dice { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.dicestage .dgroup-l { font-family: var(--serif); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #b9a37a; }
+.dicestage .dgroup.max .dgroup-l { color: #f2d27a; }
+.dicestage .dplus { font-family: var(--serif); font-size: 30px; color: #f2d27a; align-self: center; margin-top: -14px; }
+.dicestage .die.max polygon { fill: rgba(120, 88, 20, 0.55); stroke: #f2d27a; }
+.dicestage .die.max .dn { color: #ffe9a0; text-shadow: 0 0 8px rgba(255, 200, 80, 0.9); }
+.dicestage .dm-max { display: inline-block; padding: 1px 6px; border: 1px solid #c9a24a; border-radius: 3px; color: #ffe9a0; font-family: var(--serif); font-size: 14px; background: rgba(120, 88, 20, 0.35); }

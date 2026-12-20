@@ -55,6 +55,8 @@ export type GameEvent =
       acHidden?: boolean; acBreak?: boolean;
       /** Dano repetido (Mísseis Mágicos: cada dardo soma o mesmo valor). */
       times?: number;
+      /** Crítico "máximo + rolagem": `top` é a soma dos dados cheios (fora de `faces` e de `mod`). */
+      top?: number;
       /** Rolagens de iniciativa do mesmo combate aparecem juntas. */
       group?: 'init';
       /** Criatura que rolou. */
@@ -192,6 +194,8 @@ function endConcentration(s: GameState, caster: Creature, why: string) {
 /** Resistência, imunidade e vulnerabilidade do bloco de estatísticas (só tipos simples, ex.: "fogo"). */
 /** Soma dos dados de um dano (para o palco mostrar o bônus que não é dado). */
 const faceSum = (f: { value: number; dropped?: boolean }[]) => f.reduce((t, x) => t + (x.dropped ? 0 : x.value), 0);
+/** Soma dos dados cheios do crítico "máximo + rolagem" (o máximo de cada dado rolado). */
+const topSum = (f: { sides: number; dropped?: boolean }[], cm: Crit) => (cm === 'max' ? f.reduce((t, x) => t + (x.dropped ? 0 : x.sides), 0) : 0);
 /** Tira os parênteses da nota de dano: " (resistente: metade)" → "resistente: metade". */
 const why = (note: string) => note.replace(/^\s*\(|\)\s*$/g, '').replace(/\)\s*\(/g, '; ').trim();
 
@@ -1189,7 +1193,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       }
       log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value} ${hitTxt} = ${total} vs ${caTxt}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
       if (thrownNote) log(s, 'combat', thrownNote);
-      events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces),
+      events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces) - topSum(faces, cm), top: topSum(faces, cm) || undefined,
         applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });
       damage(s, t, dmgTotal, events, crit);
       if (power) log(s, 'combat', `⚔ Golpe poderoso (Mestre de Armas Grandes): −5 no acerto, +10 no dano.`);
@@ -1697,13 +1701,14 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           return { ok: true, events };
         }
         const expr = spellDamage(sp, c, L)!;
-        const rr = roll(expr, critMode(s, crit));
+        const cm = critMode(s, crit);
+        const rr = roll(expr, cm);
         // Arma Espiritual e afins: dano + modificador de conjuração
         const dm = healAddsMod(sp) ? mod(abilityScore(c, stats.ability as Ability)) : 0;
         if (dm) { rr.total += dm; rr.text += ` ${fmtMod(dm)}`; }
         const [amt, note] = adjustDamage(t, Math.max(0, rr.total), sp.damageType ?? '');
         log(s, 'combat', `${head}: ${crit ? 'CRÍTICO' : 'acerta'} (${r.value}${fmtMod(stats.attack)} = ${total} vs ${caTxt}) — ${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}].${advTxt}`);
-        events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: Math.max(0, rr.total), detail: `${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}]`, tone: 'bad', faces: rr.dice, mod: Math.max(0, rr.total) - faceSum(rr.dice),
+        events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: Math.max(0, rr.total), detail: `${amt} de dano ${sp.damageType ?? ''}${note} [${rr.text}]`, tone: 'bad', faces: rr.dice, mod: Math.max(0, rr.total) - faceSum(rr.dice) - topSum(rr.dice, cm), top: topSum(rr.dice, cm) || undefined,
           applied: amt !== Math.max(0, rr.total) ? [{ who: t.name, amount: amt, why: why(note) }] : undefined });
         if (sp.id === 'guiding_bolt') addEffect(t, { spell: sp.id, name: 'Raio Guiador', by: c.id, adv: true, cond: 'marcado (Raio Guiador)', ttlEnds: 2 });
         damage(s, t, amt, events, crit);

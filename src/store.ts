@@ -127,6 +127,8 @@ export interface StageRoll {
   acHidden?: boolean;
   acBreak?: boolean;
   times?: number;
+  /** Crítico "máximo + rolagem": soma dos dados cheios. */
+  top?: number;
   /** Iniciativa: várias criaturas rolando juntas. */
   rows?: { id?: string; who: string; value: number; roll: number; mod: number }[];
   /** Momento em que os dados param (ms, performance.now). */

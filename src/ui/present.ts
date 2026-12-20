@@ -100,11 +100,11 @@ export const BREAK_MS = 1500;
 
 async function showRoll(e: Extract<GameEvent, { k: 'dice' }>) {
   const t = e.faces?.some((f) => f.sides === 20) ? T.d20 : /dano/i.test(e.label) ? T.dmg : T.other;
-  // CA secreta: o mestre sempre vê o número; os jogadores veem "?" até o escudo quebrar
-  const hidden = !!e.acHidden && app.get().role !== 'dm';
+  // CA secreta: todos (o mestre também) veem "?" até o escudo quebrar
+  const hidden = !!e.acHidden;
   const roll: StageRoll = {
     key: ++key, who: e.who, label: e.label, value: e.value, detail: e.detail, tone: e.tone,
-    faces: e.faces ?? [], mod: e.mod, vs: e.vs, vsLabel: e.vsLabel, outcome: e.outcome, applied: e.applied, post: e.post, times: e.times, landAt: performance.now() + t.roll,
+    faces: e.faces ?? [], mod: e.mod, vs: e.vs, vsLabel: e.vsLabel, outcome: e.outcome, applied: e.applied, post: e.post, times: e.times, top: e.top, landAt: performance.now() + t.roll,
     acHidden: hidden || undefined, acBreak: (hidden && e.acBreak) || undefined,
   };
   stage.set({ roll });

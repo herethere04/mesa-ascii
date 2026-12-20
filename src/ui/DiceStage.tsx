@@ -140,9 +140,10 @@ export function DiceStage() {
     : roll.outcome === 'hit' || roll.outcome === 'crit' || roll.outcome === 'pass' || (hasVs && !roll.outcome && margin >= 0);
   const dmgType = isDamage ? (roll.detail.match(/de dano\s+([a-zà-úç]+)/i)?.[1] ?? '') : '';
   const times = roll.times && roll.times > 1 ? roll.times : 0;
-  const mathLine = kept.length > 0 && (roll.mod || kept.length > 1 || times)
+  const mathLine = kept.length > 0 && (roll.mod || kept.length > 1 || times || roll.top)
     ? <>
       {times ? <span className="dm-eq">(</span> : null}
+      {roll.top ? <><span className="dm-max" title="crítico: o máximo de cada dado">dados cheios {roll.top}</span><span className="dm-eq">+</span></> : null}
       {kept.map((f, i) => <span key={i} className="dm-die">{f.value}</span>)}
       {roll.mod ? <span className="dm-mod">{roll.mod >= 0 ? '+' : '−'} {Math.abs(roll.mod)}</span> : null}
       {times ? <span className="dm-eq">) × {times}</span> : null}
@@ -165,14 +166,29 @@ export function DiceStage() {
         {target && <span className="dtarget">{isDamage ? 'em' : 'contra'} <b>{target}</b></span>}
       </div>
       <div className="dfield">
-        <div className="drow">
+        {roll.top ? (
+          // crítico "máximo + rolagem": os dados cheios (já no máximo) mais a rolagem normal dos mesmos dados
+          <div className="drow dcrit">
+            <div className="dgroup max">
+              <div className="dgroup-dice">{kept.slice(0, 8).map((f, i) => <Die key={i} sides={f.sides} value={f.sides} landed size={Math.min(big, 56)} tone="max" />)}</div>
+              <span className="dgroup-l">dados cheios · {roll.top}</span>
+            </div>
+            <span className="dplus">+</span>
+            <div className="dgroup">
+              <div className="dgroup-dice">{roll.faces.slice(0, 8).map((f, i) => (
+                <Die key={i} sides={f.sides} value={f.value} landed={landed} dropped={f.dropped} delay={i * 90} size={Math.min(big, 56)} />
+              ))}</div>
+              <span className="dgroup-l">rolagem</span>
+            </div>
+          </div>
+        ) : <div className="drow">
           {roll.faces.length
             ? roll.faces.slice(0, 12).map((f, i) => (
               <Die key={i} sides={f.sides} value={f.value} landed={landed} dropped={f.dropped} delay={i * 90} size={big}
                 tone={f.sides === 20 && f.value === 20 ? 'crit' : f.sides === 20 && f.value === 1 ? 'bad' : ''} />
             ))
             : <Die sides={20} value={roll.value} landed={landed} size={big} />}
-        </div>
+        </div>}
         {hasVs && (
           <div className={`dshield ${landed && !(secret && waiting) && !(roll.acBreak && brk < 2) ? (success ? 'beat' : 'held') : ''} ${secret ? 'secret' : ''} ${brk === 1 ? 'cracking' : ''} ${roll.acBreak && brk === 2 ? 'revealed' : ''}`}>
             <svg viewBox="0 0 100 116"><path d={SHIELD} /></svg>
