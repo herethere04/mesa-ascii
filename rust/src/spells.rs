@@ -27,6 +27,12 @@ pub extern "C" fn cast_turn(
 }
 
 // 0 truque, 1 uso concedido, 2 espaço comum, 3 pacto.
+/// Regra da mesa: magia de ataque que erra não gasta o espaço (nem o uso grátis); só gasta ao acertar.
+#[no_mangle]
+pub extern "C" fn slot_spent(attack: bool, hit: bool) -> bool {
+    !attack || hit
+}
+
 #[no_mangle]
 pub extern "C" fn spell_slot(
     base: f64,

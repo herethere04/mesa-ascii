@@ -8,7 +8,27 @@ import { modelPiece } from './models';
 // Usa um renderizador pequeno só para isso; a saída extra de gInfo dos materiais é ignorada aqui.
 
 let gl: THREE.WebGLRenderer | null = null;
+// Guarda as imagens já feitas; ao encher, descarta só as mais antigas (apagar tudo obrigava a refazer
+// todas as fotos e miniaturas de uma vez, e cada uma trava a tela por um instante).
 const cache = new Map<string, string>();
+const CACHE_MAX = 96;
+function remember(key: string, url: string) {
+  cache.delete(key);
+  cache.set(key, url);
+  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
+}
+function recall(key: string) {
+  const hit = cache.get(key);
+  if (hit) { cache.delete(key); cache.set(key, hit); }
+  return hit;
+}
+
+// Última vez que a pessoa mexeu no mouse/teclado: a fila de fotos espera ela parar.
+let lastInput = 0;
+if (typeof window !== 'undefined') {
+  const mark = () => { lastInput = performance.now(); };
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(ev, mark, { passive: true, capture: true });
+}
 
 function renderer(w: number, h: number) {
   if (!gl) {
@@ -26,8 +46,12 @@ function renderer(w: number, h: number) {
 // Fila de retratos feitos com o navegador ocioso: quando o mestre clica numa criatura, a foto já está pronta.
 const warmQueue: Creature[] = [];
 let warming = false;
-const idle = (fn: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 60));
+// Sem prazo máximo: cada foto segura a tela por um instante, então só sai com o navegador ocioso e
+// a pessoa parada há 1,5 s (clicar num item do glossário não pode cair junto com uma foto).
+const idle = (fn: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn) : setTimeout(fn, 200));
 function warmNext() {
+  const quiet = performance.now() - lastInput;
+  if (quiet < 1500) { setTimeout(() => idle(warmNext), 1500 - quiet); return; }
   const c = warmQueue.shift();
   if (!c) { warming = false; return; }
   try { portrait(c); } catch { /* sem WebGL: o HUD mostra sem foto */ }
@@ -42,7 +66,7 @@ export function warmPortraits(list: Creature[]) {
 /** Imagem (data URL) do personagem de corpo inteiro; null se o navegador não tiver WebGL. */
 export function portrait(c: Creature, w = 320, h = 440): string | null {
   const key = `${lookKey(c)}|${w}x${h}`;
-  const hit = cache.get(key);
+  const hit = recall(key);
   if (hit) return hit;
   let r: THREE.WebGLRenderer;
   try { r = renderer(w, h); } catch { return null; }
@@ -76,8 +100,7 @@ export function portrait(c: Creature, w = 320, h = 440): string | null {
   const url = r.domElement.toDataURL('image/png');
   scene.remove(fig.root);
   fig.dispose?.();
-  if (cache.size > 40) cache.clear();
-  cache.set(key, url);
+  remember(key, url);
   return url;
 }
 
@@ -85,7 +108,7 @@ export function portrait(c: Creature, w = 320, h = 440): string | null {
 
 /** Miniatura 3D (data URL) de um objeto montado por `build`, vista de cima em três quartos. */
 function thumb(key: string, build: () => { obj: THREE.Object3D; lights?: THREE.Light[] }, size = 96, cacheIt = true): string | null {
-  const hit = cache.get(key);
+  const hit = recall(key);
   if (hit) return hit;
   let r: THREE.WebGLRenderer;
   try { r = renderer(size, size); } catch { return null; }
@@ -120,7 +143,7 @@ function thumb(key: string, build: () => { obj: THREE.Object3D; lights?: THREE.L
   r.toneMappingExposure = 1.0;
   const url = r.domElement.toDataURL('image/png');
   scene.remove(obj);
-  if (cacheIt) cache.set(key, url);
+  if (cacheIt) remember(key, url);
   return url;
 }
 

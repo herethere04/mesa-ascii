@@ -70,6 +70,11 @@ interface Core {
   attack_turn(enlisted: boolean, active: boolean, offhand: boolean, ready: boolean, light: boolean,
     bonus: boolean, used: boolean, left: number): number;
   attack_range(distance: number, limit: number, ranged: boolean, shadow: boolean, used: number, prof: number): number;
+  distant_target(distance: number, limit: number, sees: boolean, sight: number): number;
+  death_save(roll: number, ok: number, fail: number): number;
+  death_hit(down: boolean, fails: number, hpBefore: number, amount: number, maxHp: number, crit: boolean): number;
+  slot_spent(attack: boolean, hit: boolean): boolean;
+  joins_combat(combat: boolean, enlisted: boolean, alive: boolean, sameScene: boolean): boolean;
   remaining_attacks(used: boolean, left: number, perAction: number): number;
   initiative_groups(shared: boolean): number;
   initiative(dex: boolean, current: number): number;

@@ -147,6 +147,11 @@ transmite o novo `GameState` → todos re-renderizam.
 - A Espada Colossal é um montante próprio com o GLB do Hyper3D. O motor exige os dois espaços vazios para empunhá-la e bloqueia outros itens de mão até guardá-la. A animação mantém as duas mãos no mesmo cabo.
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-20 | À distância vale só o alcance da ficha (sem alcance longo) e o alvo precisa estar à vista, dentro da visão clara de quem ataca | Pedido do dono, para armas e magias. Quem decide é o Rust (`distant_target`); o toque dispensa a visão. |
+| 2026-12-20 | Com combate em andamento, quem ataca ou é alvo de magia hostil fora da iniciativa rola e entra | Pedido do dono (o atacado entra); quem ataca de fora também entra para não atacar livre. Rust: `joins_combat`. |
+| 2026-12-20 | Salvaguardas contra a morte para quem cai a 0 PV (PJs; NPCs só se "NPC morre com 0 PV" estiver desligado, e ela vem ligada) | Livro do Jogador: rolagem automática no começo do turno, dano caído conta falha, dano maciço mata. Rust: `death_save`, `death_hit`. |
+| 2026-12-20 | Magia de ataque que erra não gasta o espaço (nem o uso grátis); a ação é gasta | Pedido do dono. Magias de resistência gastam como antes. Rust: `slot_spent`. |
+| 2026-12-20 | Modo streaming do mestre (olho na barra de cima) | Pedido do dono: a tela fica como a dos jogadores (visão somada do grupo, sem vida dos inimigos nem rolagens secretas); os controles do mestre continuam. |
 | 2026-12-18 | CA dos monstros secreta para os jogadores até o primeiro ataque que a alcança (escudo com "?" que quebra) | Pedido do dono. Vale por criatura (`acKnown`): todo monstro novo começa secreto. O mestre sempre vê o número. Quem decide é o Rust (`ac_secret`). |
 | 2026-12-18 | Jogadores só veem a vida de personagens de jogadores | Pedido do dono. Barras no mapa, iniciativa, lista de alvos e ajustes de PV do mestre (registro secreto) escondem a vida dos monstros. |
 | 2026-12-18 | Clique fora da janela de Ações/Magias só fecha a janela | Antes o clique chegava ao tabuleiro e o personagem andava. |
@@ -265,6 +270,20 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: alcance à distância, salvaguardas contra a morte, modo streaming e travadas
+- **Alcance**: ataque à distância só até o alcance da ficha (sem alcance longo) e só em alvo à vista dentro da
+  visão clara (18 m por padrão); magias também exigem ver o alvo ou o lugar (`distantRefusal` em `engine.ts`).
+  A lista de alvos da barra de Ações segue a mesma regra.
+- **Entrar no combate**: atacado (ou alvo de magia hostil) fora da iniciativa rola e entra; quem atacou de fora também.
+- **Salvaguardas contra a morte**: 0 PV deixa inconsciente com `deathSaves`; no turno rola d20 sozinho (10+ sucesso,
+  1 = duas falhas, 20 levanta com 1 PV); 3 sucessos estabilizam, 3 falhas matam; dano caído = falha (crítico, duas);
+  dano maciço mata. HUD mostra a contagem.
+- **Espaço de magia**: magia de ataque que erra não gasta o espaço.
+- **Modo streaming**: olho no canto superior direito; tela com a visão do grupo, sem PV dos inimigos.
+- **Travadas no glossário**: as fotos do HUD feitas em segundo plano (`portrait.ts`) congelavam a tela; o cache
+  agora descarta só as mais antigas (até 96) e a fila só roda com o mestre parado há 1,5 s.
+- Testes novos em `tests/rust.mjs` para as regras acima (Rust e `?motor=ts`).
 
 ### 2026-12-20: detalhe grande em todo "?" das Ações
 - Todo "?" da barra de Ações abre a versão grande (como a das magias): ícone grande (arma na mão, item, ícone da
@@ -951,6 +970,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
+- [ ] Conferir numa partida real o alcance limitado pela visão clara (arco de 24 m atira até 18 m sem visão maior).
+- [ ] Modo streaming: testar com jogadores na cena e decidir se esconde também o painel do mestre.
+- [ ] Conferir num PC real se o glossário de itens ainda trava.
 - [ ] Controlar Mortos-Vivos: se o paladino morrer, o morto-vivo volta para o mestre, mas continua do lado dos jogadores até o descanso longo.
 - [ ] Arma versátil usada com as duas mãos (dano maior e Combate com Armas Grandes).
 - [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.

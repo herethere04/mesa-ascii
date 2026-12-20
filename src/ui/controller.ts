@@ -6,7 +6,7 @@ import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
 import { currentCombatant, moveLeft } from '../game/engine';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt, type Reach } from '../game/grid';
-import { canSee, lightGrid, SEEN_GRAY, sightRange, visionGrid } from '../game/vision';
+import { canSee, lightGrid, partyVision, SEEN_GRAY, sightRange, visionGrid } from '../game/vision';
 import { TELEPORT } from '../game/magia';
 import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
@@ -52,6 +52,8 @@ export function myCreatures(g: GameState) {
 export function viewers(g: GameState): Creature[] | null {
   const a = app.get();
   if (a.role === 'dm') {
+    // modo streaming: a tela vê o que o grupo vê (todos os personagens dos jogadores na cena)
+    if (ui.get().stream) return Object.values(g.creatures).filter((c) => c.sceneId === g.activeSceneId && !c.dead && (c.kind === 'pc' || !!c.ownerKey));
     const id = ui.get().dmVisionId;
     const c = id ? g.creatures[id] : null;
     return c && c.sceneId === g.activeSceneId ? [c] : null;
@@ -90,9 +92,10 @@ function vision(g: GameState) {
   const key = `${g.campaign.id}|${g.rev}|${g.activeSceneId}|${vs?.map((c) => c.id).join(',') ?? 'livre'}|${sig}`;
   if (visCache?.key !== key) {
     const light = lightGrid(gd, g.activeSceneId);
-    const viewer = vs?.[0] && gd.creatures[vs[0].id];
+    const eyes = (vs ?? []).map((c) => gd.creatures[c.id]).filter(Boolean);
+    const viewer = eyes[0];
     // Só o mestre livre tem acesso irrestrito. Sem personagem ativo, a tela fica escura.
-    const grid = viewer ? visionGrid(gd, viewer, light) : vs === null ? null : new Uint8Array(light.length);
+    const grid = eyes.length > 1 ? partyVision(gd, eyes) : viewer ? visionGrid(gd, viewer, light) : vs === null ? null : new Uint8Array(light.length);
     let seen: Set<string> | null = null;
     // quem é percebido (sentido sísmico, percepção às cegas) aparece mesmo com o chão no escuro
     if (grid) {
@@ -100,7 +103,7 @@ function vision(g: GameState) {
       const sc = gd.scenes[g.activeSceneId];
       for (const c of Object.values(gd.creatures)) {
         if (c.sceneId !== sc.id) continue;
-        if (viewer && canSee(gd, viewer, c, light)) {
+        if (eyes.some((e) => canSee(gd, e, c, light))) {
           seen.add(c.id);
           grid[c.y * sc.w + c.x] = Math.max(grid[c.y * sc.w + c.x], SEEN_GRAY);
         }
@@ -122,7 +125,8 @@ export function applyVision(r: Renderer) {
   if (!g) return;
   const v = vision(g);
   // círculo da visão clara da ficha em volta de quem é os olhos da tela (o mestre livre não tem)
-  const eye = v.grid ? viewers(g)?.[0] : undefined;
+  const vs = v.grid ? viewers(g) : null;
+  const eye = vs?.length === 1 ? vs[0] : undefined;
   r.setEye(eye?.id ?? null, eye ? sightRange(eye) / 5 : 0);
   if (v.key === appliedKey && r.visionKey === appliedKey) return;
   appliedKey = v.key;
@@ -193,7 +197,8 @@ export function updateView(r: Renderer) {
   if (!g) return;
   const u = ui.get();
   const v = r.view;
-  v.isDm = app.get().role === 'dm';
+  // no modo streaming o mestre vê a tela como um jogador (sem as barras de PV dos inimigos)
+  v.isDm = app.get().role === 'dm' && !u.stream;
   v.selectedId = u.selectedId;
   v.currentTurnId = currentCombatant(g)?.id ?? null;
   v.showHp = v.isDm;
@@ -225,7 +230,7 @@ export function updateView(r: Renderer) {
   // névoa de guerra: jogador vê só o que o personagem ativo vê; mestre vê tudo (com a luz marcada)
   applyVision(r);
   // câmera: jogador segue o próprio personagem; mestre tem câmera livre
-  const follow = v.isDm ? null : viewers(g)?.[0] ?? null;
+  const follow = app.get().role === 'dm' ? null : viewers(g)?.[0] ?? null;
   r.setFollow(follow?.id ?? null);
   r.setOverlay();
 }

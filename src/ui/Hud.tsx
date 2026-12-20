@@ -1,7 +1,7 @@
 import { HpFill, TempHp } from './HpFill';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
-import { useGame, useIsDm } from './hooks';
+import { useGame, useIsDm, useSeesAll } from './hooks';
 import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
 import { currentCombatant, moveLeft, visibleLog, type GameEvent } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
@@ -25,6 +25,27 @@ import { useFigurePortrait } from './useFigurePortrait';
 import { CloseBtn, HUD_ART } from './botoes';
 
 // ------------------------------------------------------------------ barra superior
+
+/** Olho do modo streaming: fechado, a tela do mestre fica igual à dos jogadores (para transmitir). */
+function StreamEye() {
+  const on = useStore(ui, (s) => s.stream);
+  const flip = () => { localStorage.setItem('mesa-stream', on ? '0' : '1'); ui.set({ stream: !on }); };
+  return (
+    <button className={`stream-eye ${on ? 'on' : ''}`} onClick={flip}
+      title={on ? 'Modo streaming ligado: a tela mostra só o que os jogadores veem (sem PV dos inimigos). Clique para voltar à visão do mestre.' : 'Modo streaming: deixar a tela igual à dos jogadores (visão limitada, sem PV dos inimigos)'}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        {on ? <>
+          <path d="M3 12c2.5-4 5.5-6 9-6s6.5 2 9 6c-2.5 4-5.5 6-9 6s-6.5-2-9-6z" opacity="0.35" />
+          <path d="M4 4l16 16" />
+        </> : <>
+          <path d="M3 12c2.5-4 5.5-6 9-6s6.5 2 9 6c-2.5 4-5.5 6-9 6s-6.5-2-9-6z" />
+          <circle cx="12" cy="12" r="3" />
+        </>}
+      </svg>
+      {on ? ' streaming' : ''}
+    </button>
+  );
+}
 
 export function TopBar({ renderer }: { renderer: Renderer }) {
   const g = useGame();
@@ -53,6 +74,7 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
         </span>
       )}
       <span className="grow" />
+      {isDm && <StreamEye />}
       {isDm && <button onClick={() => { if (trySave(g)) events.emit({ k: 'toast', to: 'all', text: 'Jogo salvo.', tone: 'good' }); }}>salvar</button>}
       {isDm && <button onClick={() => exportSave(g)}>exportar</button>}
       <button onClick={() => { if (confirm(isDm ? 'Fechar a mesa? O jogo é salvo automaticamente.' : 'Sair da mesa?')) leaveGame(); }}>sair</button>
@@ -382,7 +404,8 @@ function HorrorMenu({ g, sel, scenePcs }: { g: GameState; sel: Creature | null; 
 
 export function LogPanel() {
   const g = useGame();
-  const isDm = useIsDm();
+  // no modo streaming o registro esconde o que é só do mestre (rolagens secretas etc.)
+  const isDm = useSeesAll();
   const key = useStore(app, (s) => s.playerKey);
   const [text, setText] = useState('');
   const box = useRef<HTMLDivElement>(null);
@@ -427,12 +450,14 @@ const ft = (feet: number) => `${(feet * 0.3).toLocaleString('pt-BR', { maximumFr
 export function InitiativeTable() {
   const g = useGame();
   const isDm = useIsDm();
+  const streaming = useStore(ui, (s) => s.stream);
   const [open, setOpen] = useState(true);
   if (!g?.combat) return null;
   const cb = g.combat;
   const cur = currentCombatant(g);
   const mine = !!cur && controllable(g, cur.id) && !isDm;
-  const curSeen = !!cur && (isDm || visibleToMe(g, cur));
+  const all = !streaming && isDm;
+  const curSeen = !!cur && (all || visibleToMe(g, cur));
   return (
     <div className={`inittable ${open ? '' : 'closed'}`}>
       <div className="phead" onClick={() => setOpen(!open)}>INICIATIVA · RODADA {cb.round} {open ? '[-]' : '[+]'}</div>
@@ -445,7 +470,7 @@ export function InitiativeTable() {
                 const c = g.creatures[o.creatureId];
                 if (!c) return null;
                 // quem o jogador não vê aparece só como um vulto
-                const seen = isDm || visibleToMe(g, c);
+                const seen = all || visibleToMe(g, c);
                 const own = controllable(g, c.id);
                 const prev = cb.order[i - 1], next = cb.order[i + 1];
                 const tied = (prev && prev.initiative === o.initiative) || (next && next.initiative === o.initiative);
@@ -466,7 +491,7 @@ export function InitiativeTable() {
                     <td className="dim" title={tied && seen ? `Empate: Destreza ${c.abilities.dex}` : undefined}>
                       {o.roll}{m >= 0 ? `+${m}` : m}{tied && seen ? <span className="tie"> DES {c.abilities.dex}</span> : null}
                     </td>
-                    <td className="hp">{seen && (isDm || own || c.kind === 'pc')
+                    <td className="hp">{seen && (all || own || c.kind === 'pc')
                       ? <span className="hpnum">{c.hp}/{c.maxHp}<TempHp c={c} /></span>
                       : null}
                     </td>
@@ -557,6 +582,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const g = useGame();
   const isDm = useIsDm();
   const selectedId = useStore(ui, (s) => s.selectedId);
+  const seesAll = useSeesAll();
   const c = g ? panelCreature(g, selectedId, isDm) : null;
   const photo = useFigurePortrait(c);
   if (!g || !c) return null;
@@ -569,6 +595,8 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const inCombat = !!cb?.order.some((o) => o.creatureId === c.id);
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
+  // modo streaming: a vida de quem não é dos jogadores fica escondida, como na tela deles
+  const hideHp = !seesAll && c.kind !== 'pc' && !c.ownerKey;
   const lightTip = `${LIGHT_LABEL[lv]}${lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}${lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''} · ${sensesText(senses)}`;
   return (
     <div className={`hud ${myTurn ? 'myturn' : ''}`}>
@@ -579,11 +607,15 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
       <div className="hud-id">
         <div className={`hud-name ${c.name.length > 22 ? 'long' : c.name.length > 17 ? 'mid' : ''}`} onClick={() => renderer.focus(c.x, c.y)} title="centralizar">{c.name}</div>
         <div className="hud-lvl">{c.stat ? `${c.className} · ND ${crLabel(c.stat.cr)}` : [c.raceName, c.className, `Nível ${c.level}`].filter(Boolean).join(' · ')}</div>
-        <div className={`hud-hp ${pct <= 25 ? 'low' : ''}`}>
-          <Heart />
-          <span className="hud-hpbar"><HpFill c={c} /></span>
-          <span className="hud-hpn">{c.hp} / {c.maxHp}<TempHp c={c} /></span>
-        </div>
+        {hideHp ? (
+          <div className="hud-hp"><Heart /><span className="hud-hpn">? / ?</span></div>
+        ) : (
+          <div className={`hud-hp ${pct <= 25 ? 'low' : ''}`}>
+            <Heart />
+            <span className="hud-hpbar"><HpFill c={c} /></span>
+            <span className="hud-hpn">{c.hp} / {c.maxHp}<TempHp c={c} /></span>
+          </div>
+        )}
         <div className="hud-chips">
           <span title="Classe de Armadura">CA <b>{armorClass(c)}</b></span>
           <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : c.speed)}</span>
@@ -599,6 +631,11 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         <div className="hud-fx-t">Condições e efeitos</div>
         <div className="hud-fx-l">
           {c.dead && <span className="cond">morto</span>}
+          {!c.dead && c.hp <= 0 && c.deathSaves && (
+            <span className="cond" title="Salvaguardas contra a morte: no começo de cada turno rola d20 (10+ sucesso, 1 conta duas falhas, 20 levanta com 1 PV). Três sucessos estabilizam; três falhas matam. Dano enquanto caído conta uma falha (crítico, duas).">
+              {c.deathSaves.stable ? 'estável' : `morte ✔${c.deathSaves.ok}/3 ✖${c.deathSaves.fail}/3`}
+            </span>
+          )}
           {c.effects?.map((e, i) => <span key={'e' + i} className={e.cond ? 'cond' : 'eff'} title={e.cond ? CONDITION_TIP[e.cond] ?? e.cond : e.name}>{e.name}{e.cond ? ` · ${e.cond}` : ''}</span>)}
           {c.conditions.filter((k) => !c.effects?.some((e) => e.cond === k)).map((k) => <span key={k} className="cond" title={CONDITION_TIP[k] ?? k}>{k}</span>)}
           {c.attuning && <AttuneChip c={c} />}

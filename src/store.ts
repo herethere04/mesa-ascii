@@ -53,6 +53,8 @@ export interface UiState {
   combatPreselect: string[];
   /** Mestre: ver a mesa pela visão desta criatura (névoa e luz como o jogador). */
   dmVisionId: string | null;
+  /** Mestre em modo streaming: a tela fica como a dos jogadores (visão do grupo, sem PV dos inimigos). */
+  stream: boolean;
   /** Salto escolhido (Salto do Rei ou da peça): o próximo clique no mapa escolhe a casa. */
   leap: { id: string; kind: 'king' | 'piece' | 'spell'; spell?: string; level?: number } | null;
 }
@@ -96,6 +98,7 @@ export const ui = createStore<UiState>({
   contextMenu: null,
   combatPreselect: [],
   dmVisionId: null,
+  stream: localStorage.getItem('mesa-stream') === '1',
   leap: null,
 });
 

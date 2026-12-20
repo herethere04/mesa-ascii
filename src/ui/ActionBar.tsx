@@ -16,12 +16,12 @@ import {
 import type { SpellDef } from '../game/dnd/tipos';
 import type { Ability, AttackKey, Creature, GameState } from '../game/types';
 import { visibleToMe } from './controller';
-import { events, ui } from '../store';
+import { events, ui, useStore } from '../store';
 import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft, sorceryMax, type BasicPiece, type Piece } from '../game/tabuleiro';
 import type { Renderer } from '../render/Renderer';
 import { DOMAIN_BLOCKED, REVIVAL_SPELLS } from '../game/dnd/ravenloft';
 import { DND_CLASS } from '../game/dnd/dados';
-import { canSee, lightGrid, LIGHT_SOURCES, lightOptions, rangedField, laneHint } from '../game/vision';
+import { canSee, lightGrid, LIGHT_SOURCES, lightOptions, rangedField, laneHint, sightRange } from '../game/vision';
 import { BackBtn, CloseBtn, HUD_ART } from './botoes';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
@@ -121,7 +121,7 @@ function weaponIcon(c: Creature, key: AttackKey): ReactNode {
 /** Descrição de um ataque (arma, arremesso ou ataque do bloco de estatísticas). */
 function attackDesc(c: Creature, key: AttackKey, info: ReturnType<typeof attackInfo>): ReactNode {
   const sa = typeof key === 'number' ? c.stat?.attacks[key] : undefined;
-  const reach = info.ranged ? `alcance ${m(info.range)} (longo ${m(info.longRange)}, com desvantagem)` : info.range > 1 ? `alcance ${m(info.range)}` : 'corpo a corpo (1,5 m)';
+  const reach = info.ranged ? `alcance ${m(info.range)} (só em quem você vê)` : info.range > 1 ? `alcance ${m(info.range)}` : 'corpo a corpo (1,5 m)';
   // a segunda arma só soma o atributo ao dano se for negativo ou com o estilo Combate com Duas Armas
   const dm = key === 'off' && info.dmgMod > 0 && !c.styles?.includes('Combate com Duas Armas') ? 0 : info.dmgMod;
   const dmg = `${info.damage}${dm ? fmtMod(dm) : ''} de dano ${info.damageType}`;
@@ -220,6 +220,7 @@ export function SpellDetail({ sp, c, level = 1, back, backLabel = 'voltar às ma
 
 export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; renderer: Renderer; extra?: ReactNode }) {
   const [menu, setMenu] = useState<Menu | null>(null);
+  const streaming = useStore(ui, (s) => s.stream);
   const [step, setStep] = useState<Step | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   // descrição aberta na escolha do alvo (magia ou ataque)
@@ -358,7 +359,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     const k = sp ? spellKind(sp) : 'attack';
     const friendly = sp ? spellFriendly(sp) : false;
     // Sombra Viva: Golpe Sombrio estende o alcance corpo a corpo em 3 m (usos = proficiência)
-    const shadow = step.kind === 'attack' && step.range === step.longRange && c.darkGift === 'living_shadow' && (c.used?.shadow ?? 0) < c.prof ? 2 : 0;
+    const shadow = step.kind === 'attack' && !attackInfo(c, step.weapon).ranged && c.darkGift === 'living_shadow' && (c.used?.shadow ?? 0) < c.prof ? 2 : 0;
     const range = sp ? spellRange(sp) : step.kind === 'attack' ? step.longRange + shadow : 1;
     const max = sp ? (targetMode(sp) === 'area' ? 1 : maxTargets(sp, Math.max(1, step.kind === 'cast' ? step.level : 1))) : 1;
     const area = sp ? spellArea(sp) : null;
@@ -375,10 +376,14 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     // ataque e magia: só aparece quem o atacante enxerga (linha de visão e luz), que está ao alcance
     // (corpo a corpo 1,5 m, alcance da magia, alcance longo da arma) e sem a linha de tiro bloqueada
     const light = lightGrid(g, c.sceneId);
+    // à distância (arma ou magia além do toque): também precisa estar dentro da visão clara
+    const sight = Math.floor(sightRange(c) / 5);
+    const distant = ranged || (!!sp && range > 1 && !area?.fromSelf);
     const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => {
       if (t.id === c.id) return allowSelf;
       if (!canSee(g, c, t, light)) return false;
       if (!area?.fromSelf && dist(c.x, c.y, t.x, t.y) > range) return false;
+      if (distant && dist(c.x, c.y, t.x, t.y) > sight) return false;
       return check?.(t) !== 'blocked';
     });
     const go = (ids: string[]) => {
@@ -424,7 +429,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
             // tiro de longe em alvo flanqueado: rola normal (regra da casa)
             const eased = long && longShotFlanked(g, c, t);
             const on = picked.includes(t.id);
-            const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''} PV` : '';
+            const hp = (isDm && !streaming) || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''} PV` : '';
             return (
               <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''}`}
                 onMouseEnter={() => renderer.focus(t.x, t.y)}
@@ -452,7 +457,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
           return (
             <div key={String(key)} className="ab-spell">
               <Opt label={`⚔ ${info.name}`} off={off} icon={weaponIcon(c, key)}
-                sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType} · ${info.ranged ? `${m(info.range)}/${m(info.longRange)}` : info.range > 1 ? 'alcance 3 m' : 'corpo a corpo'}`}
+                sub={`${fmtMod(info.toHit)} · ${info.damage}${info.dmgMod ? fmtMod(info.dmgMod) : ''} ${info.damageType} · ${info.ranged ? `até ${m(info.range)}` : info.range > 1 ? 'alcance 3 m' : 'corpo a corpo'}`}
                 desc={key === 'bite'
                   ? <>Mordida Faminta (Dhampir): 1d4 + Con perfurante, com vantagem se você estiver com metade dos PV ou menos. Ao acertar, pode fortalecer a mordida ({biteLeft} de {c.prof} usos até o descanso longo): recupera PV igual ao dano, ou ganha esse valor de bônus no próximo teste ou ataque.<br />{attackDesc(c, key, info)}</>
                   : attackDesc(c, key, info)}

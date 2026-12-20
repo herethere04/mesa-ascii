@@ -559,3 +559,78 @@ for (const equipped of [true, false]) {
   fig.dispose();
 }
 console.log('Elfa solar com cajado separado e escudo compartilhado OK');
+
+// Regras da mesa: alcance só o da ficha e alvo à vista; quem é atacado entra no combate;
+// salvaguardas contra a morte; magia de ataque que erra não gasta o espaço.
+{
+  const rng = crypto.getRandomValues;
+  const fixed = (v) => { crypto.getRandomValues = (a) => { a.fill(v); return a; }; };
+  try {
+    for (const wasm of [undefined, instance]) {
+      connect(wasm);
+      const tag = wasm ? 'rust' : 'ts';
+      // alcance da arma: 4 casas (6 m), alvo a 6 casas
+      let { s, a, t } = arena();
+      a.stat.attacks[0].reach = 20;
+      let r = applyIntent(s, { t: 'attack', id: a.id, target: t.id, weapon: 0 }, dm);
+      assert.match(r.error ?? '', /fora do alcance/, tag);
+      // visão clara de 6 m: o arco alcança, mas o alvo está longe demais para ver
+      ({ s, a, t } = arena());
+      a.senses = { sight: 20 };
+      r = applyIntent(s, { t: 'attack', id: a.id, target: t.id, weapon: 0 }, dm);
+      assert.match(r.error ?? '', /visão clara/, tag);
+      r = applyIntent(s, { t: 'cast', id: a.id, targets: [t.id], spell: 'guiding_bolt', level: 1 }, dm);
+      assert.match(r.error ?? '', /visão clara/, tag);
+      // atacado fora do combate entra na ordem (e quem atacou também)
+      ({ s, a, t } = arena());
+      const other = Object.values(s.creatures).find((c) => c.id !== a.id && c.id !== t.id);
+      s.combat = { round: 1, turn: 0, order: [{ creatureId: other.id, initiative: 10, roll: 10 }], movedSquares: 0, actionUsed: false, bonusUsed: false };
+      t.hp = t.maxHp = 500;
+      r = applyIntent(s, { t: 'attack', id: a.id, target: t.id, weapon: 0 }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      const ids = s.combat.order.map((o) => o.creatureId);
+      assert.ok(ids.includes(t.id) && ids.includes(a.id), tag + ' entra no combate');
+      // magia de ataque que erra (d20 = 1) não gasta o espaço; acertando (20), gasta
+      ({ s, a, t } = arena());
+      fixed(0);
+      r = applyIntent(s, { t: 'cast', id: a.id, targets: [t.id], spell: 'guiding_bolt', level: 1 }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      assert.equal(a.spellcasting.used[0], 0, tag + ' errou: espaço fica');
+      fixed(19);
+      r = applyIntent(s, { t: 'cast', id: a.id, targets: [t.id], spell: 'guiding_bolt', level: 1 }, dm);
+      assert.equal(a.spellcasting.used[0], 1, tag + ' acertou: espaço gasto');
+      crypto.getRandomValues = rng;
+      // salvaguardas contra a morte: cai com 0 PV, rola no turno; dano caído conta falha
+      ({ s, a, t } = arena());
+      a.kind = 'pc'; a.hp = 3; a.maxHp = 20; t.stat.attacks = [{ kind: 'melee', name: 'Golpe', reach: 5, toHit: 30, damage: '1d4+3', damageType: 'contundente' }];
+      t.x = 2;
+      s.combat = { round: 1, turn: 0, order: [{ creatureId: t.id, initiative: 20, roll: 20 }, { creatureId: a.id, initiative: 5, roll: 5 }], movedSquares: 0, actionUsed: false, bonusUsed: false };
+      r = applyIntent(s, { t: 'attack', id: t.id, target: a.id, weapon: 0 }, dm);
+      assert.ok(r.ok && a.hp === 0 && !a.dead && a.conditions.includes('inconsciente'), tag + ' caiu ' + JSON.stringify([r.error, a.hp, a.dead, a.conditions, s.log.slice(-3).map(l => l.text)]));
+      assert.deepEqual(a.deathSaves, { ok: 0, fail: 0 }, tag);
+      fixed(14); // d20 = 15: sucesso
+      r = applyIntent(s, { t: 'dm.nextTurn' }, dm);
+      assert.equal(a.deathSaves.ok, 1, tag + ' sucesso');
+      assert.ok(r.events.some((e) => e.label === 'Salvaguarda contra a morte'), tag);
+      assert.equal(s.combat.order[s.combat.turn].creatureId, t.id, tag + ' a vez volta');
+      crypto.getRandomValues = rng;
+      r = applyIntent(s, { t: 'attack', id: t.id, target: a.id, weapon: 0 }, dm);
+      assert.ok(r.ok, tag + ' ' + r.error);
+      assert.ok(a.deathSaves.fail >= 1, tag + ' falha por dano');
+      fixed(0); // d20 = 1: duas falhas
+      applyIntent(s, { t: 'dm.nextTurn' }, dm);
+      assert.ok(a.dead, tag + ' três falhas');
+      assert.ok(!s.combat || !s.combat.order.some((o) => o.creatureId === a.id), tag);
+      // 20 natural levanta com 1 PV e joga o turno
+      ({ s, a, t } = arena());
+      Object.assign(a, { kind: 'pc', hp: 0, conditions: ['inconsciente'], deathSaves: { ok: 0, fail: 1 } });
+      s.combat = { round: 1, turn: 0, order: [{ creatureId: t.id, initiative: 20, roll: 20 }, { creatureId: a.id, initiative: 5, roll: 5 }], movedSquares: 0, actionUsed: false, bonusUsed: false };
+      fixed(19);
+      applyIntent(s, { t: 'dm.nextTurn' }, dm);
+      assert.equal(a.hp, 1, tag);
+      assert.equal(s.combat.order[s.combat.turn].creatureId, a.id, tag + ' joga o turno');
+      crypto.getRandomValues = rng;
+    }
+  } finally { crypto.getRandomValues = rng; }
+  console.log('Alcance e visão à distância, entrada no combate, salvaguardas contra a morte e espaço de magia ao errar OK');
+}

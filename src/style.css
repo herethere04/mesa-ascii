@@ -208,6 +208,8 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 .topbar .room b { color: var(--gold); letter-spacing: 0.15em; }
 .topbar button { padding: 1px 7px; }
 .topbar label { display: flex; gap: 4px; align-items: center; }
+.topbar .stream-eye { display: inline-flex; align-items: center; gap: 4px; }
+.topbar .stream-eye.on { color: #ff8a7a; border-color: #7a2a20; box-shadow: 0 0 8px rgba(255, 90, 70, 0.35); }
 .topbar input[type="range"] { width: 70px; }
 .players { display: flex; gap: 8px; }
 .players .on { color: var(--green); }

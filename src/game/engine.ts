@@ -1,4 +1,4 @@
-import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, longShotFlanked, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, acSecret, dying, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, longShotFlanked, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
 import { controllerKey, takeControl } from './controle';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
@@ -13,14 +13,14 @@ import { d20, fmtMod, rnd, roll, type Crit } from './dice';
 import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, skillBonus } from './templates';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
 import { monsterToCreature, splitDamage } from './dnd/monstros';
-import { rangedField, canSee, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
+import { rangedField, canSee, lineOfSight, sightRange, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_DIM, SEEN_GRAY, visionGrid } from './vision';
 import { SPELL } from './dnd/dados';
 import { abilityScore, activeWorn, attuneBlock, ATTUNE_MS, carried, isAttuned, magicActive } from './sintonia';
 import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, tarokkaReading, touchDice } from './dnd/ravenloft';
 import { boardLevel, checkmateReady, checkmateVictims, checkmateWait, leapCells, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft } from './tabuleiro';
 import {
   areaVictims, attacksPerAction, BUFFS, castingStats, castTime, classLevel, classLevels, healAddsMod, maxTargets, saveCondition,
-  slotChoices, spellArea, spellDamage, spellHeal, spellKind, spellRange, spellTtl, targetMode, EFFECTS, targetsDead,
+  slotChoices, spellArea, spellDamage, spellFriendly, spellHeal, spellKind, spellRange, spellTtl, targetMode, EFFECTS, targetsDead,
 } from './magia';
 
 // O motor de regras. Roda SOMENTE no computador do mestre (o anfitrião).
@@ -311,7 +311,8 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
     const near = Math.max(1, Math.round(sa.reach / 5));
     return {
       name: sa.name, toHit: sa.toHit, damage: dice, dmgMod: bonus, damageType: sa.damageType, ranged,
-      range: near, longRange: ranged ? Math.max(near, Math.round((sa.longRange ?? sa.reach) / 5)) : near, extra: sa.extra,
+      // regra da mesa: à distância vale só o alcance normal (sem o alcance longo com desvantagem)
+      range: near, longRange: near, extra: sa.extra,
     };
   }
   if (typeof hand === 'number') hand = 'main';
@@ -342,7 +343,7 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
     const near = w.range ?? 4;
     return {
       name: `${w.name} (arremesso)`, toHit: abil + pb + magic, damage: w.damage ?? '1', dmgMod: abil + magic, damageType: w.damageAs ?? w.damageType ?? '',
-      ranged: true, range: near, longRange: near * 3, extra: undefined as string | undefined,
+      ranged: true, range: near, longRange: near, extra: undefined as string | undefined,
     };
   }
   return {
@@ -353,7 +354,7 @@ export function attackInfo(c: Creature, hand: AttackKey = 'main') {
     damageType: isWeapon ? w.damageAs ?? w.damageType ?? '' : 'contundente',
     ranged,
     range: ranged ? w!.range ?? 16 : reach,
-    longRange: ranged ? (w!.range ?? 16) * 4 : reach,
+    longRange: ranged ? w!.range ?? 16 : reach,
     // Dom Sombrio Toque da Morte: o desarmado causa necrótico extra
     extra: (!isWeapon && c.darkGift === 'touch_of_death' ? `+${touchDice(c.level)} de necrótico` : undefined) as string | undefined,
   };
@@ -411,7 +412,7 @@ function legacyInitiative(s: GameState, alive: Creature[]) {
     return { creatureId: c.id, initiative: init, roll: r };
   });
   sortOrder(s, order);
-  const first = order.findIndex(o => !s.creatures[o.creatureId].conditions.includes('inconsciente'));
+  const first = order.findIndex(o => !s.creatures[o.creatureId].conditions.includes('inconsciente') || dying(s.creatures[o.creatureId]));
   return {order,turn:Math.max(0,first)};
 }
 
@@ -448,7 +449,7 @@ function nextTurn(s: GameState, events: GameEvent[]) {
     cb.turn++;
     if (cb.turn >= cb.order.length) { cb.turn = 0; cb.round++; }
     const c = s.creatures[cb.order[cb.turn].creatureId];
-    if (c && !c.conditions.includes('inconsciente')) break;
+    if (c && (!c.conditions.includes('inconsciente') || dying(c))) break;
   }
   beginTurn(s,cb,events,curId);
 }
@@ -495,6 +496,12 @@ function beginTurn(s: GameState, cb: CombatState, events: GameEvent[], curId?: s
     if (tot >= e.aspect) dropEffect(ended, e);
     log(s, 'combat', `☠ ${ended.name} está longe do Aspecto Terrível e testa Sabedoria de novo: ${r.value}${fmtMod(b)} = ${tot} vs CD ${e.aspect} — ${tot >= e.aspect ? 'o medo passa' : 'continua amedrontado'}.`);
   }
+  // caído a 0 PV: o turno é só a salvaguarda contra a morte (com 20 levanta e joga o turno)
+  if (started && dying(started)) {
+    deathSave(s, started, events);
+    if (started.dead) return; // saiu da ordem e a vez já passou
+    if (started.hp <= 0) { nextTurn(s, events); return; }
+  }
   announceTurn(s, events);
   // névoa mortal: quem começa o turno nela testa Constituição CD 20
   if (started?.inMist && s.rules.deadlyMist !== false && !started.dead) {
@@ -525,7 +532,80 @@ function leaveCombat(s: GameState, id: string, events: GameEvent[]) {
   }
 }
 
+/** Caminho em TS (?motor=ts) de `distant_target` (rust/src/combat.rs). */
+function legacyDistant(distance: number, limit: number, sees: boolean, sight: number): number {
+  return !sees ? -1 : distance > limit ? -3 : distance > sight ? -2 : 0;
+}
+
+/**
+ * Regra da mesa para o que é à distância: só até o alcance da ficha (sem alcance longo) e só em quem
+ * o atacante vê, dentro da visão clara dele. Devolve a recusa ou null.
+ */
+export function distantRefusal(s: GameState, a: Creature, x: number, y: number, limit: number, sees: boolean, what: string): string | null {
+  const d = dist(a.x, a.y, x, y);
+  const sight = Math.floor(sightRange(a) / 5);
+  const r = core?.distant_target ? core.distant_target(d, limit, sees, sight) : legacyDistant(d, limit, sees, sight);
+  if (r === -1) return `Sem linha de visão livre até ${what}: ${a.name} não vê.`;
+  if (r === -3) return `${what[0].toUpperCase()}${what.slice(1)} está fora do alcance (${fmtM(d)} de ${fmtM(limit)}).`;
+  if (r === -2) return `${what[0].toUpperCase()}${what.slice(1)} está além da visão clara de ${a.name} (${fmtM(sight)}).`;
+  return null;
+}
+const fmtM = (sq: number) => `${(sq * 1.5).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
+
+function kill(s: GameState, target: Creature, events: GameEvent[]) {
+  target.dead = true;
+  target.conditions = ['morto'];
+  target.deathSaves = undefined;
+  log(s, 'combat', `☠ ${target.name} morreu.`);
+  leaveCombat(s, target.id, events);
+}
+
+/** Caminho em TS (?motor=ts) da salvaguarda contra a morte; a regra está em `death_save` (rust/src/health.rs). */
+function legacyDeathSave(roll: number, ok: number, fail: number): number {
+  if (roll >= 20) return 48;
+  if (roll >= 10) ok = Math.min(3, ok + 1);
+  else fail = Math.min(3, fail + (roll <= 1 ? 2 : 1));
+  return ok + fail * 4 + (fail >= 3 ? 2 : ok >= 3 ? 1 : 0) * 16;
+}
+
+function legacyDeathHit(down: boolean, fails: number, hpBefore: number, amount: number, maxHp: number, crit: boolean): number {
+  if (!down) return amount - hpBefore >= maxHp ? 3 : 0;
+  if (amount <= 0) return fails;
+  if (amount >= maxHp) return 3;
+  return Math.min(3, fails + (crit ? 2 : 1));
+}
+
+/** Salvaguarda contra a morte no começo do turno de quem está caído a 0 PV. */
+function deathSave(s: GameState, c: Creature, events: GameEvent[]) {
+  const ds = c.deathSaves ??= { ok: 0, fail: 0 };
+  const r = d20();
+  const v = core?.death_save ? core.death_save(r.value, ds.ok, ds.fail) : legacyDeathSave(r.value, ds.ok, ds.fail);
+  const res = Math.floor(v / 16);
+  ds.ok = v % 4;
+  ds.fail = Math.floor(v / 4) % 4;
+  const tally = `${ds.ok} sucesso${ds.ok === 1 ? '' : 's'}, ${ds.fail} falha${ds.fail === 1 ? '' : 's'}`;
+  events.push({ k: 'dice', to: 'all', who: c.name, id: c.id, label: 'Salvaguarda contra a morte', value: r.value, detail: `d20 ${r.value} vs 10 · ${res === 3 ? '20 natural: levanta com 1 PV' : tally}`,
+    tone: r.value >= 10 ? 'good' : 'bad', faces: [{ sides: 20, value: r.value }], mod: 0, vs: 10, vsLabel: 'CD', outcome: r.value >= 20 ? 'crit' : r.value <= 1 ? 'fumble' : r.value >= 10 ? 'hit' : 'miss' });
+  if (res === 3) {
+    c.hp = 1;
+    c.conditions = c.conditions.filter((x) => x !== 'inconsciente');
+    c.deathSaves = undefined;
+    log(s, 'combat', `✚ ${c.name} rola 20 na salvaguarda contra a morte e se levanta com 1 PV!`);
+  } else if (res === 2) {
+    log(s, 'combat', `${c.name} falha na salvaguarda contra a morte (d20 ${r.value}): três falhas.`);
+    kill(s, c, events);
+  } else if (res === 1) {
+    ds.stable = true;
+    log(s, 'combat', `${c.name} passa na salvaguarda contra a morte (d20 ${r.value}) e fica estável, ainda inconsciente.`);
+  } else {
+    log(s, 'combat', `${c.name} ${r.value >= 10 ? 'passa' : 'falha'} na salvaguarda contra a morte (d20 ${r.value}${r.value <= 1 ? ': conta duas falhas' : ''}) — ${tally}.`);
+  }
+}
+
 function damage(s: GameState, target: Creature, amount: number, events: GameEvent[], crit: boolean) {
+  // já caído a 0 PV (salvaguardas contra a morte em andamento ou estável)
+  const down = !target.dead && target.hp <= 0 && !!target.deathSaves && target.conditions.includes('inconsciente');
+  const hpBefore = target.hp;
   // Resolva a absorção antes do teste de concentração. Leia o resultado
   // inteiro antes de disparar eventos ou voltar a usar a memória do núcleo.
   let hp: number, temp: number, soak: number, dc: number;
@@ -560,17 +640,29 @@ function damage(s: GameState, target: Creature, amount: number, events: GameEven
       if (tot < dc) endConcentration(s, target, 'falhou no teste de Constituição');
     }
   }
+  if (down) {
+    // dano em quem já está caído: uma falha na salvaguarda contra a morte (crítico, duas)
+    if (amount <= 0) return;
+    const ds = target.deathSaves!;
+    const fails = core?.death_hit ? core.death_hit(true, ds.fail, 0, amount, target.maxHp, crit) : legacyDeathHit(true, ds.fail, 0, amount, target.maxHp, crit);
+    ds.fail = fails;
+    ds.stable = false;
+    if (fails >= 3) { log(s, 'combat', `${target.name} leva dano caído: três falhas.`); kill(s, target, events); }
+    else log(s, 'combat', `${target.name} leva dano caído: ${fails} falha${fails === 1 ? '' : 's'} na salvaguarda contra a morte.`);
+    return;
+  }
   const fallen = core?.fallen ? core.fallen(target.hp,target.kind === 'npc',s.rules.npcDieAtZero)
     : target.hp > 0 ? 0 : target.kind === 'npc' && s.rules.npcDieAtZero ? 2 : 1;
   if (!fallen) return;
-  if (fallen === 2) {
-    target.dead = true;
-    target.conditions = ['morto'];
-    log(s, 'combat', `☠ ${target.name} morreu.`);
-    leaveCombat(s, target.id, events);
+  // dano maciço: o que sobra depois de zerar os PV, se chegar ao PV máximo, mata na hora
+  const massive = fallen === 1 && (core?.death_hit ? core.death_hit(false, 0, hpBefore, amount, target.maxHp, crit) : legacyDeathHit(false, 0, hpBefore, amount, target.maxHp, crit)) >= 3;
+  if (fallen === 2 || massive) {
+    if (massive) log(s, 'combat', `${target.name} sofre dano maciço.`);
+    kill(s, target, events);
   } else {
     if (!target.conditions.includes('inconsciente')) target.conditions.push('inconsciente');
-    log(s, 'combat', `${target.name} caiu inconsciente!`);
+    target.deathSaves = { ok: 0, fail: 0 };
+    log(s, 'combat', `${target.name} caiu inconsciente! Começa a fazer salvaguardas contra a morte.`);
   }
 }
 
@@ -817,8 +909,51 @@ const gearEffects = { log, addToInventory, removeFromInventory, startAttune, fin
 const campaignEffects = { log, damage, endConcentration, dropEffect, finishAttune };
 const abilityEffects = { log, speedOf, addEffect, dropEffect, giftNat1, stressPen };
 
+// Quem atacou e quem foi atingido na última ação (ataque ou magia hostil), para entrar no combate.
+let struck: { by: string; ids: string[] } | null = null;
+
+/** Com um combate em andamento, quem ataca ou é atacado de fora da ordem rola iniciativa e entra. */
+function enlistStruck(s: GameState, events: GameEvent[]) {
+  const hit = struck;
+  struck = null;
+  const cb = s.combat;
+  const a = hit && s.creatures[hit.by];
+  if (!hit || !cb || !a) return;
+  for (const id of [...hit.ids, a.id]) {
+    const t = s.creatures[id];
+    if (!t || !s.combat) continue;
+    const enlisted = s.combat.order.some((o) => o.creatureId === t.id);
+    const alive = !t.dead;
+    const same = t.sceneId === a.sceneId;
+    if (core?.joins_combat ? core.joins_combat(true, enlisted, alive, same) : !enlisted && alive && same) joinCombat(s, t, events);
+  }
+}
+
+function joinCombat(s: GameState, c: Creature, events: GameEvent[]) {
+  const cb = s.combat!;
+  let entry: Combatant;
+  if (core?.initiative) {
+    const ranked = initiative(s,[c],cb);
+    cb.order = ranked.order;
+    cb.turn = ranked.turn;
+    entry = ranked.entry;
+  } else {
+    const r = rnd(20);
+    const cur = cb.order[cb.turn];
+    entry = { creatureId:c.id, initiative:r + mod(abilityScore(c,'dex')), roll:r };
+    cb.order.push(entry);
+    sortOrder(s, cb.order);
+    cb.turn = Math.max(0, cb.order.indexOf(cur));
+  }
+  log(s, 'combat', `${c.name} entra no combate com iniciativa ${entry.initiative}.`);
+  events.push(initEvent(c, entry));
+}
+
 export function applyIntent(s: GameState, intent: Intent, ctx: Ctx, onUpkeepChange?: () => void): Result {
+  struck = null;
   const r = applyIntentCore(s, intent, ctx);
+  if (r.ok && struck) enlistStruck(s, r.events);
+  struck = null;
   if (r.ok && attuneUpkeep(s)) onUpkeepChange?.();
   return r;
 }
@@ -969,11 +1104,14 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const dd = dist(a.x, a.y, t.x, t.y);
       // Sombra Viva: Golpe Sombrio aumenta o alcance corpo a corpo em 3 m
       const living = a.darkGift === 'living_shadow';
+      // à distância: só até o alcance da ficha e só em quem se vê (regra da mesa)
+      if (info.ranged) { const no = distantRefusal(s, a, t.x, t.y, info.range, true, t.name); if (no) return fail(no); }
       const range = core?.attack_range
-        ? core.attack_range(dd,info.longRange,info.ranged,living,a.used?.shadow ?? 0,a.prof)
-        : dd <= info.longRange ? 0 : !info.ranged && living && dd <= info.longRange+2 && (a.used?.shadow ?? 0) < a.prof ? 1 : -1;
-      if (range < 0) return fail(`${t.name} está fora de alcance (${dd} quadrados).`);
+        ? core.attack_range(dd,info.range,info.ranged,living,a.used?.shadow ?? 0,a.prof)
+        : dd <= info.range ? 0 : !info.ranged && living && dd <= info.range+2 && (a.used?.shadow ?? 0) < a.prof ? 1 : -1;
+      if (range < 0) return fail(`${t.name} está fora de alcance (${fmtM(dd)}).`);
       const shadow = range === 1;
+      if (!reaction) struck = { by: a.id, ids: [t.id] };
       const wpnInst = typeof intent.weapon === 'number' || intent.weapon === 'bite' || a.stat?.attacks.length ? undefined : intent.weapon === 'off' ? a.equipment.offHand : a.equipment.mainHand;
       const wpn = item(wpnInst);
       // sem sintonização, a arma mágica é só uma arma comum
@@ -1605,16 +1743,20 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (!picked.length) return fail('Escolha um alvo.');
         const max = maxTargets(sp, L || 1);
         if (picked.length > max) return fail(`${sp.name} afeta no máximo ${max} criatura${max > 1 ? 's' : ''}.`);
+        const light = lightGrid(s, c.sceneId);
         for (const t of picked) {
           if (t.dead && !targetsDead(sp)) return fail(`${t.name} está morto.`);
           const d = dist(c.x, c.y, t.x, t.y);
           if (d > range && t.id !== c.id) return fail(`${t.name} está fora do alcance de ${sp.name} (${sp.range}).`);
+          // à distância: o alvo precisa estar à vista (o toque dispensa)
+          if (t.id !== c.id && range > 1) { const no = distantRefusal(s, c, t.x, t.y, range, canSee(s, c, t, light), t.name); if (no) return fail(no); }
         }
         victims = picked;
       } else if (mode === 'area') {
         const center = picked[0];
         if (!center) return fail('Escolha onde mirar (uma criatura).');
         if (!area!.fromSelf && dist(c.x, c.y, center.x, center.y) > range) return fail(`Fora do alcance de ${sp.name} (${sp.range}).`);
+        if (!area!.fromSelf && center.id !== c.id) { const no = distantRefusal(s, c, center.x, center.y, range, canSee(s, c, center), center.name); if (no) return fail(no); }
         victims = areaVictims(s, c, area!, center.x, center.y);
         if (!victims.length) return fail('Ninguém na área.');
       } else if (mode === 'self') {
@@ -1624,11 +1766,13 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (!p) return fail('Escolha a casa de destino no mapa.');
         if (dist(c.x, c.y, p.x, p.y) > range) return fail(`Longe demais para ${sp.name} (até ${sp.id === 'misty_step' ? '9 m' : sp.range}).`);
         const scn = s.scenes[c.sceneId];
+        if (scn) { const no = distantRefusal(s, c, p.x, p.y, range, lineOfSight(scn, c.x, c.y, p.x, p.y), 'esse lugar'); if (no) return fail(no); }
         if (!scn || !isWalkableTile(tileAt(scn, p.x, p.y)) || blockGrid(s, c.sceneId, c.id)[p.y * scn.w + p.x] !== 0) return fail('Precisa ser um espaço livre.');
       }
       const lane = kind === 'attack' && sp.attack === 'ranged' && victims[0]
         ? rangedField(s, c)(victims[0]) : 'clear';
       if (lane === 'blocked') return fail('Sem linha de visão livre até o alvo.');
+      if (!spellFriendly(sp) && (kind === 'attack' || kind === 'save')) struck = { by: c.id, ids: victims.filter((v) => v.id !== c.id).map((v) => v.id) };
       // gasta a ação/ação bônus e o espaço
       if (cb && cost === 1) {
         cb.actionUsed = true;
@@ -1636,11 +1780,17 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (sp.level > 0) cb.leveledSpell = true;
       }
       if (cb && cost === 2) { cb.bonusUsed = true; cb.bonusSpell = true; }
-      if (payment === 2) sc.used[index] = (sc.used[index] ?? 0) + 1;
-      if (payment === 3) {
-        const used = sc.pactUsed ??= [];
-        used[index] = (used[index] ?? 0) + 1;
-      }
+      // regra da mesa: magia de ataque só gasta o espaço (ou o uso grátis) se acertar
+      const pay = () => {
+        if (payment === 2) sc.used[index] = (sc.used[index] ?? 0) + 1;
+        if (payment === 3) {
+          const used = sc.pactUsed ??= [];
+          used[index] = (used[index] ?? 0) + 1;
+        }
+        if (useFree) (c.used ??= {})[`free:${sp.id}`] = (c.used[`free:${sp.id}`] ?? 0) + 1;
+      };
+      const payLater = !(core?.slot_spent ? core.slot_spent(kind === 'attack', false) : kind !== 'attack');
+      if (!payLater) pay();
       // animação: vai antes dos dados da magia
       const center = mode === 'area' ? picked[0] : mode === 'creature' ? victims[0] : null;
       const fxEv: Extract<GameEvent, { k: 'spell' }> = {
@@ -1649,8 +1799,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       };
       if (mode === 'cell') { fxEv.src = { x: c.x, y: c.y }; fxEv.dst = { ...intent.cell! }; }
       events.push(fxEv);
-      if (useFree) (c.used ??= {})[`free:${sp.id}`] = (c.used[`free:${sp.id}`] ?? 0) + 1;
-      if (useFree) log(s, 'combat', `${c.name} usa o uso grátis de ${sp.name} (volta no descanso longo).`);
+      if (useFree && !payLater) log(s, 'combat', `${c.name} usa o uso grátis de ${sp.name} (volta no descanso longo).`);
       if (s.rules.domainMagic !== false && DOMAIN_BLOCKED[sp.id]) log(s, 'combat', `⚠ ${sp.name} no domínio: ${DOMAIN_BLOCKED[sp.id]}.`);
       if (s.rules.domainMagic !== false && REVIVAL_SPELLS.includes(sp.id)) log(s, 'combat', `⚠ Quem estava morto havia 24 horas ou mais volta com uma loucura indefinida (o mestre rola).`);
       if (sp.concentration) { endConcentration(s, c, `conjurou ${sp.name}`); c.concentration = sp.id; }
@@ -1695,8 +1844,13 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
           tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined, faces: d20Faces(r), mod: stats.attack + bl.v, vs: ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
         });
         fxEv.hit = hit;
+        if (payLater && (core?.slot_spent ? core.slot_spent(true, hit) : hit)) {
+          pay();
+          if (useFree) log(s, 'combat', `${c.name} usa o uso grátis de ${sp.name} (volta no descanso longo).`);
+        }
         if (!hit) {
-          log(s, 'combat', `${head}: ataque ${r.value}${fmtMod(stats.attack)} = ${total} vs ${caTxt} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
+          const kept = payLater && (payment >= 2 || useFree) ? ' O espaço de magia não é gasto.' : '';
+          log(s, 'combat', `${head}: ataque ${r.value}${fmtMod(stats.attack)} = ${total} vs ${caTxt} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}${kept}`);
           events.push({ k: 'miss', id: t.id });
           return { ok: true, events };
         }
@@ -2189,22 +2343,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const c = s.creatures[intent.id];
       if (!s.combat || !c) return fail('Sem combate.');
       if (s.combat.order.some((o) => o.creatureId === c.id)) return fail('Já está no combate.');
-      let entry: Combatant;
-      if (core?.initiative) {
-        const ranked = initiative(s,[c],s.combat);
-        s.combat.order = ranked.order;
-        s.combat.turn = ranked.turn;
-        entry = ranked.entry;
-      } else {
-        const r = rnd(20);
-        const cur = s.combat.order[s.combat.turn];
-        entry = { creatureId:c.id, initiative:r + mod(abilityScore(c,'dex')), roll:r };
-        s.combat.order.push(entry);
-        sortOrder(s, s.combat.order);
-        s.combat.turn = Math.max(0, s.combat.order.indexOf(cur));
-      }
-      log(s, 'combat', `${c.name} entra no combate com iniciativa ${entry.initiative}.`);
-      events.push(initEvent(c, entry));
+      joinCombat(s, c, events);
       return { ok: true, events };
     }
 

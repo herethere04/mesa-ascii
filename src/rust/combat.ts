@@ -5,6 +5,11 @@ import { core, numbers } from './core';
 // Tabela de oito números por participante, seguida das amostras dos dados.
 // Ao entrar num combate existente, apenas o último participante rola.
 const INIT = 8;
+
+/** Caído a 0 PV fazendo salvaguardas contra a morte: ainda recebe o turno (só para rolar). */
+export const dying = (c: Creature) => !c.dead && c.hp <= 0 && c.conditions.includes('inconsciente') && !!c.deathSaves && !c.deathSaves.stable;
+const skipped = (c: Creature) => c.conditions.includes('inconsciente') && !dying(c);
+
 export function initiative(s: GameState, added: Creature[], previous?: CombatState) {
   const old = previous?.order ?? [];
   const n = old.length + added.length;
@@ -26,7 +31,7 @@ export function initiative(s: GameState, added: Creature[], previous?: CombatSta
     table[base+2] = c?.abilities.dex ?? 0;
     table[base+4] = o?.initiative ?? 0;
     table[base+5] = o?.roll ?? 0;
-    table[base+6] = Number(!!c?.conditions.includes('inconsciente'));
+    table[base+6] = Number(!!c && skipped(c));
   }
   const draws = previous ? 1 : core!.initiative_groups(s.rules.groupNpcInitiative);
   const data = numbers(size);
@@ -65,7 +70,7 @@ export function advanceOrder(s: GameState, cb: CombatState, remove: number) {
   for (let i = 0; i < order.length; i++) {
     const c = s.creatures[order[i].creatureId];
     data[4+i*2] = order[i].creatureId === last ? 1 : before?.has(order[i].creatureId) ? 2 : 0;
-    data[5+i*2] = !c || c.dead ? 0 : c.conditions.includes('inconsciente') ? 2 : 1;
+    data[5+i*2] = !c || c.dead ? 0 : skipped(c) ? 2 : 1;
   }
   const result = core!.combat_turn(cb.turn,cb.round,remove);
   if (result === 3) { s.combat = null; return {end:true}; }

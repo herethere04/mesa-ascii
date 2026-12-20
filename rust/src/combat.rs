@@ -287,6 +287,37 @@ pub extern "C" fn attack_range(
     }
 }
 
+/// Regra da mesa para tudo o que é à distância (arma, arremesso ou magia): vale só o alcance da
+/// ficha (sem alcance longo) e o alvo precisa estar à vista e dentro da visão clara do atacante.
+/// 0 pode; -1 não vê o alvo; -2 além da visão clara; -3 fora do alcance.
+#[no_mangle]
+pub extern "C" fn distant_target(distance: f64, limit: f64, sees: bool, sight: f64) -> i32 {
+    if !sees {
+        -1
+    } else if distance > limit {
+        -3
+    } else if distance > sight {
+        -2
+    } else {
+        0
+    }
+}
+
+#[test]
+fn distant_targets_need_range_and_sight() {
+    assert_eq!(distant_target(16., 16., true, 12.), -2);
+    assert_eq!(distant_target(17., 16., true, 40.), -3);
+    assert_eq!(distant_target(3., 16., false, 40.), -1);
+    assert_eq!(distant_target(12., 16., true, 12.), 0);
+}
+
+/// Regra da mesa: com um combate em andamento, quem é atacado (ou alvo de magia hostil) fora da
+/// ordem rola iniciativa e entra; quem ataca de fora também entra.
+#[no_mangle]
+pub extern "C" fn joins_combat(combat: bool, enlisted: bool, alive: bool, same_scene: bool) -> bool {
+    combat && !enlisted && alive && same_scene
+}
+
 #[no_mangle]
 pub extern "C" fn remaining_attacks(used: bool, left: f64, per_action: f64) -> f64 {
     if used {

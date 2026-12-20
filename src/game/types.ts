@@ -169,6 +169,8 @@ export interface Creature {
   concentration?: string;
   /** Efeitos ativos na criatura (Escudo da Fé +2 CA, Bênção, marca do Raio Guiador...). */
   effects?: Effect[];
+  /** Salvaguardas contra a morte enquanto está caído a 0 PV (só vale com hp ≤ 0 e inconsciente). */
+  deathSaves?: { ok: number; fail: number; stable?: boolean };
   /** Pontos de vida temporários (somem primeiro quando leva dano; não se somam). */
   tempHp?: number;
   /** Magia ou efeito (id em `effects`) que deu os PV temporários: eles somem quando o efeito acaba. */
