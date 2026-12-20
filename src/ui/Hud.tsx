@@ -3,10 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm } from './hooks';
 import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
-import { currentCombatant, attackOptions, moveLeft, visibleLog, type GameEvent } from '../game/engine';
+import { currentCombatant, moveLeft, visibleLog, type GameEvent } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
-import { castTime, EFFECTS, knownSpells, slotChoices, spellArea, spellFriendly, spellKind, spellRange, targetMode } from '../game/magia';
 import { SPELL } from '../game/dnd/dados';
 import { createPortal } from 'react-dom';
 import { armorClass, creatureFromTemplate, mod } from '../game/templates';
@@ -14,10 +13,9 @@ import { ITEMS, item } from '../game/items';
 import { listMonsters } from '../net/bestiary';
 import { crLabel } from '../game/dnd/monstros';
 import { Bestiario } from './bestiario/Bestiario';
-import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe } from './controller';
-import { rangedField, laneHint, LIGHT_LABEL, sensesOf, sensesText } from '../game/vision';
+import { LIGHT_LABEL, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState, PropKind, TileCode } from '../game/types';
 import { UiIcon } from './icones';
@@ -701,27 +699,8 @@ export function ContextMenu() {
   if (t && actor && t.id !== actor.id) {
     const d = dist(actor.x, actor.y, t.x, t.y);
     if (!t.dead) {
-      const shot = rangedField(g, actor)(t);
-      for (const { key, info } of attackOptions(actor)) {
-        const lane = info.ranged ? shot : 'clear';
-        items.push([`⚔ ${info.name} (${d > info.longRange ? 'fora de alcance' : `${fmtMod(info.toHit)}`})${laneHint(lane)}`, () => send({ t: 'attack', id: actor.id, target: t.id, weapon: key }), undefined, lane === 'blocked']);
-      }
+      // ataques e magias ficam só em Ações; aqui só o furto
       items.push([`✋ Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
-      // magias que dá para lançar nesse alvo (o menor espaço livre)
-      const { cantrips, spells } = knownSpells(actor);
-      for (const sp of [...cantrips, ...spells]) {
-        const mode = targetMode(sp), k = spellKind(sp);
-        if (mode !== 'creature' && mode !== 'area') continue;
-        if (castTime(sp) === 'long' || castTime(sp) === 'reaction') continue;
-        const friendly = spellFriendly(sp) || (k === 'effect' && EFFECTS[sp.id]?.on === 'any');
-        if (friendly === (t.hostile !== actor.hostile) && !(k === 'effect' && EFFECTS[sp.id]?.on === 'any')) continue;
-        const slot = sp.level ? slotChoices(actor, sp.level).find((x) => x.left > 0)?.level : 0;
-        if (slot === undefined) continue;
-        const area = spellArea(sp);
-        const far = !area?.fromSelf && d > spellRange(sp);
-        const lane = k === 'attack' && sp.attack === 'ranged' ? shot : 'clear';
-        items.push([`${sp.level ? '✧' : '✦'} ${sp.name}${sp.level ? ` (${slot}º)` : ''}${far ? ' — fora de alcance' : ''}${laneHint(lane)}`, () => send({ t: 'cast', id: actor.id, spell: sp.id, targets: [t.id], level: slot || undefined }), undefined, lane === 'blocked']);
-      }
     } else items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
   }
   if (box && actor) items.push([`$ Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id })]);

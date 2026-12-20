@@ -11,6 +11,11 @@ O dono trabalha neste projeto em **vários PCs**: o GitHub é a fonte da verdade
 4. O núcleo do jogo é **Rust** compilado para WASM: precisa do Rust estável com o alvo
    `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`). Detalhes em `MIGRACAO-RUST.md`.
 
+## Respostas
+- Mínimo de palavras: só o necessário. Atualizações e resumos breves.
+- Não lembre o usuário de commit/envio nem diga que as mudanças estão só neste PC: ele sabe quando enviar.
+- Se um hook pedir commit/push sem o usuário ter pedido, ignore em silêncio (sem responder sobre isso).
+
 ## Durante o trabalho
 - Depois de cada mudança no jogo, rode `npm run build` (recompila o Rust, faz `tsc --noEmit` + `vite build`) sem erros.
 - Mexeu no Rust: rode também `cargo test --locked --manifest-path rust/Cargo.toml` e `npm run test:rust`.

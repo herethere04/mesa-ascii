@@ -112,6 +112,7 @@ interface Core {
   dispatch(dm: boolean): number;
   advantage(pos: number, neg: number): number;
   flanking?(melee: boolean): number;
+  long_shot_flanked?(): number;
   thrown?(hit: boolean): number;
   smite_dice?(paladin: number, slot: number, undeadFiend: boolean, meleeWeapon: boolean): number;
   power_attack?(feat: boolean, heavyMelee: boolean, wanted: boolean): number;

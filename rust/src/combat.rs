@@ -344,6 +344,35 @@ pub extern "C" fn flanking(melee: bool) -> bool {
     out
 }
 
+// Tiro de longe em alvo cercado (regra da casa da mesa): a desvantagem do alcance
+// longo some quando o alvo está flanqueado, isto é, com dois ou mais adversários
+// dele nas casas em volta. Só essa desvantagem: as outras continuam valendo.
+// Buffer igual ao do flanqueamento (o atacante, longe, não conta).
+fn surrounded(data: &[f64]) -> bool {
+    if data.len() < 4 {
+        return false;
+    }
+    let (tx, ty) = (data[0], data[1]);
+    let adjacent = |x: f64, y: f64| (x - tx).abs().max((y - ty).abs()) <= 1. && (x != tx || y != ty);
+    data[4..].chunks_exact(2).filter(|p| adjacent(p[0], p[1])).count() >= 2
+}
+
+#[no_mangle]
+pub extern "C" fn long_shot_flanked() -> bool {
+    let mut out = false;
+    buffer(|data| out = surrounded(data));
+    out
+}
+
+#[test]
+fn long_shot_on_flanked_target() {
+    // atacante longe em (0,0); dois aliados dele colados no alvo (5,5)
+    assert!(surrounded(&[5., 5., 0., 0., 4., 5., 6., 6.]));
+    // só um aliado colado
+    assert!(!surrounded(&[5., 5., 0., 0., 4., 5., 8., 8.]));
+    assert!(!surrounded(&[5., 5., 0., 0.]));
+}
+
 #[test]
 fn flanking_needs_two_around_the_target() {
     // alvo em (5,5), atacante ao lado

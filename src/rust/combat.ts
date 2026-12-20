@@ -126,6 +126,24 @@ export function flanking(s: GameState, a: Creature, t: Creature, melee: boolean)
   return near(a.x, a.y) && others.some((o) => near(o.x, o.y));
 }
 
+/**
+ * Tiro de longe (alcance longo) num alvo flanqueado: dois ou mais adversários dele colados nele.
+ * Nesse caso a desvantagem do alcance longo some (só ela). Segue a regra da casa de flanqueamento.
+ */
+export function longShotFlanked(s: GameState, a: Creature, t: Creature) {
+  if (s.rules.flanking === false) return false;
+  const others = Object.values(s.creatures).filter((o) => o.id !== a.id && o.id !== t.id && o.sceneId === t.sceneId && !o.dead
+    && o.hostile !== t.hostile && !o.conditions.includes('inconsciente') && !o.conditions.includes('paralisado'));
+  if (core?.long_shot_flanked) {
+    const data = numbers(4 + 2 * others.length);
+    data.set([t.x, t.y, a.x, a.y]);
+    others.forEach((o, i) => data.set([o.x, o.y], 4 + 2 * i));
+    return !!core.long_shot_flanked();
+  }
+  const near = (x: number, y: number) => Math.max(Math.abs(x - t.x), Math.abs(y - t.y)) <= 1 && (x !== t.x || y !== t.y);
+  return others.filter((o) => near(o.x, o.y)).length >= 2;
+}
+
 /** Dados de dano radiante (d8) da Destruição Divina e da Destruição Divina Aprimorada. */
 export function smiteDice(paladin: number, slot: number, undeadFiend: boolean, meleeWeapon: boolean): number {
   if (core?.smite_dice) return core.smite_dice(paladin, slot, undeadFiend, meleeWeapon);

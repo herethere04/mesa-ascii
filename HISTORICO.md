@@ -251,6 +251,9 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-20 | Crítico padrão = dano máximo dos dados + rolagem normal; dados em dobro só como regra da casa | Pedido do dono: o crítico fica mais forte e previsível. Todos os dados do golpe seguem a mesma regra. |
 | 2026-12-20 | Ajuda dá PV temporários ligados à magia, não PV máximos | Pedido do dono: o +5 aparece separado (dourado) e some com o dano ou no fim da magia. Difere do livro de propósito. |
 | 2026-12-20 | Envio ao GitHub delegado ao Haiku com o texto já pronto | Pedido do dono para economizar: o trabalho braçal roda no modelo mais barato e o Opus não refaz a conferência. |
+| 2026-12-20 | Ataques e magias só pela barra de Ações; o menu de clique fica com furto e utilidades | Pedido do dono: um lugar só para atacar, com a lista filtrada por alcance e visão. |
+| 2026-12-20 | Alvo fora da visão não aparece na lista (sem o ataque às cegas com desvantagem do livro) | Pedido do dono: só se ataca quem se vê. |
+| 2026-12-20 | Alvo flanqueado anula só a desvantagem do alcance longo | Regra da casa pedida pelo dono para o tiro de apoio ao corpo a corpo. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
@@ -260,6 +263,15 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: ataques só em Ações, alvos ao alcance e à vista
+- Menu de clique no personagem (jogador e mestre) não mostra mais ataques nem magias: só furto, saquear, abrir, ficha e
+  as ferramentas do mestre. Atacar e conjurar ficam só em Ações.
+- Lista de alvos de ataque e magia mostra só quem o atacante enxerga (linha de visão e luz), dentro do alcance
+  (corpo a corpo 1,5 m, alcance da magia, alcance longo da arma) e sem a linha de tiro bloqueada; quem não dá não aparece.
+- Tiro de longe em alvo flanqueado (dois ou mais adversários dele colados) rola sem a desvantagem do alcance longo;
+  só essa desvantagem some. Regra em Rust (`long_shot_flanked` em `rust/src/combat.rs`), segue o liga/desliga do flanqueamento.
+- `CLAUDE.md`: seção "Respostas" (mínimo de palavras, sem lembrar de commit/envio).
 
 ### 2026-12-20: envio feito pelo Haiku
 - Regra nova no `CLAUDE.md`: quando o dono pede para enviar, o Opus manda o texto pronto do histórico e do commit para um

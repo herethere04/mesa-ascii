@@ -1,4 +1,4 @@
-import { channelUses } from '../rust/combat';
+import { channelUses, longShotFlanked } from '../rust/combat';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
 import { attackInfo, attackOptions, currentCombatant, offhandReady } from '../game/engine';
@@ -348,9 +348,15 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
     const smiteLevels = smiteWeapon && classLevel(c, 'paladin') >= 2
       ? [...new Set(slotChoices(c, 1).filter((o) => o.left > 0).map((o) => o.level))].sort((x, y) => x - y) : [];
     const allowSelf = !!sp && (friendly || max > 1);
-    // ataque com arma: só os inimigos que o atacante enxerga (linha de visão e luz)
-    const light = step.kind === 'attack' ? lightGrid(g, c.sceneId) : null;
-    const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => (t.id !== c.id || allowSelf) && (!light || canSee(g, c, t, light)));
+    // ataque e magia: só aparece quem o atacante enxerga (linha de visão e luz), que está ao alcance
+    // (corpo a corpo 1,5 m, alcance da magia, alcance longo da arma) e sem a linha de tiro bloqueada
+    const light = lightGrid(g, c.sceneId);
+    const list = candidates(g, c, isDm, friendly, !!sp && targetsDead(sp)).filter((t) => {
+      if (t.id === c.id) return allowSelf;
+      if (!canSee(g, c, t, light)) return false;
+      if (!area?.fromSelf && dist(c.x, c.y, t.x, t.y) > range) return false;
+      return check?.(t) !== 'blocked';
+    });
     const go = (ids: string[]) => {
       if (step.kind === 'attack') send({ t: 'attack', id: c.id, target: ids[0], weapon: step.weapon, empower: step.empower, smite: step.smite, power: step.power || undefined, cleave: step.cleave || undefined });
       else send({ t: 'cast', id: c.id, spell: step.sp.id, targets: ids, level: step.level || undefined });
@@ -383,25 +389,25 @@ export function ActionBar({ g, c, isDm, ctrl, renderer, extra }: { g: GameState;
         )}
         {stepDesc && <div className="ab-desc ab-stepdesc">{sp ? spellDesc(sp) : step.kind === 'attack' ? attackDesc(c, step.weapon, attackInfo(c, step.weapon)) : null}</div>}
         <div className="ab-list">
-          {list.length === 0 && <div className="dim">ninguém à vista</div>}
+          {list.length === 0 && <div className="dim">ninguém à vista e ao alcance</div>}
           {list.map((t) => {
             const d = dist(c.x, c.y, t.x, t.y);
             // área a partir de você (cone, linha): o alvo só dá a direção
-            const far = t.id !== c.id && !area?.fromSelf && d > range;
             const lane = check?.(t) ?? 'clear';
-            const blocked = lane === 'blocked';
             const long = step.kind === 'attack' && d > step.range && d <= step.longRange;
+            // tiro de longe em alvo flanqueado: rola normal (regra da casa)
+            const eased = long && longShotFlanked(g, c, t);
             const on = picked.includes(t.id);
             const hp = isDm || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''} PV` : '';
             return (
-              <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''} ${far || blocked ? 'off' : ''}`} disabled={far || blocked}
+              <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''}`}
                 onMouseEnter={() => renderer.focus(t.x, t.y)}
                 onClick={() => {
                   if (max <= 1) return go([t.id]);
                   setPicked((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : p.length < max ? [...p, t.id] : p));
                 }}>
                 <span className="ab-l">{max > 1 ? (on ? '☑ ' : '☐ ') : ''}{t.id === c.id ? `${t.name} (você)` : t.name}</span>
-                <span className="ab-s">{m(d)}{far ? ' · fora de alcance' : lane !== 'clear' ? laneHint(lane) : long ? ' · desvantagem (longe)' : shadow && step.kind === 'attack' && d > step.longRange ? ' · Golpe Sombrio' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
+                <span className="ab-s">{m(d)}{lane !== 'clear' ? laneHint(lane) : eased ? ' · longe, mas flanqueado: rola normal' : long ? ' · desvantagem (longe)' : shadow && step.kind === 'attack' && d > step.longRange ? ' · Golpe Sombrio' : ''}{hp ? ` · ${hp}` : ''}{t.conditions.length ? ` · ${t.conditions.join(', ')}` : ''}</span>
               </button>
             );
           })}

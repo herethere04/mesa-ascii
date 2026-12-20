@@ -1,4 +1,4 @@
-import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, acSecret, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, longShotFlanked, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
 import { controllerKey, takeControl } from './controle';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
@@ -1011,7 +1011,8 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         if (lane === 'interposed') disWhy.push('criatura na linha de ataque');
         // só ameaça quem atira um inimigo vizinho que pode agir (não conta caído inconsciente, paralisado...)
         const enemyAdjacent = rangedCrowded(s, a);
-        if (dd > info.range) disWhy.push('alcance longo');
+        // alcance longo dá desvantagem, a não ser que o alvo esteja flanqueado (regra da casa)
+        if (dd > info.range && !longShotFlanked(s, a, t)) disWhy.push('alcance longo');
         if (enemyAdjacent) disWhy.push('inimigo adjacente');
       }
       if (t.conditions.includes('inconsciente')) advWhy.push('alvo inconsciente');
