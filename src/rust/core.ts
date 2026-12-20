@@ -103,17 +103,8 @@ interface Core {
   capacity(str: number, factor: number): void;
   load(kg: number, max: number, heavy: number, light: number, variant: boolean): number;
   speed(base: number, bonus: number, stuck: boolean, exhaustion: number, slow: boolean, load: number): number;
-  spell_resource(base: number, requested: number, free: number, normal: number, spent: number,
-    pact: number, pactSpent: number): number;
   spell_profile(): number;
   spell_area(shape: number, size: number, fromSelf: boolean, x: number, y: number, tx: number, ty: number): void;
-  expire_effects(): void;
-  spend_action(turn: boolean, bonus: boolean, used: boolean, bonusUsed: boolean): number;
-  cast_cost(time: number, turn: boolean, leveled: boolean, used: boolean, bonusUsed: boolean, castLevel: boolean, castBonus: boolean): number;
-  attack_cost(off: boolean, light: boolean, bonus: boolean, action: boolean, left: number): number;
-  attacks_left(started: boolean, left: number, perAction: number): number;
-  mitigate(amount: number, immune: boolean, resistant: boolean, vulnerable: boolean, other: boolean): number;
-  injury(hp: number, temp: number, amount: number, lethal: boolean, concentrating: boolean): void;
   dispatch(dm: boolean): number;
   advantage(pos: number, neg: number): number;
   flanking?(melee: boolean): number;

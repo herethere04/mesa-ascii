@@ -795,3 +795,15 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
   } finally { crypto.getRandomValues = rng; }
   console.log('Concentração ao errar, salvaguardas ao curar, todos estáveis, controle em alvo inválido e cena inválida OK');
 }
+
+{
+  // O .wasm compilado precisa ter toda função obrigatória que a ponte declara em core.ts
+  // (as opcionais, com "?", têm caminho em TS quando faltam).
+  const src = await readFile('src/rust/core.ts', 'utf8');
+  const body = src.slice(src.indexOf('{', src.indexOf('interface')), src.indexOf('\n}', src.indexOf('interface')));
+  const required = [...body.matchAll(/^\s{2}([a-z_0-9]+)\(/gm)].map((m) => m[1]);
+  assert.ok(required.length > 50, required.length + ' funções');
+  const missing = required.filter((name) => typeof instance.exports[name] !== 'function');
+  assert.deepEqual(missing, [], 'faltam no .wasm: ' + missing.join(', '));
+  console.log('Núcleo Rust exporta as', required.length, 'funções obrigatórias da ponte OK');
+}

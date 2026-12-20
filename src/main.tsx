@@ -17,7 +17,7 @@ async function start() {
       const init = await load();
       const wasm = await init();
       // O predev pode encontrar um binário local de uma versão anterior.
-      if (typeof wasm.exports.spell_resource !== 'function' || typeof wasm.exports.combat_turn !== 'function') {
+      if (typeof wasm.exports.death_save !== 'function' || typeof wasm.exports.combat_turn !== 'function') {
         throw new Error('Núcleo Rust desatualizado. Execute npm run build:rust.');
       }
       connect(wasm);

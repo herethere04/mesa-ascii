@@ -273,6 +273,11 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-20: limpeza da ponte Rust e checagem do .wasm
+- Removidas 7 declarações mortas em `src/rust/core.ts` e `spell_resource` do Rust; `main.tsx` checa o `.wasm` por `death_save`.
+- Teste novo: o `.wasm` precisa exportar toda função obrigatória declarada na ponte (o CI já roda `test:rust`).
+- Bloco de estatísticas mostra só o alcance normal; `longRange` dos monstros fica só como referência do livro.
+
 ### 2026-12-20: armazenamento cheio no menu e no bestiário, textos do alcance
 - Entrar na mesa funciona com o armazenamento do navegador cheio (nome e última sala só não ficam lembrados).
 - Bestiário: salvar, duplicar, apagar e importar só confirmam se gravou; sem espaço, o editor fica aberto e avisa.

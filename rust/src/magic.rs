@@ -312,31 +312,6 @@ pub extern "C" fn notebook_spell_area(
     });
 }
 
-// Resultado da reserva, sem gastar nada antes de validar o alvo.
-// 0 sem espaço, 1 truque, 2 uso grátis, 3 espaço comum, 4 magia de pacto.
-#[no_mangle]
-pub extern "C" fn spell_resource(
-    base: u32,
-    requested: f64,
-    free: f64,
-    normal: f64,
-    spent: f64,
-    pact: f64,
-    pact_spent: f64,
-) -> u32 {
-    if base == 0 {
-        1
-    } else if free > 0. && (requested == 0. || requested == base as f64) {
-        2
-    } else if normal > 0. && normal > spent {
-        3
-    } else if pact > 0. && pact > pact_spent {
-        4
-    } else {
-        0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,14 +321,5 @@ mod tests {
         assert_eq!(scale("4d8", 1, gain, 2), "8d8");
         assert_eq!(scale("3d4+3", 3, None, 0), "9d4+9");
         assert_eq!(scale("1d10", 1, Some((1, 6)), 2), "1d10+2d6");
-    }
-
-    #[test]
-    fn resource_order() {
-        assert_eq!(spell_resource(0, 0., 0., 0., 0., 0., 0.), 1);
-        assert_eq!(spell_resource(1, 0., 1., 2., 1., 2., 0.), 2);
-        assert_eq!(spell_resource(1, 2., 1., 2., 1., 2., 0.), 3);
-        assert_eq!(spell_resource(1, 2., 1., 2., 2., 2., 0.), 4);
-        assert_eq!(spell_resource(1, 2., 1., 2., 2., 2., 2.), 0);
     }
 }

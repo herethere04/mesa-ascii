@@ -24,7 +24,7 @@ export interface MonsterAttack {
   toHit: number;
   /** Em pés: alcance corpo a corpo (5, 10, 15) ou alcance normal à distância. */
   reach: number;
-  /** Em pés: alcance longo (só à distância). */
+  /** Em pés: alcance longo do livro, só referência (o combate usa apenas `reach`). */
   longRange?: number;
   /** Dano com o modificador já incluso: '1d6+2', '2d8+4', '1'. */
   damage: string;

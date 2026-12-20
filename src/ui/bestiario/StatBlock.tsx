@@ -21,7 +21,7 @@ export function speedText(m: MonsterDef) {
 
 export function attackLine(a: MonsterDef['attacks'][number]) {
   const kind = a.kind === 'melee' ? 'Ataque corpo a corpo' : 'Ataque à distância';
-  const reach = a.kind === 'melee' ? `alcance ${feetToM(a.reach)}` : `distância ${feetToM(a.reach)}${a.longRange ? `/${feetToM(a.longRange)}` : ''}`;
+  const reach = a.kind === 'melee' ? `alcance ${feetToM(a.reach)}` : `distância ${feetToM(a.reach)}`;
   return `${kind}: ${fmt(a.toHit)} para acertar, ${reach}. Acerto: ${a.damage} de dano ${a.damageType}${a.extra ? `; ${a.extra}` : ''}.`;
 }
 
