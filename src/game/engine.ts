@@ -35,6 +35,8 @@ export interface Ctx {
 
 export type GameEvent =
   | { k: 'toast'; to: 'all' | 'dm' | string; text: string; tone?: 'good' | 'bad' | 'info' }
+  /** Resultado do furto para o ladrão (cartão no meio da tela): item (id), nome, quantidade ou moedas. */
+  | { k: 'steal'; to: string; outcome: 'ok' | 'quiet' | 'noticed' | 'failed'; victim: string; item?: string; name: string; qty: number }
   | { k: 'move'; id: string; path: { x: number; y: number }[] }
   | {
       k: 'dice'; to: 'all' | 'dm' | string; who: string; label: string; value: number; detail: string; tone?: 'good' | 'bad' | 'info';
@@ -1278,12 +1280,14 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       events.push({ k: 'dice', to: thiefTo, who: thief.name, label: 'Prestidigitação', value: total, detail, tone: success ? 'good' : 'bad' });
       if (thiefTo !== 'dm') events.push({ k: 'dice', to: 'dm', who: thief.name, label: 'Prestidigitação (furto)', value: total, detail, tone: success ? 'good' : 'bad' });
 
+      const card = (outcome: 'ok' | 'quiet' | 'noticed' | 'failed', qty = target?.it.qty ?? 0) =>
+        events.push({ k: 'steal', to: thiefTo, outcome, victim: victim.name, item: gold ? undefined : target!.it.itemId, name: what, qty });
       if (success) {
-        let got = what;
+        let got = what, coins = 0;
         if (gold) {
           const amount = Math.max(1, Math.min(victim.gold, rnd(10) + rnd(10)));
           if (victim.gold <= 0) got = 'nada (bolsa vazia)';
-          else { victim.gold -= amount; thief.gold += amount; got = `${amount} po`; }
+          else { victim.gold -= amount; thief.gold += amount; got = `${amount} po`; coins = amount; }
         } else {
           const it = target!.it;
           if (target!.equipped) {
@@ -1293,7 +1297,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         }
         log(s, 'secret', `🤫 ${thief.name} furtou ${got} de ${victim.name}. (${detail})`, { to: thiefTo });
         if (thiefTo !== 'dm') log(s, 'secret', `[mestre] ${thief.name} furtou ${got} de ${victim.name} sem ser notado. (${detail})`, { to: 'dm' });
-        events.push({ k: 'toast', to: thiefTo, text: `Você furtou ${got} de ${victim.name} sem ser notado.`, tone: 'good' });
+        card('ok', gold ? coins : target!.it.qty);
         return { ok: true, events };
       }
       const margin = dc - total;
@@ -1301,7 +1305,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (!noticed) {
         log(s, 'secret', `${thief.name} não conseguiu furtar de ${victim.name}, mas ninguém percebeu. (${detail})`, { to: thiefTo });
         if (thiefTo !== 'dm') log(s, 'secret', `[mestre] ${thief.name} falhou no furto contra ${victim.name} por ${margin}; alvo NÃO percebeu.`, { to: 'dm' });
-        events.push({ k: 'toast', to: thiefTo, text: `Você não conseguiu pegar ${what}, mas ninguém percebeu.`, tone: 'info' });
+        card('quiet');
         return { ok: true, events };
       }
       const msg = `${victim.name} PERCEBEU ${thief.name} tentando furtar ${what}!`;
@@ -1309,10 +1313,10 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       log(s, 'secret', `[mestre] ${msg} (${detail}) — decida a reação.`, { to: 'dm' });
       if (R.thiefKnowsIfNoticed) {
         log(s, 'secret', `👁 ${victim.name} percebeu sua tentativa! (${detail})`, { to: thiefTo });
-        events.push({ k: 'toast', to: thiefTo, text: `${victim.name} percebeu sua tentativa!`, tone: 'bad' });
+        card('noticed');
       } else {
         log(s, 'secret', `Você não conseguiu pegar ${what}. (${detail})`, { to: thiefTo });
-        events.push({ k: 'toast', to: thiefTo, text: `Você não conseguiu pegar ${what}.`, tone: 'bad' });
+        card('failed');
       }
       events.push({ k: 'toast', to: 'dm', text: msg, tone: 'bad' });
       victim.facing = Math.atan2(thief.x - victim.x, thief.y - victim.y);

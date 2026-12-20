@@ -250,7 +250,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-10 | HUD em cima de uma imagem com áreas clicáveis por porcentagem (substituída em 2026-12-17) | A arte do dono fica intacta; abas, retrato e mãos são botões transparentes posicionados sobre ela e escalam juntos. |
 | 2026-12-20 | Crítico padrão = dano máximo dos dados + rolagem normal; dados em dobro só como regra da casa | Pedido do dono: o crítico fica mais forte e previsível. Todos os dados do golpe seguem a mesma regra. |
 | 2026-12-20 | Ajuda dá PV temporários ligados à magia, não PV máximos | Pedido do dono: o +5 aparece separado (dourado) e some com o dano ou no fim da magia. Difere do livro de propósito. |
-| 2026-12-20 | Envio ao GitHub delegado ao Haiku com o texto já pronto | Pedido do dono para economizar: o trabalho braçal roda no modelo mais barato e o Opus não refaz a conferência. |
+| 2026-12-20 | ~~Envio ao GitHub delegado ao Haiku~~ (desfeito no mesmo dia, a pedido do dono) | O envio voltou a ser feito direto. |
 | 2026-12-20 | Ataques e magias só pela barra de Ações; o menu de clique fica com furto e utilidades | Pedido do dono: um lugar só para atacar, com a lista filtrada por alcance e visão. |
 | 2026-12-20 | Alvo fora da visão não aparece na lista (sem o ataque às cegas com desvantagem do livro) | Pedido do dono: só se ataca quem se vê. |
 | 2026-12-20 | Alvo flanqueado anula só a desvantagem do alcance longo | Regra da casa pedida pelo dono para o tiro de apoio ao corpo a corpo. |
@@ -263,6 +263,12 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: cartão do furto
+- Resultado do furto aparece para o ladrão num cartão no meio da tela (`src/ui/StealCard.tsx`, evento `steal`):
+  ícone do item (ou moeda), quantidade e nome ("Roubou 2× Odre de Cerveja de Lasca sem ser notado"), e também
+  as falhas (ninguém percebeu / foi percebido). Some sozinho em 4,5 s ou com um clique. Substitui o aviso pequeno.
+- `CLAUDE.md`: saiu a regra de delegar o envio ao Haiku (pedido do dono); o envio volta a ser feito direto.
 
 ### 2026-12-20: ataques só em Ações, alvos ao alcance e à vista
 - Menu de clique no personagem (jogador e mestre) não mostra mais ataques nem magias: só furto, saquear, abrir, ficha e

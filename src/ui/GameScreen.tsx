@@ -7,6 +7,7 @@ import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositi
 import { DiceStage, TurnBanner } from './DiceStage';
 import { fxClock } from './present';
 import { warmPortraits } from '../render/portrait';
+import { StealCard } from './StealCard';
 import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, ContextMenu, Toasts, HelpOverlay, RemovedNotice } from './Hud';
 import { SheetModal, LootModal, StealModal, CombatStartModal, RulesModal, SceneModal } from './Modals';
 
@@ -183,6 +184,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
           {role === 'dm' && <Decisions />}
           <ContextMenu />
           <Toasts />
+          <StealCard />
           <DiceStage />
           <TurnBanner />
           <HelpOverlay />

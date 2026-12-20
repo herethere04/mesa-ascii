@@ -25,16 +25,7 @@ O dono trabalha neste projeto em **vários PCs**: o GitHub é a fonte da verdade
 Envie **apenas** quando o usuário pedir ("manda pro repo", "sobe", "faz o commit", "publica")
 ou quando ele encerrar a sessão ("vamos encerrar por hoje", "por hoje é só", "vou parar",
 "fecha o dia"). O hook `UserPromptSubmit` avisa quando detecta uma frase assim, mas siga a
-intenção do usuário, não só as palavras.
-
-**Quem faz o envio:** não faça você mesmo; o objetivo é gastar menos. Delegue os passos abaixo a um subagente
-(ferramenta Agent) com `model: "haiku"` e `effort: "low"`. No prompt, mande **o texto pronto** para colar no
-`HISTORICO.md` (entrada do Diário, linhas de Decisões, o que sai e entra em Próximos passos) e a mensagem do commit,
-para o Haiku só colar, rodar e enviar, sem reescrever nem explorar o projeto. Peça de volta só: build ok ou erro,
-hash do commit, resultado do push e do deploy. Não refaça a conferência: confie nesse relatório e responda ao
-usuário. Se o Haiku falhar, avise e só então faça você mesmo.
-
-Os passos do envio:
+intenção do usuário, não só as palavras. Nesse momento:
 1. `npm run build` sem erros (se falhar, avise e não envie código quebrado).
 2. Atualize o `HISTORICO.md` com tudo o que mudou desde o último envio:
    - uma entrada no **Diário** (data AAAA-MM-DD, o que mudou e por quê);

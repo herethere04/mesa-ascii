@@ -1412,3 +1412,23 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
   animation: none; transition: width 0.3s;
 }
 .hp-plus { font-style: normal; color: var(--gold); }
+
+/* resultado do furto: cartão no meio da tela */
+.steal-card {
+  position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 60; min-width: 300px; max-width: 420px;
+  padding: 16px 24px 18px; text-align: center; cursor: pointer; font-family: var(--serif); color: #eadbb8;
+  background: radial-gradient(circle at 50% 30%, rgba(40, 30, 18, 0.97), rgba(12, 8, 5, 0.97));
+  border: 1px solid #7a6238; box-shadow: 0 0 0 1px #000, 0 10px 40px rgba(0, 0, 0, 0.8), inset 0 0 24px rgba(0, 0, 0, 0.6);
+  animation: stealIn 0.35s cubic-bezier(.2, 1.4, .4, 1);
+}
+@keyframes stealIn { from { opacity: 0; transform: translate(-50%, -50%) scale(0.85); } }
+.steal-title { font-size: 19px; letter-spacing: 0.06em; color: var(--gold); margin-bottom: 10px; }
+.steal-card.noticed .steal-title { color: #e0503c; }
+.steal-card.quiet .steal-title, .steal-card.failed .steal-title { color: #b9a37a; }
+.steal-icon { position: relative; width: 72px; height: 72px; margin: 0 auto 10px; display: grid; place-items: center;
+  border: 1px solid #5d5443; border-radius: 8px; background: rgba(0, 0, 0, 0.45); font-size: 40px; }
+.steal-icon .w3-img, .steal-icon .ic-img { width: 100%; height: 100%; object-fit: contain; }
+.steal-card:not(.ok) .steal-icon { filter: grayscale(0.7) brightness(0.7); }
+.steal-qty { position: absolute; right: 3px; bottom: 1px; font-size: 14px; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.steal-text { font-size: 15px; line-height: 1.35; }
+.steal-text b { color: #f2d27a; font-weight: normal; }
