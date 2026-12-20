@@ -36,7 +36,7 @@ export interface Ctx {
 export type GameEvent =
   | { k: 'toast'; to: 'all' | 'dm' | string; text: string; tone?: 'good' | 'bad' | 'info' }
   /** Resultado do furto para o ladrão (cartão no meio da tela): item (id), nome, quantidade ou moedas. */
-  | { k: 'steal'; to: string; outcome: 'ok' | 'quiet' | 'noticed' | 'failed'; victim: string; item?: string; name: string; qty: number }
+  | { k: 'steal'; to: string; outcome: 'ok' | 'quiet' | 'noticed' | 'failed'; victim: string; item?: string; name: string; qty: number; thief?: string }
   | { k: 'move'; id: string; path: { x: number; y: number }[] }
   | {
       k: 'dice'; to: 'all' | 'dm' | string; who: string; label: string; value: number; detail: string; tone?: 'good' | 'bad' | 'info';
@@ -1280,8 +1280,12 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       events.push({ k: 'dice', to: thiefTo, who: thief.name, label: 'Prestidigitação', value: total, detail, tone: success ? 'good' : 'bad' });
       if (thiefTo !== 'dm') events.push({ k: 'dice', to: 'dm', who: thief.name, label: 'Prestidigitação (furto)', value: total, detail, tone: success ? 'good' : 'bad' });
 
-      const card = (outcome: 'ok' | 'quiet' | 'noticed' | 'failed', qty = target?.it.qty ?? 0) =>
-        events.push({ k: 'steal', to: thiefTo, outcome, victim: victim.name, item: gold ? undefined : target!.it.itemId, name: what, qty });
+      // cartão para quem furtou e, se foi um jogador, também para o mestre (com o nome do ladrão)
+      const card = (outcome: 'ok' | 'quiet' | 'noticed' | 'failed', qty = target?.it.qty ?? 0, dmOutcome = outcome) => {
+        const base = { k: 'steal' as const, victim: victim.name, item: gold ? undefined : target!.it.itemId, name: what, qty };
+        events.push({ ...base, to: thiefTo, outcome });
+        if (thiefTo !== 'dm') events.push({ ...base, to: 'dm', outcome: dmOutcome, thief: thief.name });
+      };
       if (success) {
         let got = what, coins = 0;
         if (gold) {
@@ -1316,7 +1320,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         card('noticed');
       } else {
         log(s, 'secret', `Você não conseguiu pegar ${what}. (${detail})`, { to: thiefTo });
-        card('failed');
+        card('failed', undefined, 'noticed');
       }
       events.push({ k: 'toast', to: 'dm', text: msg, tone: 'bad' });
       victim.facing = Math.atan2(thief.x - victim.x, thief.y - victim.y);

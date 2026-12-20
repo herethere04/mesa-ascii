@@ -22,6 +22,7 @@ import { FichaView } from './FichaView';
 import { CharacterVisualSelect } from '../CharacterVisualSelect';
 import { Progressao } from './Progressao';
 import { BackBtn } from '../botoes';
+import { FotoHud } from './FotoHud';
 
 // Criador de personagem (D&D 5e, Livro do Jogador 2014), em etapas. Aceita nível inicial
 // acima do 1º (mesas em andamento) e multiclasse. Subir de nível durante o jogo é decisão do mestre.
@@ -1001,6 +1002,8 @@ function DetailStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
       <div className="cr-align">
         {ALIGNMENTS.map((a) => <button key={a} className={s.alignment === a ? 'on' : ''} onClick={() => patch({ alignment: a })}>{a}</button>)}
       </div>
+      <label>Foto do HUD</label>
+      <FotoHud value={s.look.photo} onChange={(photo) => patch({ look: { ...s.look, photo } })} />
       <label>Modelo 3D</label>
       <CharacterVisualSelect value={s.look.model} onChange={(model) => patch({ look: { ...s.look, model } })} />
       {s.look.model && <div className="hint">A roupa faz parte do visual. Armas e escudos seguem o equipamento da ficha.</div>}

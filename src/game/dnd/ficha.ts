@@ -80,7 +80,7 @@ export interface CharacterSheet {
   /** Arma escolhida para cada curinga: chave `${escolha}:${opção}:${item}`. */
   wildcards: Record<string, string>;
   languages: string[];
-  look: Pick<Creature['look'], 'skin' | 'hair' | 'model'>;
+  look: Pick<Creature['look'], 'skin' | 'hair' | 'model' | 'photo'>;
   personality?: string;
   ideals?: string;
   bonds?: string;
@@ -632,7 +632,7 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     ownerKey,
     className: isMulticlass(s) ? classLabel(s) : first?.name ?? s.classId,
     level: s.level,
-    look: { body: race?.look.body ?? 'human', skin: s.look.skin, hair: s.look.hair, model: characterVisual(s.look.model), scale: (race?.look.scale ?? 1) * (raceOf(s).sub?.id === 'pequeno' ? 0.8 : 1) },
+    look: { body: race?.look.body ?? 'human', skin: s.look.skin, hair: s.look.hair, model: characterVisual(s.look.model), photo: s.look.photo, scale: (race?.look.scale ?? 1) * (raceOf(s).sub?.id === 'pequeno' ? 0.8 : 1) },
     abilities,
     prof: profBonus(s.level),
     skills: allSkills(s),

@@ -82,4 +82,5 @@ export function refreshFromSheet(c: Creature, fresh: Creature) {
     c.spellcasting.spells = fresh.spellcasting.spells;
   }
   c.look.model = fresh.look.model;
+  c.look.photo = fresh.look.photo;
 }

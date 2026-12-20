@@ -254,6 +254,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-20 | Ataques e magias só pela barra de Ações; o menu de clique fica com furto e utilidades | Pedido do dono: um lugar só para atacar, com a lista filtrada por alcance e visão. |
 | 2026-12-20 | Alvo fora da visão não aparece na lista (sem o ataque às cegas com desvantagem do livro) | Pedido do dono: só se ataca quem se vê. |
 | 2026-12-20 | Alvo flanqueado anula só a desvantagem do alcance longo | Regra da casa pedida pelo dono para o tiro de apoio ao corpo a corpo. |
+| 2026-12-20 | Foto do HUD recortada no navegador e guardada como webp 256 px na ficha | Limite de 500 KB no arquivo, mas o que vai para o save e a rede fica com poucos KB. |
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
@@ -263,6 +264,13 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-20: foto no retrato do HUD e cartão do furto para o mestre
+- **Foto do HUD**: no criador de ficha (Detalhes), o jogador escolhe uma imagem dele (até 500 KB), arrasta e aproxima
+  para enquadrar o círculo (`src/ui/criador/FotoHud.tsx`). Vira um webp de 256 px em `look.photo` (ficha e criatura);
+  o HUD usa a foto no lugar do retrato do modelo 3D. Sem foto, fica o modelo.
+- **Cartão do furto** também para o mestre quando um jogador furta, com o nome do ladrão; percebido = cartão vermelho
+  (o mestre vê mesmo quando a regra esconde isso do ladrão).
 
 ### 2026-12-20: cartão do furto
 - Resultado do furto aparece para o ladrão num cartão no meio da tela (`src/ui/StealCard.tsx`, evento `steal`):

@@ -574,7 +574,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
     <div className={`hud ${myTurn ? 'myturn' : ''}`}>
       <img className="hud-frame" src={HUD_FRAME} alt="" draggable={false} decoding="sync" />
       <div className="hud-portrait" onClick={() => renderer.focus(c.x, c.y)} title="centralizar">
-        {photo && <img src={photo} alt="" draggable={false} />}
+        {c.look.photo ? <img className="photo" src={c.look.photo} alt="" draggable={false} /> : photo && <img src={photo} alt="" draggable={false} />}
       </div>
       <div className="hud-id">
         <div className={`hud-name ${c.name.length > 22 ? 'long' : c.name.length > 17 ? 'mid' : ''}`} onClick={() => renderer.focus(c.x, c.y)} title="centralizar">{c.name}</div>

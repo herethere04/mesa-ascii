@@ -88,6 +88,8 @@ export interface Look {
   skin: string;
   hair: string;
   scale: number;
+  /** Foto do retrato no HUD (imagem do jogador, recortada; data URL webp 256 px). Sem ela, o retrato vem do modelo 3D. */
+  photo?: string;
 }
 
 export interface Creature {

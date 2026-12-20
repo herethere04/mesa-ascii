@@ -10,7 +10,7 @@ let sid = 0;
 const TITLE: Record<Steal['outcome'], string> = {
   ok: 'Furto bem-sucedido',
   quiet: 'O furto falhou',
-  noticed: 'Você foi percebido!',
+  noticed: 'Furto percebido!',
   failed: 'O furto falhou',
 };
 
@@ -19,7 +19,7 @@ export function StealCard() {
   const [card, setCard] = useState<Steal | null>(null);
   const role = useStore(app, (s) => s.role);
   useEffect(() => shownEvents.on((e: GameEvent) => {
-    if (e.k !== 'steal' || (role !== 'dm' && e.to === 'dm')) return;
+    if (e.k !== 'steal' || (role !== 'dm' && e.to === 'dm') || (role === 'dm' && e.to !== 'dm')) return;
     setCard({ ...e, id: ++sid });
   }), [role]);
   useEffect(() => {
@@ -32,9 +32,11 @@ export function StealCard() {
   const coins = !card.item;
   const qty = card.qty > 1 || coins ? `${card.qty}× ` : '';
   const thing = coins ? (card.qty ? `${card.qty} po` : 'nada (bolsa vazia)') : `${qty}${card.name}`;
-  const text = card.outcome === 'ok' ? <>Roubou <b>{thing}</b> de {card.victim} sem ser notado.</>
-    : card.outcome === 'quiet' ? <>Não conseguiu pegar <b>{card.name}</b> de {card.victim}, mas ninguém percebeu.</>
-    : card.outcome === 'noticed' ? <>{card.victim} percebeu você tentando pegar <b>{card.name}</b>!</>
+  // o mestre vê o cartão de um jogador com o nome de quem furtou
+  const who = card.thief;
+  const text = card.outcome === 'ok' ? <>{who ? `${who} roubou` : 'Roubou'} <b>{thing}</b> de {card.victim} sem ser notado.</>
+    : card.outcome === 'quiet' ? <>{who ? `${who} não conseguiu` : 'Não conseguiu'} pegar <b>{card.name}</b> de {card.victim}, mas ninguém percebeu.</>
+    : card.outcome === 'noticed' ? <>{card.victim} percebeu {who ?? 'você'} tentando pegar <b>{card.name}</b>!</>
     : <>Não conseguiu pegar <b>{card.name}</b> de {card.victim}.</>;
   return (
     <div className={`steal-card ${card.outcome}`} key={card.id} onClick={() => setCard(null)} title="clique para fechar">
