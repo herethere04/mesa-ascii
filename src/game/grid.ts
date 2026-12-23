@@ -1,5 +1,6 @@
 import { core, numbers } from '../rust/core';
 import { fearBlock } from '../rust/combat';
+import { solidCells, zoneBlock } from './zonas';
 import type { GameState, Rules, SceneData, TileCode } from './types';
 
 // Grade do mapa: 1 quadrado = 1,5 m (5 pés), como no D&D.
@@ -29,6 +30,7 @@ export function blockGrid(state: GameState, sceneId: string, ignoreId?: string):
     data.set(entities, g.length);
     core.occupancy(s.w, s.h);
     g.set(numbers(len).subarray(0, g.length));
+    for (const i of solidCells(state, sceneId)) g[i] ||= 1;
     return g;
   }
   for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (!isWalkableTile(tileAt(s, x, y))) g[y * s.w + x] = 1;
@@ -36,6 +38,7 @@ export function blockGrid(state: GameState, sceneId: string, ignoreId?: string):
   for (const c of Object.values(state.containers)) if (c.sceneId === sceneId && c.kind === 'chest') g[c.y * s.w + c.x] = 1;
   for (const c of Object.values(state.creatures))
     if (c.sceneId === sceneId && !c.dead && c.id !== ignoreId && c.x >= 0 && c.y >= 0 && c.x < s.w && c.y < s.h) g[c.y * s.w + c.x] = 2;
+  for (const i of solidCells(state, sceneId)) g[i] ||= 1;
   return g;
 }
 
@@ -58,10 +61,16 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
   const block = blockGrid(state, sceneId, ignoreId);
   // amedrontado: as casas mais perto da fonte do medo ficam fechadas para quem anda
   const mover = ignoreId ? state.creatures[ignoreId] : undefined;
+  // casa de aliado: passa como terreno difícil, sem poder parar nela (Livro do Jogador)
+  if (mover) for (const o of Object.values(state.creatures))
+    if (o.id !== mover.id && !o.dead && o.sceneId === sceneId && o.hostile === mover.hostile && block[o.y * W + o.x] === 2) block[o.y * W + o.x] = 4;
   if (mover && mover.x === fromX && mover.y === fromY && mover.sceneId === sceneId) fearBlock(state, mover, W, block);
+  zoneBlock(state, sceneId, mover, block);
+  // água é terreno difícil, menos para quem voa, nada ou anda sobre ela
+  const dry = !!mover && (mover.conditions.some((k) => k === 'voando' || k === 'guelras') || !!mover.stat?.speed?.swim || !!mover.stat?.speed?.fly || !!mover.effects?.some((e) => e.spell === 'water_walk' || e.spell === 'freedom_of_movement'));
   if (core) {
     const input = numbers(5 * N);
-    for (let i = 0; i < N; i++) input[i] = block[i] || (s.tiles[i] === 'w' ? 3 : 0);
+    for (let i = 0; i < N; i++) input[i] = block[i] || (!dry && s.tiles[i] === 'w' ? 3 : 0);
     core.reach(W, H, fromY * W + fromX, maxFeet, rules.diagonal === '5-10-5');
     const result = numbers(5 * N);
     const cost = new Float32Array(N), layer = new Int8Array(N);
@@ -93,7 +102,7 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
       const nx = cx + dx, ny = cy + dy;
       if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
       const ni = ny * W + nx;
-      if (block[ni]) continue;
+      if (block[ni] && block[ni] < 3) continue;
       const diag = dx !== 0 && dy !== 0;
       if (diag && (block[cy * W + nx] === 1 || block[ny * W + cx] === 1)) continue; // não corta quina de parede
       let step = 5;
@@ -102,7 +111,7 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
         step = parity ? 10 : 5;
         np = parity ? 0 : 1;
       }
-      if (tileAt(s, nx, ny) === 'w') step *= 2;
+      if (block[ni] >= 3 || (!dry && tileAt(s, nx, ny) === 'w')) step *= 2;
       const nc = base + step;
       if (nc > maxFeet) continue;
       const key = ni * 2 + np;
@@ -113,6 +122,7 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
       }
     }
   }
+  for (let i = 0; i < N; i++) if (block[i] === 4) cost[i * 2] = cost[i * 2 + 1] = Infinity;
   // colapsa as duas camadas
   const out = new Float32Array(N).fill(Infinity);
   const layer = new Int8Array(N);

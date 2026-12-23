@@ -21,7 +21,7 @@ export function checkRules(engine,instance,arena) {
   s.decisions=['fight','pass'].map(key=>({id:key,thiefId:id,victimId:t.id,kind:'theftNoticed',text:'teste'}));
   const ids=[id,'ausente',t.id,other.id,id];
   const steps=[
-    [{t:'dm.exhaustion',ids,delta:7}],[{t:'dm.stress',ids,delta:3}],[{t:'dm.stress',ids,delta:-20}],
+    [{t:'dm.exhaustion',ids,delta:1}],[{t:'dm.stress',ids,delta:3}],[{t:'dm.stress',ids,delta:-20}],
     [{t:'dm.mist',ids:[t.id],on:true}],[{t:'dm.mist',ids:[],on:true},false],
     [{t:'dm.rest',ids:[other.id],kind:'short'},false],[{t:'dm.rest',ids,kind:'short'}],
     [{t:'dm.rest',ids,kind:'long'}],[{t:'dm.mist',ids,on:false}],

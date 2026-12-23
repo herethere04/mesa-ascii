@@ -55,8 +55,14 @@ export interface UiState {
   dmVisionId: string | null;
   /** Mestre em modo streaming: a tela fica como a dos jogadores (visão do grupo, sem PV dos inimigos). */
   stream: boolean;
-  /** Salto escolhido (Salto do Rei ou da peça): o próximo clique no mapa escolhe a casa. */
-  leap: { id: string; kind: 'king' | 'piece' | 'spell'; spell?: string; level?: number } | null;
+  /** Salto ou mira escolhida: o próximo clique no mapa escolhe a casa. `aim`: magia ou habilidade que pede um lugar. */
+  leap: { id: string; kind: 'king' | 'piece' } | {
+    id: string; kind: 'aim'; range: number;
+    /** Só casas livres (teletransporte); sem isso, qualquer piso. */ free?: boolean;
+    /** Só casas que a criatura enxerga (luz e névoa), além da linha livre. */ seen?: boolean;
+    /** Casas que a área cobre com o centro em (x, y), para mostrar no chão. */ area?: (x: number, y: number) => number[];
+    run: (cell: { x: number; y: number }) => void;
+  } | null;
 }
 
 function loadKey(): string {

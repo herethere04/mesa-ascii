@@ -25,17 +25,6 @@ const GRID_OVERRIDE: Record<string, [number, number]> = {
   small_knife: [1, 2], supplicant_icon: [1, 2], saint_statuette: [1, 2], gold_idol: [1, 2], holy_water: [1, 1],
 };
 
-/** Tamanho padrão de cada tipo de item na grade, em células [largura, altura]. */
-export const GRID_RULES: { label: string; size: [number, number] }[] = [
-  { label: 'Arma de uma mão', size: [1, 2] },
-  { label: 'Arma de duas mãos, pesada ou comprida (arcos, armas de haste, lanças, cajados)', size: [1, 3] },
-  { label: 'Munição (aljava, estojo de virotes)', size: [1, 2] },
-  { label: 'Armadura de torso, escudo, roupas, pacotes e objetos grandes', size: [2, 2] },
-  { label: 'Botas e proteção das pernas', size: [1, 2] },
-  { label: 'Elmo, capuz, luvas, amuleto, anel', size: [1, 1] },
-  { label: 'Poção, comida, frasco, joia, carta, chave, bugiganga, item pequeno', size: [1, 1] },
-];
-
 export function gridSize(d: ItemDef): [number, number] {
   const o = GRID_OVERRIDE[d.id];
   if (o) return o;

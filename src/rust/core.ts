@@ -33,7 +33,6 @@ interface Core {
   relief_round(radius: number, topY: number, topR: number, topFree: number): void;
   relief_crown(count: number, height: number): number;
   juice_shake(amount: number): void;
-  juice_stop(ms: number): void;
   juice_punch(amount: number): void;
   juice_hit(amount: number, critical: boolean): void;
   juice_step(delta: number, rx: number, ry: number, rz: number, ux: number, uy: number, uz: number): void;
@@ -41,7 +40,6 @@ interface Core {
   swipe_frame(age: number, duration: number): void;
   strike_start(weapon: number, side: number, critical: boolean, fire: boolean): number;
   strike_trail(handle: number, which: number, age: number, x: number, y: number, z: number, rot: number, segments: number): number;
-  strike_tip(handle: number, age: number, x: number, y: number, z: number, rot: number): number;
   strike_clear(): void;
   react_start(amount: number, hp: number, max: number, critical: boolean, miss: boolean, trunk: boolean, pushX: number, pushZ: number, seed: number): number;
   stun_stars(t: number, amount: number, count: number): void;
@@ -62,7 +60,6 @@ interface Core {
   hit_points(hp: number, temp: number, incoming: number): void;
   fallen(hp: number, npc: boolean, lethal: boolean): number;
   mist_level(total: number, exhaustion: number): number;
-  save_damage(amount: number, passed: boolean, half: boolean): number;
   cast_turn(time: number, level: number, active: boolean, leveled: boolean, bonusSpell: boolean, action: boolean, bonus: boolean): number;
   spell_slot(base: number, requested: number, free: number, ordinary: number, used: number, pact: number, pactUsed: number): number;
   spell_area(shape: number, size: number, self: boolean, x: number, y: number, tx: number, ty: number, length: number): number;
@@ -123,6 +120,27 @@ interface Core {
   fear_closer?(sx: number, sy: number, fx: number, fy: number, x: number, y: number): number;
   fear_ring?(w: number, sx: number, sy: number, fx: number, fy: number): void;
   control_undead?(paladin: number, undead: boolean, cr: number, squares: number, sees: boolean): number;
+  can_act?(mask: number): number;
+  immobile?(mask: number): number;
+  attack_stance?(actor: number, target: number, distance: number, exhaustion: number, heavy: boolean): number;
+  strike_result?(natural: number, total: number, ac: number, from: number, target: number, distance: number): number;
+  save_stance?(mask: number, ability: number, help: boolean, exhaustion: number): number;
+  sneak_dice?(rogue: number, weapon: boolean, odds: number, ally: boolean, used: boolean): number;
+  crit_from?(champion: number): number;
+  martial_die?(monk: number): number;
+  class_table?(kind: number, level: number): number;
+  skill_extra?(proficient: boolean, prof: number, half: number, traceless: boolean): number;
+  check_face?(face: number, reliable: boolean, glib: boolean): number;
+  moon_shape?(druid: number): number;
+  save_harm?(damage: number, passed: boolean, half: boolean, evade: boolean, graze: boolean): number;
+  worth_retry?(bonus: number, dc: number): number;
+  last_stand?(flags: number, massive: boolean): number;
+  rage_dc?(used: number): number;
+  recover_slots?(level: number): void;
+  power_ready?(has: boolean, left: number, need: number, cost: number, fight: boolean, turn: boolean,
+    action: boolean, bonus: boolean, reaction: boolean, onlyFight: boolean): number;
+  turn_undead?(passed: boolean, cr: number, cleric: number, undead: boolean): number;
+  counterspell?(slot: number, level: number, roll: number): number;
   sight_radius?(sight: number, dark: number, truth: number, blind: number): number;
   outcome(natural: number, total: number, ac: number): number;
 }

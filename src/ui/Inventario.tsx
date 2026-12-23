@@ -1,5 +1,5 @@
 import { HpFill, TempHp } from './HpFill';
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
 import { weaponProficient } from '../game/armas';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
@@ -193,8 +193,10 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
 
   const consumables = c.inventory.filter((i) => ['potion', 'food'].includes(ITEMS[i.itemId]?.type ?? '')).slice(0, 4);
   const pockets = c.inventory.filter((i) => ITEMS[i.itemId]?.type === 'ammo').slice(0, 2);
-  const show = hover ?? (sel ? { ...sel, rect: undefined } : null);
-  const pinned = !hover && !!sel;
+  // o item pode ter sido usado, equipado ou guardado: só mostra o que ainda está no lugar
+  const here = (x: { it: ItemInstance; slot?: Slot } | null) => !!x && (x.slot ? c.equipment[x.slot]?.uid === x.it.uid : c.inventory.some((i) => i.uid === x.it.uid));
+  const show = here(hover) ? hover : here(sel) ? { ...sel!, rect: undefined } : null;
+  const pinned = !!show && !show.rect;
 
   return (
     <div className="w3-inv" onDragEnd={() => { setDrag(null); setOver(null); }}>
@@ -313,7 +315,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
           <div className="w3-gauges">
             <div className="w3-gauge hp">
               <span className="w3-gl">Vitalidade</span>
-              <span className="w3-gbar"><HpFill c={c} /></span>
+              <span className="w3-gbar">{!secret && <HpFill c={c} />}</span>
               <b>{secret ? '?' : <>{c.hp}<span className="dim">/{c.maxHp}</span><TempHp c={c} /></>}</b>
               <span className="w3-gi">✚</span>
             </div>
@@ -437,7 +439,7 @@ function ItemCard({ c, d, it, slot, anchor, pinned, actions }: {
 }
 
 const PROP: Record<string, string> = {
-  finesse: 'acuidade', light: 'leve', heavy: 'pesada', twoHanded: 'duas mãos', ranged: 'à distância', thrown: 'arremesso', reach: 'alcance', versatile: 'versátil',
+  finesse: 'acuidade', light: 'leve', heavy: 'pesada', twoHanded: 'duas mãos', ranged: 'à distância', thrown: 'arremesso', reach: 'alcance', versatile: 'versátil', loading: 'recarga',
 };
 
 /** Marquinha no ícone: ✦ sintonizado, ⌛ aguardando descanso, ◦ adormecido. */

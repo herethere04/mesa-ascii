@@ -1,12 +1,13 @@
 import type { Creature, Effect, GameState, Intent, LogEntry, Rules } from '../game/types';
 import { controllerKey, takeControl } from '../game/controle';
-import type { Ctx, GameEvent, Result } from '../game/engine';
+import { d20Faces, type Ctx, type GameEvent, type Result } from '../game/engine';
 import { d20, roll } from '../game/dice';
 import { classLevel, classLevels } from '../game/magia';
 import { canSee, lightGrid } from '../game/vision';
 import { dist } from '../game/grid';
-import { dreadAspect } from './combat';
-import { mod, saveBonus, skillBonus } from '../game/templates';
+import { canAct, dreadAspect } from './combat';
+import { mod, saveBonus } from '../game/templates';
+import { skillRoll } from '../game/usarPoder';
 import { abilityScore } from '../game/sintonia';
 import { core, request } from './core';
 
@@ -90,7 +91,7 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
   const input = {
     id:c.id, name:c.name, act, bonus, to,
     owned:!!controllerKey(s,c) && controllerKey(s,c) === ctx.playerKey,
-    unable:c.dead || c.conditions.includes('inconsciente'),
+    unable:!canAct(c),
     fight:cb?.order.some(o => o.creatureId === c.id),
     turn:cb?.order[cb.turn]?.creatureId === c.id, actionUsed:cb?.actionUsed, bonusUsed:cb?.bonusUsed,
     rogue:bonus ? classLevel(c,'rogue') : undefined,
@@ -105,7 +106,7 @@ export function applyAbility(s: GameState, intent: Intent, ctx: Ctx, fx: Effects
     target:act === 'control' ? controlTarget(s,c,intent.target) : undefined,
   };
   let p = decide(input,ctx);
-  if (p.d20) p = decide({...input,stealth:skillBonus(c,'stealth'),face:d20().value},ctx);
+  if (p.d20) { const t = skillRoll(s, c,'stealth'); p = decide({...input,stealth:t.total-t.r.value,face:t.r.value,text:t.text,faces:d20Faces(t.r)},ctx); }
   else if (p.expr) p = decide({...input,roll:roll(p.expr)},ctx);
   else if (p.save && input.target) {
     const t = s.creatures[input.target.id];

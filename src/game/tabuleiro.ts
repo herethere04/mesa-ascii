@@ -142,9 +142,3 @@ export function checkmateVictims(s: GameState, ally: Creature, piece: Piece): Cr
     && dist(o.x, o.y, ally.x, ally.y) <= 8 && cells.has(`${o.x},${o.y}`));
 }
 
-/** Benefício especial efetivo (na Rainha, o escolhido entre Torre, Cavalo e Bispo). */
-export function specialName(e: Effect): string {
-  if (!e.special) return '';
-  const p = e.special as BasicPiece;
-  return e.piece === 'queen' ? `especial: ${PIECES[p].name}` : 'especial';
-}

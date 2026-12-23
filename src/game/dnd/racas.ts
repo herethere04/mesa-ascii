@@ -16,6 +16,7 @@ function dragao(id: string, cor: string, damageType: string, area: string, save:
     asi: {},
     traits: [{ name: `Resistência a ${damageType[0].toUpperCase()}${damageType.slice(1)}`, desc: `Resistência a dano ${damageType === 'fogo' || damageType === 'frio' || damageType === 'veneno' ? 'de ' : ''}${damageType}. Sopro: ${area} (resistência de ${save === 'dex' ? 'Destreza' : 'Constituição'}).` }],
     breath: { damageType, area, save },
+    resist: [damageType],
   };
 }
 
@@ -23,6 +24,7 @@ export const RACES: RaceDef[] = [
   // ------------------------------------------------------------ anão
   {
     id: 'dwarf',
+    resist: ['veneno'],
     name: 'Anão',
     desc: 'Povo robusto das montanhas, mestre de pedra e metal, conhecido pela resistência e pela memória longa para ofensas.',
     size: 'Médio',
@@ -167,6 +169,7 @@ export const RACES: RaceDef[] = [
       },
       {
         id: 'stout',
+        resist: ['veneno'],
         name: 'Robusto',
         desc: 'Mais resistente que os outros halflings; dizem ter sangue anão.',
         asi: { con: 1 },
@@ -367,6 +370,7 @@ export const RACES: RaceDef[] = [
   // ------------------------------------------------------------ tiefling
   {
     id: 'tiefling',
+    resist: ['fogo'],
     name: 'Tiefling',
     desc: 'Marcado por uma herança infernal: chifres, cauda e olhos sem pupila. Costuma enfrentar desconfiança.',
     size: 'Médio',

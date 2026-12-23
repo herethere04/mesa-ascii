@@ -22,8 +22,9 @@ export function listChars(): CharEntry[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? 'null') as CharEntry[] | null;
     // fichas antigas (v1, uma classe só) são convertidas na leitura
-    if (list) return list.map((c) => { if (!c.sheet) return c; const sh = migrateSheet(c.sheet); return { ...c, sheet: sh && upgradePremade(sh) }; });
-  } catch { /* save corrompido: começa vazio */ }
+    // (uma ficha com defeito fica como está, sem derrubar as outras)
+    if (list) return list.map((c) => { if (!c.sheet) return c; try { const sh = migrateSheet(c.sheet); return { ...c, sheet: sh && upgradePremade(sh) }; } catch { return c; } });
+  } catch { return []; /* ilegível: não grava nada por cima */ }
   // migração do menu antigo: o último personagem usado vira o primeiro da biblioteca
   const old = localStorage.getItem('mesa-char');
   const seed: CharEntry[] = old ? [{ id: 'ch-' + crypto.randomUUID().slice(0, 12), name: old, classId: 'rogue', createdAt: Date.now() }] : [];

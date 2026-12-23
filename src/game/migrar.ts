@@ -3,6 +3,7 @@ import type { Creature, GameState } from './types';
 import { item } from './items';
 import { DND_CLASS, RACE } from './dnd/dados';
 import { MC_PROFS } from './dnd/ficha';
+import { statCasting } from './dnd/bloco';
 
 // Atualiza mesas salvas em versões antigas do jogo, sem mexer em PV, itens nem posição.
 
@@ -25,6 +26,8 @@ export function migrateState(g: GameState) {
   // o crítico em dobro era o padrão antigo ('doubleDice'); agora o padrão é máximo + rolagem
   // e o dobro virou regra da casa com outro nome, para não confundir com a escolha antiga
   if (g.rules && (g.rules.crit as string) === 'doubleDice') g.rules.crit = 'maxPlusRoll';
+  // conjuradores do bestiário postos na mesa antes de o jogo ler as magias do bloco
+  for (const c of Object.values(g.creatures)) if (c.stat && !c.form && !c.spellcasting) Object.assign(c, statCasting(c.stat));
   if (core?.persistence) {
     // Mantém as referências originais dos itens e das criaturas na mesa.
     const pending = Object.values(g.creatures).filter(c =>
@@ -73,13 +76,26 @@ export function migrateState(g: GameState) {
 /** O jogador voltou com a ficha: a peça dele na mesa pega o que vem da ficha (proficiências, talentos, estilos, subclasse, magias). */
 export function refreshFromSheet(c: Creature, fresh: Creature) {
   c.weaponProfs = fresh.weaponProfs;
+  c.armorProfs = fresh.armorProfs;
   c.feats = fresh.feats;
   c.styles = fresh.styles;
+  c.invocations = fresh.invocations;
+  c.traits = fresh.traits;
+  c.breath = fresh.breath;
+  c.dragon = fresh.dragon;
+  c.saves = fresh.saves;
   // juramento/subclasse e magias da ficha (ex.: Quebrador de Juramento); espaços gastos continuam
-  if (fresh.classes) c.classes = fresh.classes;
-  if (c.spellcasting && fresh.spellcasting) {
+  // nível diferente: quem sobe o personagem na mesa é o mestre; classes e magias novas esperam
+  const same = fresh.level === c.level;
+  if (same && fresh.classes) c.classes = fresh.classes;
+  if (same && c.spellcasting && fresh.spellcasting) {
     c.spellcasting.cantrips = fresh.spellcasting.cantrips;
     c.spellcasting.spells = fresh.spellcasting.spells;
+    c.atWill = fresh.atWill;
+    c.daily = fresh.daily;
+    c.kiSpells = fresh.kiSpells;
+    c.freeSpells = fresh.freeSpells;
+    c.spellStats = fresh.spellStats;
   }
   c.look.model = fresh.look.model;
   c.look.photo = fresh.look.photo;

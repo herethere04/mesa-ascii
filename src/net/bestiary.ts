@@ -17,7 +17,7 @@ export interface MonsterEntry {
 function read(): MonsterDef[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(list) ? list.filter((m) => m && m.id && m.name && m.abilities) : [];
+    return Array.isArray(list) ? list.filter((m) => m && m.id && m.name && typeof m.type === 'string' && m.abilities) : [];
   } catch {
     return [];
   }
@@ -77,7 +77,7 @@ export function exportBestiary() {
 /** Junta as criaturas de um .json exportado (substitui as de mesmo id). Devolve quantas entraram (0 se não coube). */
 export function importBestiary(text: string): number {
   const data = JSON.parse(text);
-  const list: MonsterDef[] = (Array.isArray(data) ? data : data?.monsters ?? []).filter((m: MonsterDef) => m && m.id && m.name && m.abilities && Array.isArray(m.attacks));
+  const list: MonsterDef[] = (Array.isArray(data) ? data : data?.monsters ?? []).filter((m: MonsterDef) => m && m.id && m.name && typeof m.type === 'string' && m.abilities && Array.isArray(m.attacks));
   if (!list.length) throw new Error('vazio');
   const ids = new Set(list.map((m) => m.id));
   return write([...list, ...read().filter((m) => !ids.has(m.id))]) ? list.length : 0;

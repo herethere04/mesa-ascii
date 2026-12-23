@@ -37,6 +37,7 @@ async function loadForest(loader: GLTFLoader) {
     group.scale.setScalar(1 / Math.max(size.y, size.x, size.z, .001));
     group.traverse(o => {
       if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.userData.shared = true;
       o.castShadow = o.receiveShadow = true;
       const mat = o.material as THREE.MeshStandardMaterial;
       if (!mat.userData.adopted) {
@@ -124,6 +125,8 @@ export function loadModels(cb: () => void) {
         for (const attr of Object.keys(geo.attributes)) far.setAttribute(attr,geo.attributes[attr]);
         far.setIndex(new THREE.BufferAttribute(indices,1));
       }
+      geo.userData.shared = true;
+      if (far) far.userData.shared = true;
       out.push({ geo, far, mat, size: geo.boundingBox!.getSize(new THREE.Vector3()) });
     });
   }).map((p) => p.finally(onModelSettled)));

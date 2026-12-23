@@ -1058,23 +1058,6 @@ fn trail(s: &Strike, b: &mut [f64], which: usize, age: f64, root: V, rot: f64, s
     (segments + 1) * 2
 }
 
-/// Ponta da arma no mundo para o golpe `handle` na idade `age` (para conferir com o Three.js).
-/// Escreve `[x, y, z]`; devolve falso se o golpe não existe.
-#[no_mangle]
-pub extern "C" fn strike_tip(handle: u32, age: f64, x: f64, y: f64, z: f64, rot: f64) -> bool {
-    let Some(s) = STRIKES.with(|r| r.borrow().get(handle)) else {
-        return false;
-    };
-    let j = s.joints(&s.sample(age));
-    let (tip, _) = s.world(&j, [x, y, z], rot);
-    buffer(|b| {
-        if b.len() >= 3 {
-            b[..3].copy_from_slice(&tip);
-        }
-    });
-    true
-}
-
 /// Estrelinhas do atordoamento: `n` estrelas girando sobre a cabeça. Escreve `n × [x, y, z,
 /// escala]` relativos ao ponto acima da cabeça.
 #[no_mangle]

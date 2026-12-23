@@ -3,6 +3,7 @@ import { controllerKey } from '../game/controle';
 import type { Ctx, GameEvent, Result } from '../game/engine';
 import { LIGHT_SOURCES, lightOptions } from '../game/vision';
 import { ITEMS, item } from '../game/items';
+import { rest } from '../game/usarPoder';
 import { core, request } from './core';
 
 interface Effects {
@@ -73,21 +74,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
     if (step.inMist !== undefined) a.inMist = step.inMist;
     if (step.exhaustion !== undefined) a.exhaustion = step.exhaustion;
     if (!step.rest) continue;
-    const spells = a.spellcasting;
-    if (spells?.pactUsed) spells.pactUsed = spells.pactUsed.map(() => 0);
-    if (a.used) { a.used.secondWind = 0; a.used.nat1 = 0; if (a.used.channel) a.used.channel = 0; }
-    if (a.attuning) fx.finishAttune(g,a,events);
-    if (step.rest === 'long') {
-      fx.endConcentration(g,a,'descanso');
-      for (const e of [...(a.effects ?? [])]) fx.dropEffect(a,e);
-      a.hp = a.maxHp;
-      a.tempHp = 0;
-      a.tempBy = undefined;
-      a.conditions = a.conditions.filter(x => x !== 'inconsciente');
-      delete a.deathSaves;
-      if (spells) spells.used = spells.used.map(() => 0);
-      a.used = {};
-    }
+    rest(g,a,step.rest === 'long',fx,events);
   }
   if (p.end) g.combat = null;
   if (p.resolve && decision) g.decisions = g.decisions.filter(d => d.id !== decision.id);

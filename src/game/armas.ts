@@ -11,7 +11,7 @@ export const MARTIAL_WEAPONS = ['battleaxe', 'flail', 'glaive', 'greataxe', 'gre
 export const MARTIAL_RANGED = ['blowgun', 'hand_crossbow', 'heavy_crossbow', 'longbow', 'net'];
 
 /** Nome (no plural, como nas listas de proficiência) de cada arma. */
-const GROUP: Record<string, string> = {
+export const GROUP: Record<string, string> = {
   club: 'clavas', dagger: 'adagas', greatclub: 'clavas grandes', handaxe: 'machadinhas', javelin: 'azagaias', light_hammer: 'martelos leves',
   mace: 'maças', quarterstaff: 'bordões', sickle: 'foices', spear: 'lanças', light_crossbow: 'bestas leves', dart: 'dardos', shortbow: 'arcos curtos',
   sling: 'fundas', battleaxe: 'machados de batalha', flail: 'manguais', glaive: 'glaives', greataxe: 'machados grandes', greatsword: 'montantes',
@@ -36,6 +36,13 @@ export function weaponProficient(c: Creature, itemId: string | undefined): boole
   if (!cat || ITEMS[itemId]?.type !== 'weapon') return true; // armas naturais e coisas sem categoria
   return c.weaponProfs.includes(cat) || c.weaponProfs.includes(GROUP[id]);
 }
+
+const ARMOR_NAME = { light: 'armaduras leves', medium: 'armaduras médias', heavy: 'armaduras pesadas', shield: 'escudos' };
+/** Veste armadura ou escudo sem proficiência: desvantagem em Força e Destreza e nada de magias. */
+export const clumsy = (c: Creature): boolean => !!c.armorProfs && !c.form && [c.equipment.chest, c.equipment.offHand].some((i) => {
+  const kind = i ? ITEMS[i.itemId]?.armor?.kind : undefined;
+  return !!kind && !c.armorProfs!.some((p) => p.startsWith(ARMOR_NAME[kind]));
+});
 
 /** Talento Ambidestro: luta com duas armas mesmo que não sejam leves (e +1 na CA). */
 export const dualWielder = (c: Creature) => !!c.feats?.includes('dual_wielder');

@@ -85,7 +85,7 @@ pub extern "C" fn dispatch(dm: bool) -> u32 {
         }
         match t {
             "move" | "attack" | "roll" | "useItem" | "steal" | "dm.startCombat"
-            | "dm.addToCombat" | "cast" | "act" | "promote" | "leap" => 2,
+            | "dm.addToCombat" | "cast" | "act" | "power" | "auto" | "promote" | "leap" => 2,
             "openContainer"
             | "takeFromContainer"
             | "equip"

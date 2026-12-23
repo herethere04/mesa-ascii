@@ -24,8 +24,6 @@ export const ATTUNE_MS = ATTUNE_MINUTES * MS_PER_MINUTE;
 /** Espaços só de itens mágicos (anéis, capa e cinto). */
 export const MAGIC_SLOTS: Slot[] = ['ring1', 'ring2', 'cloak', 'belt'];
 
-export const needsAttune = (d?: ItemDef) => !!d?.attune;
-
 export const isAttuned = (c: Creature, uid: string) => !!c.attuned?.includes(uid);
 
 /** O item já mostra os poderes mágicos para esta criatura (não exige sintonização ou já está sintonizado). */
@@ -41,6 +39,10 @@ export function activeWorn(c: Creature): ItemDef[] {
   for (const it of Object.values(c.equipment)) if (it && magicActive(c, it)) out.push(ITEMS[it.itemId]);
   return out;
 }
+
+/** A criatura está com este item mágico valendo (vestido, empunhado ou, se não se veste, na mochila). */
+export const bears = (c: Creature, id: string) =>
+  (ITEMS[id].slot ? Object.values(c.equipment) : c.inventory).some((it) => it?.itemId === id && magicActive(c, it));
 
 /** Valor de atributo com itens que fixam o valor (Manoplas de Poder do Ogro: For 19). */
 export function abilityScore(c: Creature, a: Ability): number {

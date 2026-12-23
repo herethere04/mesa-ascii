@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import type { SceneData } from '../game/types';
 import { MAT } from './glyphs';
-import type { GroundUniforms } from './materials';
+import { ZONE_GLSL, type GroundUniforms } from './materials';
 
 // Grama 3D: milhares de folhas finas instanciadas nos quadrados de grama, balançando com o vento.
 // As folhas escrevem o mesmo gInfo do chão (posição no quadrado + marcas), então a grade, o alcance
 // e a névoa de guerra continuam funcionando por cima delas.
 
 /** Folhas por quadrado de grama (cheio); a borda recebe menos. */
-export const GRASS_DENSITY = 150;
+const GRASS_DENSITY = 150;
 
 // o mesmo ruído do shader do chão (materials.ts): a borda da grama acompanha a divisa irregular dos pisos
 const fract = (v: number) => v - Math.floor(v);
@@ -67,7 +67,8 @@ function grassMaterial(u: GroundUniforms) {
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `layout(location = 1) out highp vec4 gInfo;
         varying float vH; varying vec3 vWPos;
-        uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uWet;
+        ${ZONE_GLSL}
+        uniform sampler2D tOverlay; uniform vec2 uMapSize; uniform float uWet; uniform float uTime;
         void main() {`)
       // base escura (sombra entre as folhas), ponta mais clara
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -76,16 +77,16 @@ function grassMaterial(u: GroundUniforms) {
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize((viewMatrix * vec4(0.25 * sin(vWPos.x * 11.0) * vH, 1.0, 0.25 * cos(vWPos.z * 10.0) * vH, 0.0)).xyz);')
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
         vec4 ov = texelFetch(tOverlay, clamp(ivec2(floor(vWPos.xz)), ivec2(0), ivec2(uMapSize) - 1), 0);
+        gl_FragColor.rgb += zoneGlow(ov.a, vWPos.xz, uTime);
         float fl = 64.0 + step(0.5, ov.r) * 4.0 + step(0.5, ov.g) * 8.0 + step(0.5, ov.b) * 16.0 + step(0.5, ov.a) * 32.0;
         gInfo = vec4(fract(vWPos.x), fract(vWPos.z), fl, ${MAT.grass.toFixed(1)});`);
   };
-  m.customProgramCacheKey = () => 'grass';
+  m.customProgramCacheKey = () => 'grass-zones';
   return m;
 }
 
 /** Monta a grama da cena (ou null se não houver quadrados de grama). */
-export function buildGrass(sc: SceneData, u: GroundUniforms, density = GRASS_DENSITY) {
-  if (density <= 0) return null;
+export function buildGrass(sc: SceneData, u: GroundUniforms) {
   const isG = (x: number, y: number) => x >= 0 && y >= 0 && x < sc.w && y < sc.h && sc.tiles[y * sc.w + x] === 'g';
   /** O piso que o shader desenha neste ponto (com a mesma ondulação da divisa). */
   const grassAt = (px: number, pz: number) => {
@@ -107,7 +108,7 @@ export function buildGrass(sc: SceneData, u: GroundUniforms, density = GRASS_DEN
   type Blade = { x: number; z: number };
   const blades: Blade[] = [];
   for (const c of cells) {
-    const n = Math.round(density * (busy.has(c.y * sc.w + c.x) ? 0.4 : 1));
+    const n = Math.round(GRASS_DENSITY * (busy.has(c.y * sc.w + c.x) ? 0.4 : 1));
     // tufos: centros sorteados no quadrado, folhas espalhadas em volta
     const tufts = 5 + Math.floor(rnd() * 4);
     const centers = Array.from({ length: tufts }, () => [c.x + rnd(), c.y + rnd()]);

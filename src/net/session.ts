@@ -102,7 +102,7 @@ function broadcastState(delta?: Delta) {
 }
 
 /** Ações que rolam dados na tela: a tela segura o estado de antes até o dado parar. */
-const STAGED = new Set<Intent['t']>(['move', 'attack', 'roll', 'useItem', 'steal', 'dm.startCombat', 'dm.addToCombat', 'cast', 'act', 'promote', 'leap']);
+const STAGED = new Set<Intent['t']>(['move', 'attack', 'roll', 'useItem', 'steal', 'dm.startCombat', 'dm.addToCombat', 'cast', 'act', 'power', 'promote', 'leap']);
 
 function hostApply(intent: Intent, isDm: boolean, playerKey: string): { ok: boolean; error?: string } {
   const g = app.get().game;
@@ -189,10 +189,11 @@ function onHostMessage(msg: Msg, from: string) {
     else incremental.delete(from);
     const name = String(msg.name || 'Aventureiro').slice(0, 32);
     const base = String(msg.playerKey);
+    if (base === 'dm' || base === 'all') return; // endereços reservados do registro
     const key = peerToKey.get(from) ?? (msg.slots === 1 ? playerSlot(g, base, name, msg.preferred) : base);
     peerToKey.set(from, key);
     g.players[key] = { key, name, online: true };
-    const owned = Object.values(g.creatures).some((c) => c.ownerKey === key);
+    const owned = Object.values(g.creatures).some((c) => c.ownerKey === key && !c.summon);
     const sheet = migrateSheet(msg.sheet);
     const mode = core ? core.admission(owned, !!sheet, !!msg.classId)
       : owned ? (sheet ? 3 : 0) : sheet ? 1 : msg.classId ? 2 : 0;
@@ -360,5 +361,5 @@ export function leaveGame() {
   hello = null;
   resetStage();
   app.set({ screen: 'menu', game: null, role: null });
-  ui.set({ selectedId: null, panel: 'none', sheetId: null, lootId: null });
+  ui.set({ selectedId: null, panel: 'none', sheetId: null, lootId: null, tool: 'select', leap: null, stealTargetId: null, contextMenu: null, dmVisionId: null });
 }

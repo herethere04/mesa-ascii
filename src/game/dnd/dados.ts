@@ -1,4 +1,3 @@
-import type { ItemDef } from '../types';
 import type { BackgroundDef, ClassDefFull, FeatDef, RaceDef, SpellDef } from './tipos';
 import { CLASSES_A } from './classes1';
 import { CLASSES_B } from './classes2';
@@ -7,7 +6,6 @@ import { SPELLS_HIGH } from './magias_altas';
 import { RACES as RACE_LIST } from './racas';
 import { BACKGROUNDS as BG_LIST } from './antecedentes';
 import { FEATS as FEAT_LIST } from './talentos';
-import { ITEMS_PHB } from './itens';
 import { LINEAGES, RAVENLOFT_BACKGROUNDS } from './ravenloft';
 
 // Índice de todos os dados de regras (Livro do Jogador 2014).
@@ -28,8 +26,6 @@ export const FEAT: Record<string, FeatDef> = Object.fromEntries(FEATS.map((f) =>
 
 export const SPELLS: SpellDef[] = [...SPELLS_LOW, ...SPELLS_HIGH].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'pt-BR'));
 export const SPELL: Record<string, SpellDef> = Object.fromEntries(SPELLS.map((s) => [s.id, s]));
-
-export const PHB_ITEMS: ItemDef[] = ITEMS_PHB;
 
 export const SCHOOL_LABEL: Record<string, string> = {
   abjuração: 'Abjuração', adivinhação: 'Adivinhação', conjuração: 'Conjuração', encantamento: 'Encantamento',

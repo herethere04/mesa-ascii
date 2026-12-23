@@ -48,8 +48,15 @@ function creatureFor(g: GameState, c: Creature, key: string, mask: (k?: string) 
   if (mine || c.kind === 'pc' || c.ownerKey) return owner === c.ownerKey ? c : { ...c, ownerKey: owner };
   // monstros e PdMs: vida só em quartos (a reação ao golpe usa a proporção), sem o bloco completo
   const quarter = c.hp <= 0 ? 0 : Math.max(1, Math.ceil((c.hp / Math.max(1, c.maxHp)) * 4)) * 25;
-  return { ...c, ownerKey: owner, hp: quarter, maxHp: 100, tempHp: undefined, abilities: hideScores(c.abilities), stat: c.stat && publicStat(c, c.stat) };
+  return {
+    ...c, ownerKey: owner, hp: quarter, maxHp: 100, tempHp: undefined, notes: undefined, saves: undefined, spellcasting: undefined,
+    freeSpells: undefined, atWill: undefined, used: undefined, form: c.form && { ...c.form, saved: {} },
+    fixedAc: c.acKnown ? c.fixedAc : undefined, naturalAc: c.acKnown ? c.naturalAc : undefined, gold: c.dead ? c.gold : 0,
+    abilities: hideScores(c.abilities), stat: c.stat && publicStat(c, c.stat),
+  };
 }
+
+const HIDDEN_ZONES = ['alarm', 'glyph_of_warding', 'symbol', 'cordon_of_arrows'];
 
 /** Cópia do estado para o jogador `key` (o mestre continua com o original). */
 export function visibleStateFor(g: GameState, key: string): GameState {
@@ -63,5 +70,7 @@ export function visibleStateFor(g: GameState, key: string): GameState {
   for (const c of Object.values(g.creatures)) creatures[c.id] = creatureFor(g, c, key, mask);
   const containers: GameState['containers'] = {};
   for (const b of Object.values(g.containers)) containers[b.id] = b.open ? b : { ...b, items: [], gold: 0 };
-  return { ...g, players, creatures, containers, decisions: [], log: g.log.map((l) => logEntryFor(l, key)) };
+  // armadilhas mágicas dos inimigos não aparecem no chão para os jogadores
+  const zones = g.zones?.filter((z) => !HIDDEN_ZONES.includes(z.spell) || !g.creatures[z.by]?.hostile);
+  return { ...g, zones, players, creatures, containers, decisions: [], log: g.log.map((l) => logEntryFor(l, key)) };
 }

@@ -3,7 +3,7 @@
 use crate::board::buffer;
 
 // Por candidato: modelo de NPC (zero para rolagem individual), Destreza
-// efetiva, Destreza base, desempate, iniciativa, face, inconsciente, índice.
+// efetiva, Destreza base, desempate, iniciativa (ou bônus de quem vai rolar), face (ou vantagem), inconsciente, índice.
 // O último bloco contém as amostras aleatórias, uma por rolagem independente.
 const INIT: usize = 8;
 
@@ -46,8 +46,11 @@ fn rank(data: &mut [f64], dex: bool, current: i32) -> usize {
     for (i, row) in rows.chunks_exact_mut(INIT).enumerate() {
         if current < 0 || i == n - 1 {
             let random = entropy.get(row[0] as usize).copied().unwrap_or_default();
-            row[5] = (random as u32 % 20 + 1) as f64;
-            row[4] = row[5] + ((row[1] - 10.) / 2.).floor();
+            // na entrada, quem vai rolar traz em [4] o bônus (Alerta, Versatilidade) e em [5] a vantagem
+            let (bonus, twice) = (row[4], row[5] != 0.);
+            let (a, b) = (random as u32 % 20 + 1, random as u32 / 20 % 20 + 1);
+            row[5] = f64::from(if twice { a.max(b) } else { a });
+            row[4] = row[5] + ((row[1] - 10.) / 2.).floor() + bonus;
         }
         order.push(i);
     }

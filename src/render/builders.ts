@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Container, Creature, ItemDef, LookMaterial, Prop } from '../game/types';
+import type { Container, Creature, ItemDef, LookMaterial, Prop, Slot } from '../game/types';
 import { ITEMS } from '../game/items';
 import { MAT } from './glyphs';
 import { glow, lit, wallMaterial, type Pattern } from './materials';
@@ -326,8 +326,15 @@ export interface Figure {
   dispose?: () => void;
 }
 
+/** Libera as malhas da figura na placa de vídeo (as compartilhadas ficam). */
+export function freeGeometry(root: THREE.Object3D) {
+  root.traverse((o) => { if (o instanceof THREE.Mesh && !o.geometry.userData.shared) o.geometry.dispose(); });
+}
+
 export function lookKey(c: Creature): string {
-  const eq = Object.entries(c.equipment).map(([k, v]) => `${k}:${v?.itemId ?? ''}`).join(',');
+  // só o que a figura desenha: trocar anel ou capa não refaz o modelo nem a foto
+  const worn: Slot[] = hasCharacterModel(c.look.model) ? ['mainHand', 'offHand'] : ['mainHand', 'offHand', 'chest', 'legs', 'feet', 'hands', 'head', 'neck'];
+  const eq = worn.map((k) => c.equipment[k]?.itemId ?? '').join(',');
   const sword = !!ITEMS[c.equipment.mainHand?.itemId ?? '']?.requiresFreeHands && hasColossalSword();
   return `${c.look.body}|${c.look.skin}|${c.look.hair}|${c.look.scale}|${c.look.model ?? ''}|${hasCharacterModel(c.look.model)}|${eq}|${sword}|${c.dead ? 1 : 0}|${c.boss ? 1 : 0}`;
 }

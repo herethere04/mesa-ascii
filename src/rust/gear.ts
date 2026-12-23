@@ -5,6 +5,7 @@ import { attuneBlock, carried, isAttuned } from '../game/sintonia';
 import { LIGHT_SOURCES } from '../game/vision';
 import { roll } from '../game/dice';
 import { core, request } from './core';
+import { canAct } from './stance';
 
 interface Plan {
   error?: string;
@@ -74,7 +75,7 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
   const player = ctx.playerKey;
   const items = box?.items ?? (corpse ? carried(corpse) : []);
   const input = {
-    intent, player, name: c?.name, x: c?.x, y: c?.y, dead: c?.dead,
+    intent, player, name: c?.name, x: c?.x, y: c?.y, dead: c?.dead, able: !!c && !c.dead && (ctx.isDm || canAct(c)),
     exists: intent.t === 'dm.addItemToContainer' ? !!box : !!c,
     owned: !!c?.ownerKey && c.ownerKey === player,
     combat, turn: !!c && cb?.order[cb.turn]?.creatureId === c.id,

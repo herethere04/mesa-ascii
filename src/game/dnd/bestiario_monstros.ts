@@ -969,4 +969,36 @@ export const MONSTERS_B: MonsterDef[] = [
     boss: true,
     hostile: true,
   },
+  {
+    id: 'couatl', name: 'Couatl', source: 'srd', size: 'medium', type: 'Celestial', alignment: 'leal e bom',
+    ac: 19, acNote: 'armadura natural', hp: '13d8+39', speed: { walk: 30, fly: 90 },
+    abilities: { str: 16, dex: 20, con: 17, int: 18, wis: 20, cha: 18 }, saves: ['con', 'wis', 'cha'],
+    resist: ['radiante'], immune: ['psíquico', NONMAGIC], senses: 'visão verdadeira 36 m', languages: 'todos, telepatia 36 m', cr: 4,
+    desc: 'Serpente alada e sábia que guarda segredos e lugares sagrados.',
+    traits: [{ name: 'Armas Mágicas', desc: 'Os ataques com arma do couatl são mágicos.' }],
+    attacks: [
+      { name: 'Mordida', kind: 'melee', toHit: 8, reach: 5, damage: '1d6+5', damageType: 'perfurante', extra: 'CD 13 Con ou envenenado' },
+      { name: 'Constrição', kind: 'melee', toHit: 6, reach: 10, damage: '2d6+3', damageType: 'contundente', extra: 'agarrado (CD 15 para escapar)' },
+    ],
+    look: { body: 'wolf', skin: '#3f8a6a', hair: '#d8b84a', scale: 1.1 },
+    hostile: false,
+  },
+  {
+    id: 'unicorn', name: 'Unicórnio', source: 'srd', size: 'large', type: 'Celestial', alignment: 'leal e bom',
+    ac: 12, hp: '9d10+18', speed: { walk: 50 },
+    abilities: { str: 18, dex: 14, con: 15, int: 11, wis: 17, cha: 16 },
+    immune: ['veneno'], condImmune: ['enfeitiçado', 'paralisado', 'envenenado'], senses: 'visão no escuro 18 m', languages: 'Celestial, Élfico, Silvestre, telepatia 18 m', cr: 5,
+    desc: 'Guardião das florestas intocadas, com um chifre que cura e fere.',
+    traits: [
+      { name: 'Resistência à Magia', desc: 'Vantagem em testes de resistência contra magias e efeitos mágicos.' },
+      { name: 'Armas Mágicas', desc: 'Os ataques com arma do unicórnio são mágicos.' },
+    ],
+    multiattack: 'Faz dois ataques: um de cascos e um de chifre.',
+    attacks: [
+      { name: 'Cascos', kind: 'melee', toHit: 7, reach: 5, damage: '2d6+4', damageType: 'contundente' },
+      { name: 'Chifre', kind: 'melee', toHit: 7, reach: 5, damage: '1d8+4', damageType: 'perfurante' },
+    ],
+    look: { body: 'wolf', skin: '#ece8e0', hair: '#f4f0ff', scale: 1.5 },
+    hostile: false,
+  },
 ];

@@ -20,14 +20,14 @@ export const ITEMS_MAGIC: ItemDef[] = [
   { id: 'cloak_protection', name: 'Capa de Proteção', type: 'cloak', slot: 'cloak', icon: '(', weight: 1, value: 500, rarity: 'incomum', attune: true,
     acBonus: 1, saveBonus: 1, desc: 'Capa de lã escura com bordas de fio de prata. Os golpes parecem resvalar.' },
   { id: 'cloak_elvenkind', name: 'Capa Élfica', type: 'cloak', slot: 'cloak', icon: '(', weight: 1, value: 500, rarity: 'incomum', attune: true,
-    power: 'Com o capuz levantado: vantagem em Furtividade, e quem tenta enxergá-lo pela visão tem desvantagem em Percepção.',
+    power: 'Com o capuz levantado: vantagem em Furtividade, e quem tenta enxergá-lo pela visão tem desvantagem em Percepção (o mestre aplica).',
     desc: 'O tecido muda de cor com a sombra ao redor.' },
 
   // ---------- cintos ----------
   { id: 'belt_hill_giant', name: 'Cinto de Força do Gigante da Colina', type: 'belt', slot: 'belt', icon: '~', weight: 1, value: 5000, rarity: 'rara', attune: true,
     setScore: { str: 21 }, desc: 'Couro grosso com fivela de pedra. A Força de quem o usa vira 21 (se já for maior, não muda).' },
   { id: 'belt_dwarvenkind', name: 'Cinto Anão', type: 'belt', slot: 'belt', icon: '~', weight: 1, value: 5000, rarity: 'rara', attune: true,
-    setScore: { con: 15 }, resist: ['veneno'],
+    setScore: { con: 15 }, resist: ['veneno'], senses: { darkvision: 60 },
     power: 'Fala anão, enxerga no escuro a 18 m e tem vantagem contra veneno.', desc: 'Cinto de malha fina com runas anãs. Constituição no mínimo 15.' },
 
   // ---------- pescoço, cabeça, mãos e pés ----------
@@ -55,7 +55,7 @@ export const ITEMS_MAGIC: ItemDef[] = [
     damage: '1d4', damageType: 'perfurante', props: ['finesse', 'light', 'thrown'], range: 4, desc: 'Leve demais para ser só aço.',
     look: { material: 'steel', color: '#c8d2dc', shape: 'dagger' } },
   { id: 'flame_tongue', name: 'Língua Flamejante', type: 'weapon', slot: 'mainHand', icon: '/', weight: 3, value: 5000, rarity: 'rara', attune: true,
-    damage: '1d8', damageType: 'cortante', props: ['versatile'], extraDamage: { dice: '2d6', type: 'fogo' },
+    damage: '1d8', damageType: 'cortante', props: ['versatile'], extraDamage: { dice: '2d6', type: 'fogo' }, glow: { bright: 40, dim: 40 },
     desc: 'Com uma palavra de comando a lâmina pega fogo e ilumina 12 m. Acesa, cada acerto queima 2d6 de fogo a mais.',
     look: { material: 'fire', color: '#ff8a3a', shape: 'longsword' } },
   { id: 'shield_plus1', name: 'Escudo +1', type: 'shield', slot: 'offHand', icon: ']', weight: 6, value: 1000, rarity: 'incomum', bonus: 1,

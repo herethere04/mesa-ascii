@@ -1,4 +1,4 @@
-import { app, events, shownEvents, stage, type StageRoll } from '../store';
+import { app, events, shownEvents, stage, ui, type StageRoll } from '../store';
 import type { GameEvent } from '../game/engine';
 import type { GameState } from '../game/types';
 
@@ -189,6 +189,8 @@ async function pump() {
         await sleep(40);
       }
       await showInit(group);
+    } else if ((e.k === 'dice' || e.k === 'steal') && e.to === 'dm' && ui.get().stream) {
+      // transmitindo: rolagem secreta e furto não aparecem na tela (ficam no registro do mestre)
     } else if (e.k === 'dice') {
       await showRoll(e);
     } else {

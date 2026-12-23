@@ -1,3 +1,4 @@
+import { tidy } from './ids.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { engine, instance } from './runtime.mjs';
@@ -226,6 +227,8 @@ await (await import('./partida.mjs')).checkCampaign(engine, instance, demo);
 (await import('./ability.mjs')).checkAbility(engine, instance, arena);
 (await import('./combat.mjs')).checkCombat(engine, instance, arena);
 (await import('./mesa.mjs')).checkHouse(engine, instance, arena);
+(await import('./regras.mjs')).checkCombatRules(engine, instance, arena);
+(await import('./magias.mjs')).checkEverySpell(engine, instance, arena);
 
 const editor = structuredClone(demo);
 const pcId = Object.keys(editor.creatures)[0];
@@ -361,7 +364,7 @@ function replay(initial, actions, label, value=4) {
         const {intent,context=dm,ok=true}=typeof step==='function'?step(state):step;
         const r=applyIntent(state,intent,context);
         assert.equal(r.ok,ok,label+' '+intent.t+' '+r.error);
-        return structuredClone({state,r});
+        return tidy(structuredClone({state,r}));
       });
     },label);
   } finally { Math.random=original; crypto.getRandomValues=originalRng; Date.now=originalTime; }
@@ -463,12 +466,16 @@ for (const sp of catalog) {
   other.y=6;
   a.level=17;
   a.spellcasting={...a.spellcasting,slots:Array(9).fill(3),used:Array(9).fill(0),cantrips:[sp.id],spells:[sp.id]};
-  const intent={t:'cast',id:a.id,spell:sp.id,level:sp.level,targets:[t.id],cell:{x:2,y:3}};
+  if (['animal_friendship','dominate_beast'].includes(sp.id)) t.stat={...t.stat,type:'besta'};
+  if (sp.id==='mage_armor') t.equipment={...t.equipment,chest:undefined};
+  const intent={t:'cast',id:a.id,spell:sp.id,level:sp.level,targets:[t.id],cell:engine.targetMode(sp)==='cell'?{x:2,y:3}:undefined};
   if (['banishment','plane_shift','gate','astral_projection'].includes(sp.id)) {
     replay(s,[{intent,ok:false}],'bloqueio do domínio '+sp.id);
     s.rules.domainMagic=false;
   }
-  replay(s,[{intent}],'conjuração '+sp.id);
+  // só entre árvores; a Contramágica é reação automática
+  if (sp.id==='tree_stride') s.scenes.clareira.props=[{id:'p1',kind:'tree',x:1,y:3,rot:0}];
+  replay(s,[{intent,ok:sp.id!=='counterspell'}],'conjuração '+sp.id);
 }
 console.log(catalog.length+' conjurações idênticas em estado e eventos e 4 bloqueios do domínio OK');
 
@@ -699,9 +706,10 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
   a.ownerKey = 'chave-secreta';
   s.players = { 'chave-secreta': { key: 'chave-secreta', name: 'Ana', online: true }, eu: { key: 'eu', name: 'Eu', online: true } };
   s.containers = { bau: { id: 'bau', name: 'Baú', kind: 'chest', sceneId: a.sceneId, x: 0, y: 0, rot: 0, items: [{ uid: 'i', itemId: 'ruby', qty: 1 }], gold: 9, open: false } };
-  t.hp = 7; t.maxHp = 20;
+  Object.assign(t, { hp: 7, maxHp: 20, atWill: ['magia-oculta'], freeSpells: { 'magia-oculta': 1 }, used: { 'magia-oculta': 1 }, form: { spell: 'polymorph', name: 'Ovelha', saved: { notes: 'magia-oculta' } } });
   const v = engine.visibleStateFor(s, 'eu');
   assert.ok(!JSON.stringify(v).includes('chave-secreta'), 'chave alheia');
+  assert.ok(!JSON.stringify(v).includes('magia-oculta') && v.creatures[t.id].form, 'segredos do monstro');
   assert.ok(v.players.eu && v.creatures[a.id].ownerKey && v.creatures[a.id].ownerKey !== 'eu');
   assert.deepEqual([v.creatures[t.id].hp, v.creatures[t.id].maxHp], [50, 100]);
   assert.equal(v.creatures[t.id].stat?.attacks.length ?? 0, 0);

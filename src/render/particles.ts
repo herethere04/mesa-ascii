@@ -162,7 +162,7 @@ export function fireMaterial(): THREE.ShaderMaterial {
 let fireGeom: THREE.PlaneGeometry | null = null;
 /** Cartão da chama (base na origem). */
 export function fireCard(scale = 1): THREE.Mesh {
-  if (!fireGeom) { fireGeom = new THREE.PlaneGeometry(0.22, 0.42); fireGeom.translate(0, 0.21, 0); }
+  if (!fireGeom) { fireGeom = new THREE.PlaneGeometry(0.22, 0.42); fireGeom.translate(0, 0.21, 0); fireGeom.userData.shared = true; }
   const m = new THREE.Mesh(fireGeom, fireMaterial());
   m.scale.setScalar(scale);
   m.castShadow = false; m.receiveShadow = false;

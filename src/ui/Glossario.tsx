@@ -35,7 +35,7 @@ const RARITIES = ['comum', 'incomum', 'rara', 'muito rara', 'lendária', 'artefa
 const RARITY_GROUP: Record<string, string> = { comum: 'Comuns', incomum: 'Incomuns', rara: 'Raros', 'muito rara': 'Muito raros', lendária: 'Lendários', artefato: 'Artefatos' };
 const PROP_LABEL: Record<string, string> = {
   finesse: 'acuidade', light: 'leve', heavy: 'pesada', twoHanded: 'duas mãos', ranged: 'à distância',
-  thrown: 'arremesso', reach: 'alcance estendido', versatile: 'versátil',
+  thrown: 'arremesso', reach: 'alcance estendido', versatile: 'versátil', loading: 'recarga',
 };
 const ARMOR_KIND: Record<string, string> = { light: 'Armadura leve', medium: 'Armadura média', heavy: 'Armadura pesada', shield: 'Escudo' };
 const po = (x: number) => x.toLocaleString('pt-BR', { maximumFractionDigits: 2 });

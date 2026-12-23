@@ -89,7 +89,7 @@ export function Bestiario({ onClose, onPick, pickLabel = 'pôr na mesa' }: {
           <div className="bs-items">
             {shown.map((e) => (
               <button key={e.def.id} className={'bs-item' + (e.def.id === sel ? ' on' : '') + (e.def.hostile === false ? '' : ' hostile')}
-                onClick={() => { setSel(e.def.id); setEditing(null); }}>
+                onClick={() => { if (editing && !confirm('Sair da edição sem salvar?')) return; setSel(e.def.id); setEditing(null); }}>
                 <span>{e.def.boss ? '☠ ' : ''}{e.def.name}</span>
                 <span className="dim small">ND {crLabel(e.def.cr)} · {baseType(e.def.type)}{!e.builtin ? ' · sua' : e.edited ? ' · alterada' : ''}</span>
               </button>

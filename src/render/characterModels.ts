@@ -49,14 +49,23 @@ function solarProp(scene: THREE.Group, name: string, height: number) {
   return pivot;
 }
 
+/** Cópia com materiais próprios: o clarão de dano de uma figura não pisca a arma das outras. */
+function own(root: THREE.Group) {
+  const copy = root.clone(true);
+  copy.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) o.material = adopt(o.material.clone(), MAT.plate, true);
+  });
+  return copy;
+}
+
 export function makeSolarShield() {
-  return solarShield?.clone(true);
+  return solarShield && own(solarShield);
 }
 
 export function makeSolarStaff() {
   if (!solarStaff) return;
   const grip = new THREE.Group();
-  const staff = solarStaff.clone(true);
+  const staff = own(solarStaff);
   staff.position.y = -0.274;
   grip.add(staff);
   return grip;
@@ -64,6 +73,7 @@ export function makeSolarStaff() {
 
 function prepareMetal(object: THREE.Object3D) {
   if (!(object instanceof THREE.Mesh)) return;
+  object.geometry.userData.shared = true; // todas as figuras usam a mesma malha
   const materials = Array.isArray(object.material) ? object.material : [object.material];
   for (const material of materials) {
     if (material instanceof THREE.MeshStandardMaterial) adopt(material, MAT.plate, true);
@@ -75,12 +85,35 @@ export const hasColossalSword = () => !!sword;
 export function makeColossalSword() {
   if (!sword) return null;
   const grip = new THREE.Group();
-  const model = sword.clone(true);
+  const model = own(sword);
   model.scale.setScalar(1 / 1.5);
   // A origem do montante é no centro do cabo; a mão direita fica mais perto da guarda.
   model.position.y = -0.046;
   grip.add(model);
   return grip;
+}
+
+/** Texturas de 4096 px numa figura de 3 cm só gastam memória de vídeo (90 MB cada): ficam em 2048. */
+async function shrinkTextures(root: THREE.Object3D) {
+  if (typeof ImageBitmap === 'undefined') return; // testes no Node e navegadores antigos
+  const done = new Set<THREE.Texture>();
+  const jobs: Promise<void>[] = [];
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
+      for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap]) {
+        const big = t?.image;
+        if (!t || done.has(t) || !(big instanceof ImageBitmap) || big.width <= 2048) continue;
+        done.add(t);
+        const { width, height } = big, k = 2048 / width;
+        jobs.push(createImageBitmap(big, {
+          resizeWidth: 2048, resizeHeight: Math.round(height * k), resizeQuality: 'high',
+          premultiplyAlpha: 'none', colorSpaceConversion: 'none',
+        }).then((small) => { big.close(); t.image = small; t.needsUpdate = true; }));
+      }
+    }
+  });
+  await Promise.all(jobs);
 }
 
 export function loadCharacterModels(onModelSettled?: () => void) {
@@ -105,6 +138,8 @@ export function loadCharacterModels(onModelSettled?: () => void) {
         const url = files[`../assets/characters/${id}.glb`];
         if (!url) throw new Error('arquivo GLB ausente');
         const { scene } = await loader.loadAsync(url);
+        await shrinkTextures(scene);
+        scene.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.userData.shared = true; });
         models.set(id, scene);
       } catch (error) {
         console.warn('Miniatura 3D indisponível', id, error);
@@ -129,9 +164,12 @@ export const hasCharacterModel = (id?: CharacterVisualId) => id !== undefined &&
 
 // As articulações do Hyper3D têm eixos locais próprios. Interponha controles nos
 // eixos da mesa sem alterar a pose de vínculo, as mãos ou os pesos originais.
-function solarRig(source: THREE.Object3D) {
+// Medir passa por 160 mil vértices com ossos: uma vez por modelo basta (as cópias são iguais).
+const solarBounds = new Map<string, THREE.Box3>();
+function solarRig(source: THREE.Object3D, id: string) {
   const root = new THREE.Group();
-  const bounds = new THREE.Box3().setFromObject(source);
+  const bounds = solarBounds.get(id) ?? new THREE.Box3().setFromObject(source);
+  solarBounds.set(id, bounds);
   const scale = 1.28 / (bounds.max.y - bounds.min.y);
   source.scale.setScalar(scale);
   source.position.y = -bounds.min.y * scale;
@@ -165,7 +203,7 @@ export function makeCharacterModel(id?: CharacterVisualId) {
   const source = id ? models.get(id) : undefined;
   if (!source) return null;
   const instance = clone(source);
-  const model = id === '02-bardo-solar' || id === '03-elfa-solar' ? solarRig(instance) : instance;
+  const model = id === '02-bardo-solar' || id === '03-elfa-solar' ? solarRig(instance, id) : instance;
   model.traverse((object) => {
     if (!(object instanceof THREE.SkinnedMesh)) return;
     const material = object.material as THREE.MeshStandardMaterial;

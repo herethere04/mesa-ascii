@@ -126,13 +126,17 @@ pub extern "C" fn reach(w: usize, h: usize, start: usize, budget: f64, alternate
                 let flip = diagonal && alternate;
                 let next = 2 * i + ((v & 1) ^ usize::from(flip));
                 let step = if flip && v % 2 == 1 { 10. } else { 5. };
-                let total = cost[v] + step * if cells[i] == 3. { 2. } else { 1. };
+                // 3: água; 4: casa de um aliado (atravessa como terreno difícil, mas não para nela)
+                let total = cost[v] + step * if cells[i] >= 3. { 2. } else { 1. };
                 if total <= budget && total < cost[next] {
                     open.insert(next, cost[next], total);
                     cost[next] = total;
                     prev[next] = v as f64;
                 }
             }
+        }
+        for i in (0..n).filter(|i| cells[*i] == 4.) {
+            cost[2 * i..2 * i + 2].fill(f64::INFINITY);
         }
     })
 }

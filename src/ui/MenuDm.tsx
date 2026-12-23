@@ -19,8 +19,8 @@ function store(g: GameState): boolean {
   try {
     saveGame(g);
     return true;
-  } catch {
-    app.set({ error: 'Sem espaço no navegador para salvar a campanha. Exporte uma cópia e apague campanhas antigas.' });
+  } catch (e) {
+    app.set({ error: e instanceof DOMException ? 'Sem espaço no navegador para salvar a campanha. Exporte uma cópia e apague campanhas antigas.' : `Não foi possível salvar a campanha: ${(e as Error).message}` });
     return false;
   }
 }
@@ -65,6 +65,8 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
     try {
       const st = JSON.parse(await f.text()) as GameState;
       if (st.version !== 1 || !st.scenes) throw new Error();
+      const same = saves.find((x) => x.id === st.campaign.id);
+      if (same && !confirm(`Já existe a campanha "${same.name}" neste navegador. Substituir pela importada?`)) return;
       if (!store(st)) return;
       setSaves(listSaves());
       open(st);
@@ -81,7 +83,7 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
         <span>criaturas prontas do SRD e as suas: ver, criar e editar</span>
       </button>
       {bestiary && createPortal(
-        <div className="overlay" onClick={() => setBestiary(false)}><Bestiario onClose={() => setBestiary(false)} /></div>,
+        <div className="overlay"><Bestiario onClose={() => setBestiary(false)} /></div>,
         document.body,
       )}
       <h4>Suas campanhas</h4>
@@ -180,11 +182,12 @@ function CampaignView({ game, place, setPlace, persist, onBack }: {
       <div className="row">
         {adding
           ? <NewPlace onCancel={() => setAdding(false)} onCreate={(p) => {
-              const before = game.activeSceneId;
+              const before = game.activeSceneId, fight = game.combat; // criar um lugar não encerra o combate salvo
               const spot = freeMapSpot(game);
               applyIntent(game, { t: 'dm.newScene', ...p }, DM_CTX);
               const id = game.activeSceneId;
               game.activeSceneId = before;
+              game.combat = fight;
               game.scenes[id].mapPos = spot;
               persist(game);
               setPlace(id);

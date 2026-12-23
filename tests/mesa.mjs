@@ -132,6 +132,8 @@ export function checkHouse(engine, instance, arena) {
         const { s, a, t } = melee();
         a.styles = ['Combate com Armas Grandes'];
         a.equipment.mainHand = { uid: 'arma', itemId: weapon, qty: 1 };
+        // versátil só conta como de duas mãos com a outra mão livre
+        a.equipment.offHand = weapon === 'longsword' ? { uid: 'escudo', itemId: 'shield', qty: 1 } : undefined;
         a.classes = [{ id: 'paladin', level: 4, sub: 'oathbreaker' }];
         a.spellcasting = { ability: 'cha', dc: 13, attack: 5, slots: [2], used: [0], cantrips: [], spells: [] };
         const [ts, rs] = run(s, { t: 'attack', id: a.id, target: t.id, weapon: 'main', smite: 1 }, seed);

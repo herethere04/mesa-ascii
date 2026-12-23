@@ -7,6 +7,8 @@ import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositi
 import { DiceStage, TurnBanner } from './DiceStage';
 import { fxClock } from './present';
 import { warmPortraits } from '../render/portrait';
+import { send } from '../net/session';
+import { preloadImages, preloadPortraits } from './preload';
 import { StealCard } from './StealCard';
 import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, ContextMenu, Toasts, HelpOverlay, RemovedNotice } from './Hud';
 import { SheetModal, LootModal, StealModal, CombatStartModal, RulesModal, SceneModal } from './Modals';
@@ -32,9 +34,10 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     let renderer: Renderer | undefined;
     async function prepare(container: HTMLElement) {
       if (dead) return;
+      const images = preloadImages();
       renderer = takeRenderer(container);
       renderer.hold(true);
-      await renderer.assetsReady;
+      await Promise.all([renderer.assetsReady, images]);
       if (!dead) stop = start(renderer);
     }
     afterPaint(() => void prepare(el).catch(e => {
@@ -56,6 +59,14 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       r.hold(false);
       // o véu sai quando o primeiro quadro da cena pronta já está na tela
       r.afterFrame(() => { if (rRef.current === r && !switching) { shown = true; setVeil((v) => ({ ...v, on: false })); warm(); } });
+    };
+    // compila e envia tudo à placa de vídeo antes de levantar o véu; os retratos usam outro contexto
+    // WebGL e vêm depois, para não disputar a compilação
+    const open = async () => {
+      await r.warm();
+      const g = shownGame();
+      if (g && rRef.current === r) await preloadPortraits(g);
+      lift();
     };
     r.onPointer = (p, kind) => handlePointer(r, p, kind);
     r.leftPans = () => ui.get().tool !== 'paint';
@@ -80,7 +91,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
           switching = false;
           builtScene = shownGame()?.activeSceneId ?? builtScene;
           sync();
-          r.warm().then(lift);
+          void open();
         });
         return;
       }
@@ -89,7 +100,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       updateView(r);
     };
     sync();
-    void r.warm().then(lift);
+    void open();
     // foca no meu personagem
     const g = shownGame();
     if (g) {
@@ -100,7 +111,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     let lastShown: unknown = null;
     const un1 = app.subscribe(() => { if (!stage.get().frozen) sync(); });
     const un6 = stage.subscribe(() => { const f = stage.get().frozen; if (f !== lastShown) { lastShown = f; sync(); } });
-    const un2 = ui.subscribe(() => updateView(r));
+    const un2 = ui.subscribe(() => { if (!switching) updateView(r); });
     const un3 = shownEvents.on((e) => {
       if (e.k === 'move') r.animateMove(e.id, e.path);
       else if (e.k === 'hit') r.hit(e.id, e.amount, e.crit);
@@ -111,7 +122,12 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       else if (e.k === 'attack') fxClock.impact = r.lunge(e.id, e.target, fxClock.next);
       else if (e.k === 'spell') fxClock.impact = r.spellFx(e);
       else if (e.k === 'openLoot') ui.set({ lootId: e.container, lootAt: performance.now() + (e.wait ?? 0) * 1000 });
-      else if (e.k === 'combatPrompt' && app.get().role === 'dm') ui.set({ panel: 'combatStart', combatPreselect: e.ids });
+      else if (e.k === 'combatPrompt' && app.get().role === 'dm') {
+        // com combate em andamento, quem falta entra na ordem (iniciar de novo zeraria a rodada)
+        const cb = app.get().game?.combat;
+        if (!cb) ui.set({ panel: 'combatStart', combatPreselect: e.ids });
+        else for (const id of e.ids) if (!cb.order.some((o) => o.creatureId === id)) send({ t: 'dm.addToCombat', id });
+      }
       else if (e.k === 'turn') onTurn(r, e.id, e.name, e.round);
     });
     let lastScene = app.get().game?.activeSceneId;
@@ -177,7 +193,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       {!intro && veil.on && <LoadingScreen title={veil.text} progress={!veil.failed} failed={veil.failed} />}
       {ready && rRef.current && (
         <>
-          <TopBar renderer={rRef.current} />
+          <TopBar />
           {role === 'dm' && <DmPanel />}
           <div className="rightcol">
             <LogPanel />

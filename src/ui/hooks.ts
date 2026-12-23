@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { app, shownGame, stage, ui, useStore } from '../store';
 import type { GameState } from '../game/types';
 
@@ -22,12 +21,3 @@ export function afterPaint(fn: () => void) {
   setTimeout(go, 400);
 }
 
-/** Re-renderiza a cada `ms` enquanto `on` (barras que andam com o relógio, como a sintonização). */
-export function useTick(on: boolean, ms = 500) {
-  const [, set] = useState(0);
-  useEffect(() => {
-    if (!on) return;
-    const t = window.setInterval(() => set((n) => n + 1), ms);
-    return () => clearInterval(t);
-  }, [on, ms]);
-}

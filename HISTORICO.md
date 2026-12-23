@@ -73,7 +73,7 @@ npm run build      # checagem de tipos + build de produção em dist/
   riscadas no cartão, ícone apagado); depois somam CA, resistências, atributos fixos, bônus e dano extra.
 - HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/moldura.webp`): abas em placa
   na borda de cima, no máximo duas de cada lado do cristal: Ações e Magias à esquerda, Inventário à direita.
-  Ações abre Atacar, Ação bônus e Outras ações (movimento); quem não conjura não tem a aba Magias. Retrato redondo, nome, nível, barra de
+  Ações abre Atacar, Ação bônus, Automáticas e Outras ações (movimento, poderes de classe e de itens); quem não conjura não tem a aba Magias. Retrato redondo, nome, nível, barra de
   vida com coração e, à direita, "Condições e efeitos" (medo, veneno, concentração, maldição, exaustão...). O mestre
   tem o X pequeno para soltar o personagem. As opções abrem numa caixa acima das abas.
 - Botões pequenos desenhados (`src/ui/botoes.tsx`: `CloseBtn` e `BackBtn`) em todas as janelas com fechar/voltar.
@@ -85,6 +85,7 @@ npm run build      # checagem de tipos + build de produção em dist/
   efeito aplicam a mecânica (`EFFECTS` em `game/magia.ts`): Velocidade, Pele de Árvore, Invisibilidade, Nublar,
   resistências, PV temporários, Bruxaria/Marca do Caçador, Sono/Leque Cromático (soma de PV), Dissipar Magia,
   Restaurações, Revivificar/Ressurreição, Palavra de Poder Matar, destruições prontas para o próximo acerto.
+  No total 313 das 361 mudam a mesa: áreas que ficam no mapa, invocações, transformações, controle; 48 são narradas.
 - Ferramentas do mestre com imagens: terreno com amostra da textura real, objetos/baú/criatura com miniatura do
   próprio modelo 3D (`render/portrait.ts`); as opções da ferramenta abrem numa caixa ao lado.
 - Telas de carregamento: no site (enquanto o jogo baixa), no menu com masmorra fixa, ao abrir a
@@ -266,12 +267,62 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-04 | Site no GitHub Pages (build com `base: /mesa-ascii/`) | Amigos jogam só abrindo um link, sem instalar nada; grátis. |
 | 2026-12-14 | Calcular oclusão e feixes de luz em meia resolução e reutilizar o mapa de sombras | Reduz o número de amostras e mantém os contornos das miniaturas com um filtro por profundidade. |
 | 2026-12-15 | Migrar por etapas em `migracao-rust`, com WebAssembly na partida e wgpu em cena separada | Preservar as campanhas e o visual até comprovar a paridade e o ganho de desempenho. |
+| 2026-12-22 | 12 luzes pontuais fixas na cena (`lightpool.ts`); tochas, magias e auras só emprestam posição e cor às mais próximas | Mudar a quantidade de luzes recompilava todos os shaders e parava a mesa por segundos. |
+| 2026-12-22 | Tela de carregamento monta uma peça de cada modelo (`showroom.ts`) e baixa todos os ícones e retratos | Pedido do dono: tudo carregado antes, para a partida não travar. A tela demora mais e o jogo fica liso. |
+| 2026-12-22 | Atravessar a casa de um aliado custa o dobro e não dá para parar nela; caído não bebe poção sozinho | Livro do Jogador; o dono não tinha decidido nada sobre isso. |
+| 2026-12-22 | Relevo só troca de variante sob o véu; sombra refeita a cada 2 quadros; texturas dos GLB em 2048 px | Mesma imagem com metade do custo de sombra e sem recompilar no meio do jogo. |
+| 2026-12-23 | Toda magia com mecânica clara age na mesa; só o que é pura história fica narrado | Pedido do dono: nada só em texto. Substitui a decisão de 2026-12-11 sobre magias utilitárias. |
+| 2026-12-23 | Blocos de monstros são lidos do texto (`dnd/bloco.ts`), sem segunda tabela | Uma criatura criada no editor também ganha sopro, recarga e ações lendárias. |
+| 2026-12-23 | Cargas de itens voltam todas no descanso longo; maço de munição vale 20 tiros e virote de prata só sai contra quem teme prata | Menos contas na mesa. |
+| 2026-12-23 | Descanso curto gasta dados de vida sozinho enquanto a cura média couber no que falta | Evita uma janela por jogador; sobra dado para depois. |
+| 2026-12-23 | Exaustão 6 mata; arma versátil sem nada na outra mão usa o dado maior e vale para Armas Grandes; armadura sem proficiência atrapalha | Livro do Jogador; o dono não tinha decidido nada sobre isso. |
 | 2026-12-17 | Miniaturas GLB selecionáveis como parte da aparência | Conserva os cálculos em Rust e usa o mesmo movimento, equipamento e iluminação das figuras do tabuleiro. |
 
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-23: magias, poderes e itens com efeito de verdade
+- Das 361 magias, 313 mudam a mesa e 48 ficam com a narração do mestre (adivinhação, ilusão livre, viagem...). `tests/magias.mjs`
+  conjura todas e falha se alguma deixar de agir.
+- Áreas ficam no mapa e agem na hora certa do turno (`zonas.ts`, `area.ts`): Teia, Névoa, Escuridão, Raio Lunar, muralhas com direção.
+  A mira dourada mostra as casas antes de conjurar.
+- Invocações, Metamorfose e Forma Selvagem trocam o bloco e devolvem o corpo no fim (`invocar.ts`). Desejo imita outra magia.
+- Metamagia, manobras, chi, Fúria, Inspiração, Expulsar, talentos e poderes de subclasse pela barra (`poderes.ts`, `usarPoder.ts`),
+  com a aba Automáticas para ligar e desligar o que dispara sozinho.
+- Bestiário: sopros com recarga, ações e resistências lendárias, Ataques Múltiplos e auras lidos do próprio texto (`dnd/bloco.ts`).
+- Dons Sombrios, Reborn e Ser Simbiótico com mecânica. Itens: Sol de Platina, Ícone do Suplicante, Fêmur da Santa, Cajado da Árvore
+  Sangrenta, Lâmina do Cruzado, Maça do Terror, Escudo Vigilante, Estatueta da Santa, Capa e Botas Élficas, Cinto Anão, virotes prateados;
+  armas que brilham iluminam a cena.
+- Revisão das regras: Metamorfose sobre Forma Selvagem, Banquete e descanso, golpe que desfaz a forma, Velocidade fora do combate,
+  áreas em quem dorme ou está caído, escapar de Constrição, Palavra Matar contra Proteção contra a Morte, Lentidão sem reação,
+  Conjuração Focada, Marés do Caos, petrificado resistente, Cura em Massa e Palavra Divina em vários alvos, área quadrada.
+- Segurança: o host recusa pedidos malformados (`forged`), jogador não usa a chave do mestre e não recebe recursos gastos dos monstros.
+- Grama voltou a aparecer (erro no shader). Código e CSS mortos removidos; `noUnusedLocals` ligado.
+- Regras conferidas de memória e pelo SRD: os livros em `.md` não estavam neste PC.
+
+### 2026-12-22: revisão geral de regras, batalha e desempenho
+- Jogada de ataque única para arma e magia (`rollAttack`): vantagens e desvantagens somadas num lugar só, com condições
+  (caído, cego, impedido, envenenado, paralisado...), luz e visão, Esquivar, flanco e linha de ataque. Decisões em `rust/src/stance.rs`.
+- Condições valem no combate: quem não pode agir ou andar é barrado, levantar custa metade do movimento, imunidades do bloco respeitadas.
+- Testes repetidos no fim ou no começo do turno (Imobilizar Pessoa e afins), Sono e hipnose acabam com dano, concentração acaba ao cair.
+- Dano extra automático de Bruxaria, Marca do Caçador, Favor Divino e das destruições; resistência, imunidade e vulnerabilidade
+  por tipo, incluindo "não mágico" e prata; Resistência à Magia.
+- Raio Ardente e Rajada Mística: um ataque por raio, cada um com a própria animação. Magias em espaços maiores conferidas.
+- Artes Marciais, Bordão Místico, Ataque Furtivo uma vez por turno, armas de recarga.
+- Lista de alvos esconde quem a magia não afeta; magia de ataque ou de resistência não oferece o próprio conjurador.
+- Desempenho: um personagem entrando travava ~8,5 s (medido no painel, RTX 3080) e agora fica abaixo de 20 ms; nenhum shader novo
+  durante a partida nos testes. `preload.ts`, `lightpool.ts` e `showroom.ts` são novos.
+- Fim do combate encerra o que durava rodadas (Escudo Arcano, Esquivar...); se quem conjurou saiu da iniciativa, o prazo segue o alvo.
+- Aliado não é mais parede: atravessa como terreno difícil, sem parar na casa dele. Inimigo continua bloqueando.
+- Caído ou sem ação não usa poção sozinho (o mestre usa por ele) nem furta. Manto e túnica deixam de contar como armadura.
+- Voltar com a ficha em outro nível não troca mais classes e magias da peça: quem sobe de nível é o mestre.
+- Jogador não recebe mais a CA secreta, notas, ouro e magias de monstros; modo streaming esconde PV na iniciativa, barras e rolagens secretas.
+- Ficha com defeito não apaga a biblioteca; "salvar" e "exportar" usam o estado atual; "trazer os jogadores para cá" no menu Cena.
+- Pintar o mapa refaz o chão no máximo 4× por segundo; trocar anel ou capa não refaz a figura; malhas de objetos e baús são liberadas.
+- Foco do teclado não rola mais a mesa para fora da tela. Testes novos em `tests/regras.mjs`.
+- Regras conferidas pelo SRD 5.1 e pelas regras de 2014: os livros em `.md` não estavam neste PC.
 
 ### 2026-12-20: vida e defesa escondidas no modo streaming
 - Menu do botão direito do mestre: no modo streaming, monstro mostra "❤ ?" (sem os botões de ajuste de vida).
@@ -1020,23 +1071,24 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
+- [ ] Comprimir as miniaturas pesadas (`src/assets/characters`, 60 MB: elfa-solar 25, bardo-solar 20, lord-black-sabaath 12): é o que mais demora no primeiro carregamento.
+- [ ] Janela de roubo lista os itens de qualquer alvo a qualquer distância: decidir se limita ao alcance da mão.
+- [ ] Só em texto: Explorador de Cavernas, Mente Afiada, Poliglota, Combatente Montado, Conjurador de Ritual, Sorrateiro,
+      Livro de Segredos Antigos, Moldar o Rio Corrente, chi extra para subir o nível da magia, Agenda Simbiótica, Mudança Involuntária,
+      Sessão Espiritual, Projeção Espiritual; contar o limite de 4 Dons Sombrios na mesa.
 - [ ] Conferir numa partida real o movimento logo depois das rolagens dos inimigos e com companheiros liberados.
 - [ ] Modo Local num PC lento: o prazo de 2,5 s para o mestre responder pode vencer; aumentar se acontecer.
 - [ ] Conferir numa partida real o alcance limitado pela visão clara (arco de 24 m atira até 18 m sem visão maior).
 - [ ] Modo streaming: testar com jogadores na cena e decidir se esconde também o painel do mestre.
 - [ ] Conferir num PC real se o glossário de itens ainda trava.
 - [ ] Controlar Mortos-Vivos: se o paladino morrer, o morto-vivo volta para o mestre, mas continua do lado dos jogadores até o descanso longo.
-- [ ] Arma versátil usada com as duas mãos (dano maior e Combate com Armas Grandes).
-- [ ] Usar os ícones redondos (`RoundIcon`) no menu de contexto ou na barra do mestre.
+- [ ] Usar os ícones redondos (`redondo_*.webp`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.
 - [ ] Flanqueamento de criaturas grandes (hoje conta só as casas vizinhas da posição da criatura).
 - [ ] Completar regras, persistência e sessão em Rust e validar todas as ações e magias em partidas reais.
 - [ ] Integrar o renderizador wgpu após comparar materiais, efeitos, névoa, seleção e personagens com o jogo atual.
 - [ ] Ampliar as medições com e sem chuva na resolução de jogo, incluindo memória, inventário e sessões prolongadas.
 - [ ] Testar o modo Online com amigos e tratar reconexão/queda do host.
-- [ ] Ravenloft só em texto: Contos do Além (tabela do Colégio dos Espíritos), Sessão Espiritual, Casca
-      Necrótica e Projeção Espiritual, d6 do Reborn, Ser Simbiótico, Observadores; contar o limite de 4 Dons
-      Sombrios na mesa; exaustão 4 (PV máx. pela metade) e 6 (morte).
 - [ ] Classe personalizável (um jogador pensou em homebrew).
 - [ ] Se alguém não conseguir conectar: configurar servidor TURN (retransmissão) no PeerJS.
 - [ ] Ficha pronta do mago sem roupa no torso (aparece na foto do inventário): vestir um manto?
@@ -1045,7 +1097,6 @@ transmite o novo `GameState` → todos re-renderizam.
       carregador de `models.ts`; o baú precisa da tampa separada para abrir.
 - [ ] Revisar as deformações das capas e as proporções das miniaturas em uma sessão com os jogadores.
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
-- [ ] Talentos com efeito mecânico além do Ambidestro e Resistente (Mestre em Armas Grandes, Atirador...).
 - [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).
 - [ ] Conferir num PC de verdade se a moldura e o retrato do HUD aparecem sem atraso no primeiro clique.
 - [ ] Se o dono quiser: bolsa com cada tipo de moeda separado (pc, pp, pe, po, pl), como na ficha do livro.
@@ -1056,36 +1107,26 @@ transmite o novo `GameState` → todos re-renderizam.
       transparentes ou baixas, como em jogos isométricos?).
 - [ ] Pacotes (Explorador, Aventureiro...) se abrirem nos itens de dentro (tochas, rações, corda)?
 - [ ] Avaliar controles manuais de sombras e brilho para PCs que continuarem lentos com a resolução automática.
-- [ ] Muralhas: deixar escolher a direção na conjuração (hoje atravessam o alvo) e Muralha de Fogo com labaredas mais altas.
+- [ ] Muralha de Fogo com labaredas mais altas.
 - [ ] Sombra projetada das paredes seguir o contorno do relevo; silhueta no arco (toro) e conferir topo da torre.
 - [ ] Golpe: mão esquerda nas armas de duas mãos às vezes entra no tronco; clarão vermelho esconde o começo da reação.
 - [ ] Som nos efeitos (golpe, impacto, baú, magias).
 - [ ] Porta com gatilho de proximidade ("aperte E"), do vídeo guardado para depois.
-- [ ] Conferir num PC com Chrome/Windows se o primeiro carregamento ainda trava; voltar a uma cena já vista ainda compila ~12 shaders.
-- [ ] Testar `?motor=ts` com o renderizador compartilhado entre menu e mesa.
-- [ ] Condições com efeito no combate (caído, envenenado, amedrontado...) e marcar a área da magia na grade.
+- [ ] Conferir num PC fraco o tempo da tela de carregamento e a fluidez depois das 12 luzes fixas.
 - [ ] Testar as animações das magias numa placa de vídeo de verdade (os testes usam renderização por software).
-- [ ] Dano extra automático de Bruxaria, Marca do Caçador, Favor Divino e das destruições no acerto; escolher o
-      tipo em Proteção contra Energia; áreas que ficam no mapa (Escuridão, Névoa, Teia, muralhas).
-- [ ] Magias de efeito contínuo (Raio Lunar, Guardiões Espirituais) agindo a cada turno; reações
-      como Escudo Arcano disparando sozinhas no ataque.
 - [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa
-      como áreas de escuridão leve, magia Escuridão e invisibilidade por magia.
+      como áreas de escuridão leve.
 - [ ] Gerar os ícones dos 18 itens mágicos (`ICONES_FALTANDO.md`).
 - [ ] Diminuir o repositório: apagar ou reescrever o branch `icones-originais` (PNGs de 1024 px, ~650 MB) — pedir antes.
-- [ ] Recuperação Arcana do mago (espaços no descanso curto, 1×/dia).
-- [ ] Capa e itens mágicos aparecerem no modelo 3D; efeitos narrados (Capa Élfica, Queda Suave) com mecânica.
+- [ ] Capa e itens mágicos aparecerem no modelo 3D.
 - [ ] HUD: testar numa tela pequena (notebook) e num combate real (fim do turno, ação gasta, condições).
 - [ ] Conferir o ângulo inicial e a distância da câmera do jogador com os vídeos de referência.
 - [ ] Sons ambientes e de dados.
-- [ ] Ataques Múltiplos: conferir quais ataques (um de mordida e dois de garra) e ações como Olhar Pavoroso.
 - [ ] Aviso quando o navegador desenha sem placa de vídeo e um modo leve para PCs fracos.
 - [ ] Editor de itens personalizados pela UI.
-- [ ] Efeitos de condições no combate (envenenado, paralisado...) e ações especiais do bestiário
-      (sopros, lamento, olhar) com área e teste automáticos.
 - [ ] Subir de nível em jogo: o mestre escolhe no fim da sessão quem sobe; o jogador faz as escolhas
       do nível novo (PV, incremento, magias) na ficha.
-- [ ] Efeitos mecânicos de talentos e características (Alerta, Ataque Extra, Fúria...) além do texto.
+- [ ] Conferir as magias e classes com os livros em `.md` num PC que os tenha.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.
 - [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).

@@ -16,7 +16,7 @@ export const SPELL_ICON_URL: Record<string, string> = Object.fromEntries(
 /** Ícone da magia; sem imagem, o símbolo ✦ (truque) ou ✧ (magia). */
 export function SpellIcon({ id, level, className }: { id: string; level: number; className?: string }) {
   const url = SPELL_ICON_URL[id];
-  if (url) return <img className={`sp-ic ${className ?? ''}`} src={url} alt="" draggable={false} loading="lazy" />;
+  if (url) return <img className={`sp-ic ${className ?? ''}`} src={url} alt="" draggable={false} />;
   return <span className={`sp-ic glyph ${className ?? ''}`}>{level ? '✧' : '✦'}</span>;
 }
 
@@ -48,6 +48,8 @@ const UI_URL: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob('../assets/interface/*.{webp,png,jpg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
     .map(([path, url]) => [path.replace(/^.*\/(.+)\.(webp|png|jpg)$/, '$1'), url]),
 );
+/** Todas as imagens de ícone (preload.ts). */
+export const UI_IMAGES = [ICON_URL, SPELL_ICON_URL, UI_URL].flatMap((m) => Object.values(m));
 const UI_FALLBACK: Record<string, string> = {
   hp: 'potion_heal', ac: 'shield', speed: 'boots', spells: 'spellbook', attack: 'longsword', gear: 'explorers_pack', unarmed: 'gauntlets',
   tool_select: 'gloves', tool_erase: 'crowbar',

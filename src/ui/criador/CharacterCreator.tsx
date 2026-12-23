@@ -10,9 +10,9 @@ import {
 import {
   ABILITIES, arcanumLevels, type AsiPick, asiBonus, asiSlots, blankSheet, cantripsAllowed, casting, casterEntries, type CharacterSheet,
   type ClassEntry, classLabel, combinedSlots, entryClass, finalAbilities, fixedSkills, fmt, grantedClassSpells, grantedSpells,
-  hitDice, isMulticlass, levelChoices, MAX_LEVEL, maxHp, maxSpellLevel, MC_PROFS, meetsPrereq, migrateSheet, mod, pactSlots, POINT_BUDGET, POINT_COST,
+  isMulticlass, levelChoices, MAX_LEVEL, maxHp, maxSpellLevel, MC_PROFS, meetsPrereq, migrateSheet, mod, pactSlots, POINT_BUDGET, POINT_COST,
   prereqText, profBonus, racialBonus, racialSpells, raceOf, skillSources, spellAttack, spellDc, spellOptions, spellsAllowed, STANDARD_ARRAY,
-  syncSheet, totalLevel, WILDCARD_LABEL, wildcardOptions, XP_TABLE,
+  pruneSheet, totalLevel, WILDCARD_LABEL, wildcardOptions, XP_TABLE,
 } from '../../game/dnd/ficha';
 import type { SpellDef } from '../../game/dnd/tipos';
 import {
@@ -115,7 +115,7 @@ export function CharacterCreator({ initial, onCancel, onSave }: {
 }) {
   const [s, setS] = useState<CharacterSheet>(() => (initial && migrateSheet(initial)) || blankSheet());
   const [step, setStep] = useState<StepId>('race');
-  const patch: Patch = (p) => setS((old) => syncSheet({ ...old, ...p }));
+  const patch: Patch = (p) => setS((old) => pruneSheet({ ...old, ...p }));
 
   const hasSpells = casterEntries(s).length > 0 || !!raceOf(s).sub?.cantripChoiceFrom;
   const steps: StepId[] = ['race', 'class', 'abilities', 'background', 'skills', 'equipment', ...(hasSpells ? ['spells' as const] : []), 'details', 'sheet'];
@@ -772,7 +772,7 @@ function SkillStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
         const got = s.choices[ch.key] ?? [];
         return (
           <div key={ch.key}>
-            <h4 style={{ marginTop: 10 }}>{ch.label}{multi ? ` · ${DND_CLASS[ch.classId]?.name}` : ''} ({got.length}/{ch.count})</h4>
+            <h4 style={{ marginTop: 10 }}>{ch.label}{multi && DND_CLASS[ch.classId] ? ` · ${DND_CLASS[ch.classId].name}` : ''} ({got.length}/{ch.count})</h4>
             <div className="cr-opts">
               {ch.options.map((o) => {
                 const on = got.includes(o.name);

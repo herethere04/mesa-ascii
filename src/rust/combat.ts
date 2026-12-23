@@ -1,6 +1,10 @@
 import type { Combatant, CombatState, Creature, Effect, GameState } from '../game/types';
 import { abilityScore } from '../game/sintonia';
+import { initiativeEdge } from '../game/poderes';
 import { core, numbers } from './core';
+import { canAct } from './stance';
+
+export { canAct };
 
 // Tabela de oito números por participante, seguida das amostras dos dados.
 // Ao entrar num combate existente, apenas o último participante rola.
@@ -29,8 +33,9 @@ export function initiative(s: GameState, added: Creature[], previous?: CombatSta
     table[base] = group;
     table[base+1] = o ? 0 : abilityScore(c,'dex');
     table[base+2] = c?.abilities.dex ?? 0;
-    table[base+4] = o?.initiative ?? 0;
-    table[base+5] = o?.roll ?? 0;
+    const edge = o ? undefined : initiativeEdge(c);
+    table[base+4] = o?.initiative ?? edge!.bonus;
+    table[base+5] = o?.roll ?? Number(edge!.adv);
     table[base+6] = Number(!!c && skipped(c));
   }
   const draws = previous ? 1 : core!.initiative_groups(s.rules.groupNpcInitiative);
@@ -93,13 +98,16 @@ export function tickEffects(s: GameState, ended: Creature | undefined, started: 
   // Só os efeitos de quem acabou de agir ou vai agir podem mudar.
   // Um único trio é reutilizado, inclusive para efeitos de vários alvos.
   let data: Float64Array | undefined;
+  const order = new Set(s.combat?.order.map((o) => o.creatureId));
   for (const c of Object.values(s.creatures)) {
     if (!c.effects?.length) continue;
     const own = ended && c.id === ended.id;
     for (const e of c.effects) {
-      const flags = (e.ttlEnds !== undefined && ended && e.by === ended.id ? 1 : 0)
+      // quem criou o efeito saiu da iniciativa (morreu, foi retirado): o relógio segue os turnos do alvo
+      const by = order.has(e.by) ? e.by : c.id;
+      const flags = (e.ttlEnds !== undefined && ended && by === ended.id ? 1 : 0)
         | (own && e.ttlOwnEnds !== undefined ? 2 : 0)
-        | (e.ttlStart && started && e.by === started.id ? 4 : 0);
+        | (e.ttlStart && started && by === started.id ? 4 : 0);
       if (!flags) continue;
       data ??= numbers(3);
       data[0] = flags;
@@ -118,8 +126,8 @@ export function tickEffects(s: GameState, ended: Creature | undefined, started: 
 // Conta os adversários do alvo que podem lutar nas casas em volta dele.
 export function flanking(s: GameState, a: Creature, t: Creature, melee: boolean) {
   if (s.rules.flanking === false || !melee) return false;
-  const able = (o: Creature) => o.id !== a.id && o.id !== t.id && o.sceneId === t.sceneId && !o.dead
-    && o.hostile !== t.hostile && !o.conditions.includes('inconsciente') && !o.conditions.includes('paralisado');
+  const able = (o: Creature) => o.id !== a.id && o.id !== t.id && o.sceneId === t.sceneId
+    && o.hostile !== t.hostile && canAct(o);
   const others = Object.values(s.creatures).filter(able);
   if (core?.flanking) {
     const data = numbers(4 + 2 * others.length);
@@ -167,10 +175,6 @@ export function greatWeaponReroll(values: number[], active: boolean): boolean[] 
   }
   return values.map((v) => active && v >= 1 && v <= 2);
 }
-
-const ACTS_NOT = ['inconsciente', 'paralisado', 'atordoado', 'petrificado', 'incapacitado'];
-/** A criatura pode agir (para ameaçar quem atira ao lado dela ou manter uma aura)? */
-export const canAct = (o: Creature) => !o.dead && !o.conditions.some((k) => ACTS_NOT.includes(k));
 
 /** Ataque à distância: desvantagem se um inimigo que pode agir estiver num quadrado vizinho. */
 export function rangedCrowded(s: GameState, a: Creature): boolean {
@@ -226,7 +230,7 @@ export function fearCloser(sx: number, sy: number, fx: number, fy: number, x: nu
 export function fearSources(s: GameState, c: Creature): Creature[] {
   const out: Creature[] = [];
   for (const e of c.effects ?? []) {
-    if (e.cond !== 'amedrontado' || e.by === c.id) continue;
+    if ((e.cond !== 'amedrontado' && e.cond !== 'expulso') || e.by === c.id) continue;
     const src = s.creatures[e.by];
     if (src && !src.dead && src.sceneId === c.sceneId && !out.includes(src)) out.push(src);
   }
@@ -240,9 +244,9 @@ export function fearBlock(s: GameState, c: Creature, w: number, block: Uint8Arra
       numbers(block.length);
       core.fear_ring(w, c.x, c.y, src.x, src.y);
       const out = numbers(block.length);
-      for (let i = 0; i < block.length; i++) if (out[i] && !block[i]) block[i] = 2;
+      for (let i = 0; i < block.length; i++) if (out[i] && (!block[i] || block[i] === 4)) block[i] = 2;
     } else {
-      for (let i = 0; i < block.length; i++) if (!block[i] && fearCloser(c.x, c.y, src.x, src.y, i % w, Math.floor(i / w))) block[i] = 2;
+      for (let i = 0; i < block.length; i++) if ((!block[i] || block[i] === 4) && fearCloser(c.x, c.y, src.x, src.y, i % w, Math.floor(i / w))) block[i] = 2;
     }
   }
 }

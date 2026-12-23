@@ -5,7 +5,9 @@ import { MARTIAL_RANGED, MARTIAL_WEAPONS, SIMPLE_RANGED, SIMPLE_WEAPONS } from '
 import type { ClassChoice, ClassDefFull, RaceDef, SpellcastingDef, Subclass, Subrace } from './tipos';
 import { BACKGROUND, DND_CLASS, FEAT, RACE, SPELL } from './dados';
 import { BG_FEATURES, DARK_GIFT } from './ravenloft';
+import { rnd } from '../dice';
 import { characterVisual } from '../visuals';
+import { choiceGrants, extraChoices, SUB_PROFS } from './escolhas';
 
 // Ficha de personagem (D&D 5e, Livro do Jogador 2014) e tudo que se calcula a partir dela:
 // atributos finais, PV, proficiência, perícias, espaços de magia, CD, multiclasse e a conversão
@@ -141,6 +143,20 @@ export function migrateSheet(raw: any): CharacterSheet | undefined {
 export function syncSheet(s: CharacterSheet): CharacterSheet {
   const level = Math.min(MAX_LEVEL, s.classes.reduce((t, c) => t + c.level, 0));
   return { ...s, classId: s.classes[0]?.classId ?? s.classId, level };
+}
+
+/** No criador: `syncSheet` e tira escolhas que deixaram de valer. */
+export function pruneSheet(s: CharacterSheet): CharacterSheet {
+  const next = syncSheet(s);
+  // trocar nível, subclasse, raça ou antecedente pode deixar escolhas que não valem mais
+  const granted = grantedSpells(next), skills = allSkills(next);
+  const spells = { ...next.spells };
+  for (const e of next.classes) if (spells[e.classId]) {
+    const ok = new Set(spellOptions(e, 'leveled').map((sp) => sp.id));
+    spells[e.classId] = spells[e.classId].filter((id) => ok.has(id) && !granted.includes(id));
+  }
+  const room = levelChoices(next).reduce((n, c) => n + (c.kind === 'expertise' ? c.count : 0), 0);
+  return { ...next, spells, expertise: next.expertise.filter((k) => skills.includes(k)).slice(0, room) };
 }
 
 export const totalLevel = (s: Pick<CharacterSheet, 'classes'>) => s.classes.reduce((t, c) => t + c.level, 0);
@@ -308,12 +324,25 @@ export function proficiencies(s: CharacterSheet): { armor: string[]; weapons: st
     p?.weapons.forEach((x) => weapons.add(x));
     p?.tools.forEach((x) => tools.add(x));
   }
+  for (const e of s.classes) { const p = e.subclass && entryClass(e).sub ? SUB_PROFS[e.subclass] : undefined; p?.armor.forEach((x) => armor.add(x)); if (p?.martial) weapons.add('armas marciais'); }
+  const { race, sub } = raceOf(s);
+  for (const x of [...(race?.armorProfs ?? []), ...(sub?.armorProfs ?? [])]) armor.add(x);
+  const feats = featsOf(s).map((f) => f.id);
+  if (feats.includes('lightly_armored')) armor.add('armaduras leves');
+  if (feats.includes('moderately_armored')) { armor.add('armaduras médias'); armor.add('escudos'); }
+  if (feats.includes('heavily_armored')) armor.add('armaduras pesadas');
   return { armor: [...armor], weapons: [...weapons], tools: [...tools] };
 }
 
 const ALL_SKILLS = (): Skill[] => ['acrobatics', 'animal', 'arcana', 'athletics', 'deception', 'history', 'insight', 'intimidation', 'investigation', 'medicine', 'nature', 'perception', 'performance', 'persuasion', 'religion', 'sleight', 'stealth', 'survival'];
 
 /** Fontes de perícias à escolha: classe inicial, perícias de multiclasse e raça. */
+/** Opções escolhidas que ainda valem para o nível, a subclasse e os talentos de agora. */
+export const picked = (s: CharacterSheet) => {
+  const now = levelChoices(s).filter((c) => c.kind !== 'expertise');
+  return (label?: string) => now.filter((c) => !label || c.label === label).flatMap((c) => (s.choices[c.key] ?? []).filter((n) => c.options.some((o) => o.name === n)).slice(0, c.count));
+};
+
 export function skillSources(s: CharacterSheet): { label: string; count: number; from: Skill[] }[] {
   const out: { label: string; count: number; from: Skill[] }[] = [];
   const first = DND_CLASS[s.classes[0]?.classId];
@@ -327,6 +356,8 @@ export function skillSources(s: CharacterSheet): { label: string; count: number;
   if (rc) out.push({ label: race?.lineage ? 'Linhagem' : 'Raça', count: rc.count, from: rc.from ?? ALL_SKILLS() });
   const bg = BACKGROUND[s.background];
   if (bg?.skillChoice) out.push({ label: bg.name, count: bg.skillChoice.count, from: bg.skillChoice.from });
+  const skilled = featsOf(s).filter((f) => f.id === 'skilled').length;
+  if (skilled) out.push({ label: 'Perito', count: 3 * skilled, from: ALL_SKILLS() });
   const gift = s.darkGift ? DARK_GIFT[s.darkGift] : undefined;
   if (gift?.skillChoice) out.push({ label: gift.name, count: gift.skillChoice.count, from: gift.skillChoice.from ?? ALL_SKILLS() });
   return out;
@@ -358,6 +389,7 @@ export function levelChoices(s: CharacterSheet): LevelChoice[] {
       else out.push({ ...c, key, classId: e.classId, options: c.options.length ? c.options : [] });
     }
   }
+  for (const c of extraChoices(s.classes, featsOf(s).map((f) => f.id), s.choices, maxSpellLevel)) out.push({ ...c, key: `${c.classId}:${c.label}` });
   return out;
 }
 
@@ -426,7 +458,8 @@ export function spellsAllowed(s: CharacterSheet, e: ClassEntry) {
   const sc = casting(e);
   if (!sc || maxSpellLevel(e) === 0) return 0;
   if (sc.spellbook) return sc.spellbook.start + sc.spellbook.perLevel * (e.level - 1);
-  if (sc.kind === 'known') return sc.known?.[e.level - 1] ?? 0;
+  // os Segredos Mágicos do bardo saem da conta: têm escolha própria, de qualquer lista
+  if (sc.kind === 'known') return (sc.known?.[e.level - 1] ?? 0) - (e.classId === 'bard' ? 2 * [10, 14, 18].filter((l) => e.level >= l).length : 0);
   const m = mod(finalAbilities(s)[sc.ability]);
   const lv = sc.progression === 'half' ? Math.floor(e.level / 2) : e.level;
   return Math.max(1, m + lv);
@@ -482,8 +515,8 @@ export function backgroundFeature(s: CharacterSheet) {
 
 /** Resistências a dano: raça/linhagem e subclasse (Morto-vivo no 10º: necrótico). */
 export function resistancesOf(s: CharacterSheet): string[] {
-  const { race } = raceOf(s);
-  const out = new Set(race?.resist ?? []);
+  const { race, sub } = raceOf(s);
+  const out = new Set([...(race?.resist ?? []), ...(sub?.resist ?? [])]);
   for (const e of s.classes) for (const r of entryClass(e).sub?.resist ?? []) if (r.level <= e.level) r.types.forEach((t) => out.add(t));
   return [...out];
 }
@@ -625,6 +658,15 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
   const casters = casterEntries(s);
   const main = casters[0];
   const slots = combinedSlots(s), pact = pactSlots(s);
+  const feats = featsOf(s), pick = picked(s), level = (id: string) => s.classes.find((e) => e.classId === id)?.level ?? 0;
+  const gifts = choiceGrants(s.classes, pick, (id) => DND_CLASS[id]?.spellcasting?.ability ?? 'int');
+  const own = [...freeSpellsOf(s), ...grantedCantrips(s).filter((x) => x.ability), ...gifts.own] as { spell: string; ability: Ability }[];
+  const once = [...freeSpellsOf(s).map((x) => x.spell), ...gifts.free], dragonborn = raceOf(s).sub?.breath;
+  // Resiliente, Alma de Diamante (monge 14) e Mente Escorregadia (ladino 15) dão resistências a mais
+  const slot = asiSlots(s).map(({ key }) => s.asis[key]);
+  const saves = new Set<Ability>([...(first?.saves ?? []), ...slot.flatMap((p) => (p?.feat === 'resilient' && p.featAbility ? [p.featAbility] : [])), ...(feats.some((f) => f.id === 'resilient' && f.source === 'raça') && s.featAbility ? [s.featAbility] : [])]);
+  if (level('monk') >= 14) ABILITIES.forEach((a) => saves.add(a));
+  if (level('rogue') >= 15) saves.add('wis');
   return {
     id: newUid('c'),
     name: s.name,
@@ -637,7 +679,7 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     prof: profBonus(s.level),
     skills: allSkills(s),
     expertise: [...s.expertise],
-    saves: [...(first?.saves ?? [])],
+    saves: [...saves],
     // Defesa sem Armadura não se acumula: vale a da primeira classe que a tiver
     unarmored: s.classes.map((e) => DND_CLASS[e.classId]?.unarmored).find(Boolean),
     hp, maxHp: hp,
@@ -652,8 +694,15 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     sheetId: s.id,
     classes: s.classes.map((e) => ({ id: e.classId, level: e.level, sub: e.subclass })),
     styles: Object.entries(s.choices).filter(([k]) => /Estilo de Luta/.test(k)).flatMap(([, v]) => v),
-    weaponProfs: [...new Set([...proficiencies(s).weapons, ...(race?.weaponProfs ?? []), ...(raceOf(s).sub?.weaponProfs ?? [])])],
-    feats: featsOf(s).map((f) => f.id),
+    invocations: pick('Invocações Místicas'),
+    traits: pick(),
+    breath: dragonborn && { ...dragonborn, save: dragonborn.save === 'con' ? 'con' : 'dex' },
+    ...gifts.creature,
+    // o Prodígio já começa com os d20 do último descanso
+    used: Object.fromEntries([0, 1, 2].slice(0, s.classes.some((e) => e.subclass === 'divination') ? level('wizard') >= 14 ? 3 : level('wizard') >= 2 ? 2 : 0 : 0).map((i) => [`portent${i}`, rnd(20)])),
+    weaponProfs: [...new Set([...proficiencies(s).weapons, ...gifts.weapons, ...(race?.weaponProfs ?? []), ...(raceOf(s).sub?.weaponProfs ?? [])])],
+    armorProfs: proficiencies(s).armor,
+    feats: feats.map((f) => f.id),
     raceName: [race?.name, raceOf(s).sub?.id !== 'padrao' ? raceOf(s).sub?.name : null].filter(Boolean).join(' · '),
     // sentidos da raça (Visão no Escuro 18 m, Superior 36 m...); humanos ficam com visão normal
     senses: darkvision(s) ? { darkvision: darkvision(s) } : {},
@@ -661,15 +710,14 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     creatureType: race?.creatureType,
     darkGift: s.darkGift,
     resist: resistancesOf(s).length ? resistancesOf(s) : undefined,
-    freeSpells: freeSpellsOf(s).length ? Object.fromEntries(freeSpellsOf(s).map((x) => [x.spell, 1])) : undefined,
+    freeSpells: once.length ? Object.fromEntries(once.map((id) => [id, 1])) : undefined,
     spellStats: (() => {
-      const own = [...freeSpellsOf(s), ...grantedCantrips(s).filter((x) => x.ability)] as { spell: string; ability: Ability }[];
       if (!own.length) return undefined;
       const pb = profBonus(s.level);
       return Object.fromEntries(own.map((x) => [x.spell, { ability: x.ability, dc: 8 + pb + mod(abilities[x.ability]), attack: pb + mod(abilities[x.ability]) }]));
     })(),
     fearSeeds: s.fearSeeds?.length ? [...s.fearSeeds] : undefined,
-    spellcasting: main || racialSpells(s).length || s.raceCantrip || freeSpellsOf(s).length || grantedCantrips(s).length
+    spellcasting: main || racialSpells(s).length || s.raceCantrip || own.length || grantedCantrips(s).length
       ? {
           ability: main?.sc.ability ?? 'cha',
           dc: main ? spellDc(s, main.e) : 8 + profBonus(s.level) + mod(abilities.cha),
@@ -679,8 +727,8 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
           pactSlots: pact.length ? pact : undefined,
           pactUsed: pact.length ? pact.map(() => 0) : undefined,
           sources: casters.map(({ e, sc }) => ({ className: DND_CLASS[e.classId]?.name ?? e.classId, ability: sc.ability, dc: spellDc(s, e), attack: spellAttack(s, e) })),
-          cantrips: [...new Set([...s.classes.flatMap((e) => s.cantrips[e.classId] ?? []), ...(s.raceCantrip ? [s.raceCantrip] : []), ...grantedCantrips(s).map((x) => x.spell)])],
-          spells: [...new Set([...s.classes.flatMap((e) => s.spells[e.classId] ?? []), ...grantedSpells(s), ...s.arcanum])],
+          cantrips: [...new Set([...s.classes.flatMap((e) => s.cantrips[e.classId] ?? []), ...(s.raceCantrip ? [s.raceCantrip] : []), ...grantedCantrips(s).map((x) => x.spell), ...gifts.cantrips])],
+          spells: [...new Set([...s.classes.flatMap((e) => s.spells[e.classId] ?? []), ...grantedSpells(s), ...s.arcanum, ...gifts.spells])],
         }
       : undefined,
   };

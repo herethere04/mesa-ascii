@@ -9,6 +9,8 @@ function detail(s: LoadState) {
   add('texturas', s.tex);
   add('relevo', s.relief);
   add('modelos', s.models);
+  add('peças', s.stock);
+  add('imagens', s.images);
   if (s.warming && s.shaders[1] > 0) add('cena', s.shaders);
   return out.join(' · ');
 }

@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ui, useStore } from '../store';
 import { useGame, useIsDm, useSeesAll } from './hooks';
 import { send } from '../net/session';
-import { ITEMS, SLOT_LABEL, TYPE_LABEL, item } from '../game/items';
+import { fmtKg, KG } from '../game/carga';
+import { ITEMS, SLOT_LABEL, TYPE_LABEL } from '../game/items';
 import { mod, skillBonus } from '../game/templates';
 import { stealableItems } from '../game/engine';
 import { crLabel } from '../game/dnd/monstros';
@@ -35,7 +36,7 @@ function ItemTip({ d, it }: { d: ItemDef; it?: ItemInstance }) {
   return (
     <div className="itemtip">
       <div className="it-name"><Ic d={d} /> {d.name}{it && it.qty > 1 ? ` x${it.qty}` : ''}</div>
-      <div className="dim">{TYPE_LABEL[d.type]}{d.slot ? ` · ${SLOT_LABEL[d.slot]}` : ''} · {d.weight} lb · {d.value} po</div>
+      <div className="dim">{TYPE_LABEL[d.type]}{d.slot ? ` · ${SLOT_LABEL[d.slot]}` : ''} · {fmtKg(KG(d.weight))} · {d.value} po</div>
       {d.damage && <div>Dano {d.damage} {d.damageType}{d.props?.length ? ` · ${d.props.join(', ')}` : ''}</div>}
       {d.armor && <div>{d.armor.kind === 'shield' ? `+${d.armor.base} CA` : `CA ${d.armor.base}${d.armor.dexMax === null ? ' + Des' : d.armor.dexMax ? ` + Des (máx ${d.armor.dexMax})` : ''}`}</div>}
       {d.heal && <div>Cura {d.heal}</div>}
@@ -72,7 +73,7 @@ export function SheetModal() {
     {/* camada que cobre mapa e painéis: com o inventário aberto, só ele recebe cliques */}
     <div className="w3-block" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()} onWheel={(e) => e.stopPropagation()} />
     <div className="w3-screen" tabIndex={-1} ref={screen}
-      onKeyDown={(e) => { if (e.key === 'Tab' || e.key === 'q' || e.key === 'e') { if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return; e.preventDefault(); setTab(e.key === 'q' ? prev.id : next.id); } }}>
+      onKeyDown={(e) => { if (e.key === 'Tab' || e.key === 'q' || e.key === 'e') { const el = e.target as HTMLElement; /* janelas abertas por cima (portal) não trocam a aba */ if (!e.currentTarget.contains(el) || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return; e.preventDefault(); setTab(e.key === 'q' ? prev.id : next.id); } }}>
       <CloseBtn className="w3-x" onClick={close} title="fechar e voltar ao mapa (Esc)" />
       <div className="w3-top">
         <div className="w3-top-l">{c.raceName ? `${c.raceName} · ` : ''}{c.className}</div>
@@ -90,7 +91,7 @@ export function SheetModal() {
         </div>
         <div className="w3-top-r">
           <span className="w3-lvl">{c.stat ? 'ND' : 'Nível'}</span> <b>{c.stat ? crLabel(c.stat.cr) : c.level}</b>
-          <div className="w3-hpline"><HpFill c={c} /></div>
+          <div className="w3-hpline">{(canSee || c.kind === 'pc' || c.ownerKey) && <HpFill c={c} />}</div>
           <div className="small">{canSee || c.kind === 'pc' || c.ownerKey ? <>{c.hp}/{c.maxHp}<TempHp c={c} /></> : '?'} PV</div>
         </div>
       </div>
@@ -341,7 +342,7 @@ export function SceneModal() {
         <select value={ambient} onChange={(e) => setAmbient(e.target.value as typeof ambient)}>
           <option value="night">noite</option><option value="dusk">entardecer</option><option value="day">dia</option><option value="dungeon">masmorra</option>
         </select>
-        <div className="dim small">A cena nova fica ativa, mas os jogadores continuam na cena antiga até você levá-los (seletor de cena).</div>
+        <div className="dim small">A cena nova fica ativa, mas sem os jogadores: use “trazer os jogadores para cá” no menu Cena.</div>
         <div className="row">
           <button className="primary" onClick={() => { send({ t: 'dm.newScene', name, w, h, base, ambient }); close(); }}>criar</button>
           <button onClick={close}>cancelar</button>

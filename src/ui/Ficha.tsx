@@ -1,15 +1,15 @@
 import { HpFill, TempHp } from './HpFill';
-import { useState, type ReactNode } from 'react';
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { send } from '../net/session';
 import { ABILITY_LABEL, SKILL_ABILITY, SKILL_LABEL, armorClass, mod, passivePerception, saveBonus, skillBonus } from '../game/templates';
-import { attackOptions } from '../game/engine';
+import { attackOptions, speedOf } from '../game/engine';
 import { abilityScore, attuneState } from '../game/sintonia';
 
 const ATT_TXT: Record<string, string> = { attuned: ' · ✦ sintonizado', attuning: ' · sintonizando…', ending: ' · desfazendo a sintonia…', idle: ' · sem sintonia (poderes adormecidos)', none: '' };
 import { fmtMod } from '../game/dice';
 import { crLabel, statPatch } from '../game/dnd/monstros';
-import { FEAT, SPELL } from '../game/dnd/dados';
+import { ABILITY_NAME, FEAT, SPELL } from '../game/dnd/dados';
 import { DARK_GIFT } from '../game/dnd/ravenloft';
 import { LIGHT_SOURCES, sensesOf, sensesText, sightRange } from '../game/vision';
 import { ITEMS, SLOT_LABEL, item } from '../game/items';
@@ -22,7 +22,6 @@ import { Ic, SpellIcon, UiIcon } from './icones';
 // Ficha do personagem como uma folha A4 de pergaminho: cabeçalho com retrato, faixa de números,
 // atributos e perícias, ataques e equipamento, magia, e no fim os traços, o horror e (para o mestre) a edição.
 
-const ABILITY_NAME: Record<Ability, string> = { str: 'Força', dex: 'Destreza', con: 'Constituição', int: 'Inteligência', wis: 'Sabedoria', cha: 'Carisma' };
 const ABILITIES = Object.keys(ABILITY_LABEL) as Ability[];
 const NAME_TO_ITEM: Record<string, ItemDef> = Object.fromEntries(Object.values(ITEMS).map((d) => [d.name.toLowerCase(), d]));
 /** Nomes do bestiário que diferem do nome do item no catálogo. */
@@ -53,12 +52,20 @@ const Sec = ({ title, icon, children, className }: { title: string; icon?: strin
   </section>
 );
 
+/** Campo que só envia ao sair dele ou no Enter (a mesa não recebe uma mudança por letra). */
+function Edit({ value, onSave, ...rest }: { value: string | number; onSave: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value'>) {
+  const [text, setText] = useState<string | null>(null);
+  return <input {...rest} value={text ?? value} onChange={(e) => setText(e.target.value)}
+    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    onBlur={() => { if (text !== null && text !== String(value)) onSave(text); setText(null); }} />;
+}
+
 export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; canSee: boolean }) {
   const [editStat, setEditStat] = useState(false);
   const photo = useFigurePortrait(c);
   const atks = attackOptions(c);
   const players = Object.values(g.players);
-  const roll = (expr: string, label: string) => ctrl && send({ t: 'roll', expr, label: `${label} (${c.name})`.slice(0, 80) });
+  const roll = (expr: string, label: string, test: { check?: Skill | Ability; save?: Ability } = {}) => ctrl && send({ t: 'roll', expr, creature: c.id, ...test, label: `${label} (${c.name})`.slice(0, 80) });
   const sc = c.spellcasting;
   const gems = (n: number, used: number) => Array.from({ length: n }, (_, k) => <i key={k} className={`fa-gem ${k < n - used ? 'on' : ''}`} />);
   const gear = SLOTS.map((sl) => ({ sl, it: c.equipment[sl] })).filter((x) => !!item(x.it));
@@ -77,7 +84,7 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
           <div className="fa-portrait">{photo ? <img src={photo} alt="" draggable={false} /> : null}</div>
           <div className="fa-id">
             {isDm ? (
-              <input className="fa-name edit" value={c.name} onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { name: e.target.value } })} />
+              <Edit key={c.id} className="fa-name edit" value={c.name} onSave={(v) => v.trim() && send({ t: 'dm.updateCreature', id: c.id, patch: { name: v.trim() } })} />
             ) : <h1 className="fa-name">{c.name}</h1>}
             <div className="fa-sub">{[c.raceName, c.className].filter(Boolean).join(' · ')}</div>
             <div className="fa-role">{role}{c.boss ? ' · chefe' : ''}{c.dead ? ' · morto' : ''}</div>
@@ -94,10 +101,10 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
           <div className="fa-big hp">
             <UiIcon id="hp" />
             <div><b>{secret ? '?' : <>{c.hp}<small>/{c.maxHp}</small><TempHp c={c} /></>}</b><span>Pontos de vida</span>
-              <div className="fa-hpbar"><HpFill c={c} /></div></div>
+              <div className="fa-hpbar">{!secret && <HpFill c={c} />}</div></div>
           </div>
           <div className="fa-big"><UiIcon id="ac" /><div><b>{secret && !c.acKnown ? '?' : armorClass(c)}</b><span>Classe de armadura</span></div></div>
-          <div className="fa-big"><UiIcon id="speed" /><div><b>{(c.speed * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m</b><span>Deslocamento</span></div></div>
+          <div className="fa-big"><UiIcon id="speed" /><div><b>{(speedOf(c) * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m</b><span>Deslocamento</span></div></div>
           <div className="fa-big" onClick={() => roll(`1d20${fmtMod(mod(abilityScore(c, 'dex')))}`, 'Iniciativa')} title={ctrl ? 'clique para rolar' : undefined}>
             <UiIcon id="initiative" /><div><b>{fmtMod(mod(abilityScore(c, 'dex')))}</b><span>Iniciativa</span></div>
           </div>
@@ -110,14 +117,14 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
           <Sec title="Atributos" className="fa-abil">
             {ABILITIES.map((a) => (
               <div key={a} className="fa-ab">
-                <div className="fa-ab-main" onClick={() => roll(`1d20${fmtMod(mod(abilityScore(c, a)))}`, `Teste de ${ABILITY_NAME[a]}`)} title={ctrl ? 'clique para rolar o teste' : undefined}>
+                <div className="fa-ab-main" onClick={() => roll(`1d20${fmtMod(mod(abilityScore(c, a)))}`, `Teste de ${ABILITY_NAME[a]}`, { check: a })} title={ctrl ? 'clique para rolar o teste' : undefined}>
                   <UiIcon id={`attr_${a}`} />
                   <span className="fa-ab-n">{ABILITY_NAME[a]}</span>
                   <b>{fmtMod(mod(abilityScore(c, a)))}</b>
                   <em title={abilityScore(c, a) !== c.abilities[a] ? `${c.abilities[a]} sem o item mágico` : undefined} className={abilityScore(c, a) !== c.abilities[a] ? 'magic' : undefined}>{abilityScore(c, a)}</em>
                 </div>
                 {canSee && (
-                  <div className={`fa-save ${c.saves?.includes(a) ? 'prof' : ''}`} onClick={() => roll(`1d20${fmtMod(saveBonus(c, a))}`, `Resistência de ${ABILITY_NAME[a]}`)}
+                  <div className={`fa-save ${c.saves?.includes(a) ? 'prof' : ''}`} onClick={() => roll(`1d20${fmtMod(saveBonus(c, a))}`, `Resistência de ${ABILITY_NAME[a]}`, { save: a })}
                     title={ctrl ? 'clique para rolar a resistência' : undefined}>
                     <Mark lvl={c.saves?.includes(a) ? 1 : 0} /> resistência <b>{fmtMod(saveBonus(c, a))}</b>
                   </div>
@@ -132,7 +139,7 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
               {(Object.keys(SKILL_LABEL) as Skill[]).map((s) => {
                 const lvl = c.expertise?.includes(s) ? 2 : c.skills.includes(s) ? 1 : 0;
                 return (
-                  <div key={s} className={`fa-skill ${lvl ? 'prof' : ''}`} onClick={() => roll(`1d20${fmtMod(skillBonus(c, s))}`, SKILL_LABEL[s])} title={ctrl ? 'clique para rolar' : undefined}>
+                  <div key={s} className={`fa-skill ${lvl ? 'prof' : ''}`} onClick={() => roll(`1d20${fmtMod(skillBonus(c, s))}`, SKILL_LABEL[s], { check: s })} title={ctrl ? 'clique para rolar' : undefined}>
                     <Mark lvl={lvl} />
                     <span>{SKILL_LABEL[s]} <small>{ABILITY_LABEL[SKILL_ABILITY[s]]}</small></span>
                     <b>{fmtMod(skillBonus(c, s))}</b>
@@ -198,8 +205,8 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
             {isDm && (
               <label className="fa-dv" title="Alcance da visão no escuro em metros (0 = não tem)">
                 visão no escuro
-                <input type="number" min={0} step={3} value={Math.round((sensesOf(c).darkvision ?? 0) * 0.3)}
-                  onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), darkvision: Math.round((+e.target.value || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
+                <Edit type="number" min={0} step={3} value={Math.round((sensesOf(c).darkvision ?? 0) * 0.3)}
+                  onSave={(v) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), darkvision: Math.round((+v || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
               </label>
             )}
           </p>
@@ -207,8 +214,8 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
             {isDm && (
               <label className="fa-dv" title="Alcance da visão clara em metros (0 = padrão: o maior sentido da ficha, no mínimo 18 m)">
                 alcance
-                <input type="number" min={0} step={3} value={Math.round((sensesOf(c).sight ?? 0) * 0.3)}
-                  onChange={(e) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), sight: Math.round((+e.target.value || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
+                <Edit type="number" min={0} step={3} value={Math.round((sensesOf(c).sight ?? 0) * 0.3)}
+                  onSave={(v) => send({ t: 'dm.updateCreature', id: c.id, patch: { senses: { ...sensesOf(c), sight: Math.round((+v || 0) / 0.3 / 5) * 5 || undefined } } })} /> m
               </label>
             )}
           </p>

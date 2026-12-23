@@ -72,7 +72,7 @@ fn group(input: &V, kind: &str) -> V {
             event["tone"]="good".into();
             out["event"]=event;
             if long {format!("🌙 Descanso longo: {list} recuperam todos os PV, espaços de magia e habilidades.")}
-            else {format!("☕ Descanso curto: {list} recuperam Retomar o Fôlego e espaços de pacto.")}
+            else {format!("☕ Descanso curto: {list} recuperam o fôlego, os usos de descanso curto e gastam dados de vida.")}
         }
         "dm.stress" if delta>0. =>format!("😰 Estresse sobe: {list}."),
         "dm.stress"=>format!("😌 Estresse desce: {list}."),

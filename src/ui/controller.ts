@@ -6,10 +6,11 @@ import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
 import { currentCombatant, moveLeft } from '../game/engine';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt, type Reach } from '../game/grid';
-import { canSee, lightGrid, partyVision, SEEN_GRAY, sightRange, visionGrid } from '../game/vision';
-import { TELEPORT } from '../game/magia';
+import { canSee, lightGrid, lineOfSight, partyVision, SEEN_GRAY, sightRange, visionGrid } from '../game/vision';
 import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
+import { immobile } from '../rust/stance';
+import { zoneTint } from '../render/materials';
 
 // Liga o mouse/teclado às ações do jogo e calcula o que o chão deve destacar.
 
@@ -95,7 +96,7 @@ function vision(g: GameState) {
     const eyes = (vs ?? []).map((c) => gd.creatures[c.id]).filter(Boolean);
     const viewer = eyes[0];
     // Só o mestre livre tem acesso irrestrito. Sem personagem ativo, a tela fica escura.
-    const grid = eyes.length > 1 ? partyVision(gd, eyes) : viewer ? visionGrid(gd, viewer, light) : vs === null ? null : new Uint8Array(light.length);
+    const grid = eyes.length > 1 ? partyVision(gd, eyes, light) : viewer ? visionGrid(gd, viewer, light) : vs === null ? null : new Uint8Array(light.length);
     let seen: Set<string> | null = null;
     // quem é percebido (sentido sísmico, percepção às cegas) aparece mesmo com o chão no escuro
     if (grid) {
@@ -153,6 +154,7 @@ export function moveBudget(g: GameState, id: string): { can: boolean; feet: numb
     return left > 0 ? { can: true, feet: left } : { can: isDm, feet: isDm ? 9999 : 0, why: 'Sem deslocamento neste turno' };
   }
   if (c.conditions.includes('inconsciente')) return { can: false, feet: 0, why: `${c.name} está inconsciente` };
+  if (!isDm && immobile(c)) return { can: false, feet: 0, why: `${c.name} não consegue se mover` };
   if (g.combat && !isDm && c.sceneId === g.activeSceneId) return { can: false, feet: 0, why: 'Combate: peça ao mestre para entrar na iniciativa' };
   if (isDm || g.rules.freeMoveOutOfCombat || g.canMove[id]) return { can: true, feet: 9999 };
   return { can: false, feet: 0, why: 'Aguardando o mestre liberar o movimento' };
@@ -167,29 +169,30 @@ function getReach(g: GameState, id: string, feet: number): Reach {
   return reach;
 }
 
-/** Casas do salto escolhido (Salto do Rei ou da peça), se houver. */
-export function leapTargets(g: GameState): { id: string; kind: 'king' | 'piece' | 'spell'; spell?: string; level?: number; cells: { x: number; y: number }[] } | null {
+let aimed: { leap: object; rev: number; cells: { x: number; y: number }[] } | null = null;
+/** Casas do salto ou da mira escolhida, se houver. */
+export function leapTargets(g: GameState): { cells: { x: number; y: number }[]; run: (cell: { x: number; y: number }) => void } | null {
   const l = ui.get().leap;
   const c = l ? g.creatures[l.id] : null;
   if (!l || !c) return null;
-  if (l.kind === 'spell') {
-    // teletransporte: espaços livres até o alcance da magia (Passo Nebuloso: que você veja)
-    const sc = g.scenes[c.sceneId];
-    const range = TELEPORT[l.spell ?? ''] ?? 6;
+  if (l.kind === 'aim') {
+    if (aimed?.leap === l && aimed.rev === g.rev) return { cells: aimed.cells, run: l.run };
+    const sc = g.scenes[c.sceneId], { range } = l;
     const block = blockGrid(g, c.sceneId, c.id);
-    const seen = l.spell === 'misty_step' ? visionGrid(g, c) : null;
+    const seen = l.seen ? visionGrid(g, c) : null;
     const cells: { x: number; y: number }[] = [];
     for (let y = Math.max(0, c.y - range); y <= Math.min(sc.h - 1, c.y + range); y++)
       for (let x = Math.max(0, c.x - range); x <= Math.min(sc.w - 1, c.x + range); x++) {
-        if ((x === c.x && y === c.y) || dist(c.x, c.y, x, y) > range) continue;
-        if (!isWalkableTile(tileAt(sc, x, y)) || block[y * sc.w + x]) continue;
-        if (seen && !seen[y * sc.w + x]) continue;
+        if ((l.free && x === c.x && y === c.y) || dist(c.x, c.y, x, y) > range) continue;
+        if (!isWalkableTile(tileAt(sc, x, y)) || (l.free && block[y * sc.w + x])) continue;
+        if ((seen && !seen[y * sc.w + x]) || !lineOfSight(sc, c.x, c.y, x, y)) continue;
         cells.push({ x, y });
       }
-    return { ...l, cells };
+    aimed = { leap: l, rev: g.rev, cells };
+    return { cells, run: l.run };
   }
-  const k = l.kind === 'king' ? 'near' : pieceLeap(c);
-  return k ? { ...l, cells: leapCells(g, c, k) } : null;
+  const { id, kind } = l, k = kind === 'king' ? 'near' : pieceLeap(c);
+  return k ? { cells: leapCells(g, c, k), run: ({ x, y }) => send({ t: 'leap', id, x, y, kind }) } : null;
 }
 
 export function updateView(r: Renderer) {
@@ -227,6 +230,8 @@ export function updateView(r: Renderer) {
     for (const p of lp.cells) cost[p.y * sc.w + p.x] = 1;
     v.reach = cost; v.reachMax = 1; v.path = null; v.targetCell = null;
   }
+  const aim = u.leap?.kind === 'aim' && u.hoverCell && lp?.cells.some((p) => p.x === u.hoverCell!.x && p.y === u.hoverCell!.y) ? u.leap.area?.(u.hoverCell.x, u.hoverCell.y) : undefined;
+  v.zones = [...(g.zones ?? []).filter((z) => z.sceneId === g.activeSceneId).map((z) => ({ cells: z.cells, tint: zoneTint(z.spell, z.type) })), ...(aim ? [{ cells: aim, tint: 7 }] : [])];
   // névoa de guerra: jogador vê só o que o personagem ativo vê; mestre vê tudo (com a luz marcada)
   applyVision(r);
   // câmera: jogador segue o próprio personagem; mestre tem câmera livre
@@ -251,8 +256,7 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
   if (kind === 'move') {
     const h = u.hoverCell;
     if ((h?.x ?? -1) !== (p.cell?.x ?? -1) || (h?.y ?? -1) !== (p.cell?.y ?? -1)) {
-      ui.set({ hoverCell: p.cell });
-      updateView(r);
+      ui.set({ hoverCell: p.cell }); // a tela já redesenha o chão a cada mudança da interface
     }
     if (painting && p.cell && isDm && u.tool === 'paint') paintAt(p.cell.x, p.cell.y);
     return;
@@ -289,10 +293,9 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
   const lp = leapTargets(g);
   if (lp) {
     if (lp.cells.some((q) => q.x === x && q.y === y)) {
-      if (lp.kind === 'spell') send({ t: 'cast', id: lp.id, spell: lp.spell!, level: lp.level || undefined, cell: { x, y } });
-      else send({ t: 'leap', id: lp.id, x, y, kind: lp.kind });
+      lp.run({ x, y });
       ui.set({ leap: null });
-    } else events.emit({ k: 'toast', to: 'all', text: `Escolha uma das casas destacadas (Esc cancela ${lp.kind === 'spell' ? 'a magia' : 'o salto'}).`, tone: 'info' });
+    } else events.emit({ k: 'toast', to: 'all', text: `Escolha uma das casas destacadas (Esc cancela).`, tone: 'info' });
     updateView(r);
     return;
   }

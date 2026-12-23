@@ -3,6 +3,7 @@ import type { CSSProperties, MouseEvent } from 'react';
 // Peças da interface desenhadas pelo dono (src/assets/hud): moldura do HUD, abas em placa,
 // botões pequenos de fechar e voltar e os ícones redondos.
 const IMG = import.meta.glob('../assets/hud/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+export const HUD_IMAGES = Object.values(IMG);
 export const HUD_ART = (name: string) => IMG[`../assets/hud/${name}.webp`];
 
 interface Props {
@@ -31,7 +32,3 @@ export function BackBtn({ onClick, title = 'voltar', className = '', disabled, s
   );
 }
 
-/** Ícone redondo (ataque, magias, inventário, fechar) para listas e menus. */
-export function RoundIcon({ name, className = '' }: { name: 'ataque' | 'magias' | 'inventario' | 'fechar'; className?: string }) {
-  return <img className={`art-round ${className}`} src={HUD_ART('redondo_' + name)} alt="" draggable={false} />;
-}

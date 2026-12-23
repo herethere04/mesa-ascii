@@ -20,11 +20,6 @@ function makeScene(id: string, name: string, w: number, h: number, fill: TileCod
   return { id, name, w, h, tiles: fill.repeat(w * h), props: [], ambient, weather: 'clear', spawn: { x: 2, y: 2 } };
 }
 
-function setT(s: SceneData, x: number, y: number, t: TileCode) {
-  if (x < 0 || y < 0 || x >= s.w || y >= s.h) return;
-  s.tiles = s.tiles.slice(0, y * s.w + x) + t + s.tiles.slice(y * s.w + x + 1);
-}
-
 function prop(s: SceneData, kind: PropKind, x: number, y: number, rand: () => number, scale?: number) {
   const p: Prop = { id: newUid('p'), kind, x, y, rot: rand() * Math.PI * 2, scale: scale ?? 0.85 + rand() * 0.35 };
   s.props.push(p);

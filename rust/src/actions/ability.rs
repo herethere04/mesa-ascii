@@ -222,15 +222,16 @@ fn decide(v: &V, dm: bool) -> V {
             let face = value(&v["face"]);
             let b = value(&v["stealth"]);
             let total = face + b;
+            // o texto e os dados já vêm com vantagem, condições e magias
+            let text = v["text"].as_str().unwrap_or_default();
             out["secret"] =
-                format!("{who} tenta se esconder{how}: Furtividade {face}{b:+} = {total}.").into();
+                format!("{who} tenta se esconder{how}: Furtividade {text} = {total}.").into();
             if v["to"] != "dm" {
                 out["copy"] =
                     format!("[mestre] {who} tenta se esconder: Furtividade {total}.").into();
             }
             out["event"] = object! {k:"dice",to:v["to"].clone(),who:who,id:id,label:"Furtividade (Esconder)",
-            value:total,detail:format!("d20 {face} {b:+}"),mod:b,
-            faces:json::array![object!{sides:20,value:face,dropped:false}]};
+            value:total,detail:format!("d20 {text}"),mod:b,faces:v["faces"].clone()};
             return out;
         }
         _ => {

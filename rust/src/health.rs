@@ -45,7 +45,8 @@ fn incoming(hp: f64, temp: f64, amount: f64) -> [f64; 5] {
         0.
     };
     let rest = amount - absorbed;
-    let dc = (rest / 2.).floor().max(10.);
+    // PV temporários também contam como dano sofrido no teste de concentração
+    let dc = (amount / 2.).floor().max(10.);
     [(hp - rest).max(0.), temp - absorbed, absorbed, rest, dc]
 }
 
@@ -67,17 +68,6 @@ pub extern "C" fn fallen(hp: f64, npc: bool, lethal: bool) -> u32 {
         2
     } else {
         1
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn save_damage(damage: f64, passed: bool, half: bool) -> f64 {
-    if !passed {
-        damage
-    } else if half {
-        (damage / 2.).floor()
-    } else {
-        0.
     }
 }
 
@@ -138,7 +128,7 @@ mod tests {
     #[test]
     fn temporary_health_before_concentration() {
         assert_eq!(incoming(8., 10., 5.), [8., 5., 5., 0., 10.]);
-        assert_eq!(incoming(40., 2., 27.), [15., 0., 2., 25., 12.]);
+        assert_eq!(incoming(40., 2., 27.), [15., 0., 2., 25., 13.]);
         assert_eq!(fallen(0., true, false), 1);
         assert_eq!(fallen(0., true, true), 2);
     }
@@ -150,7 +140,6 @@ mod tests {
             defended_damage(7., defense(false, true, true, true, true, true)),
             3.
         );
-        assert_eq!(save_damage(17., true, true), 8.);
         assert_eq!(mist_level(19., 6.), 6.);
         assert!(mist_level(20., 4.).is_nan());
     }

@@ -105,9 +105,10 @@ export function MonsterEditor({ initial, onSave, onCancel }: { initial: MonsterD
               <Field label="CA"><input type="number" min={1} max={30} value={m.ac} onChange={(e) => patch({ ac: +e.target.value || 10 })} /></Field>
               <Field label="Origem da CA"><input value={m.acNote ?? ''} placeholder="armadura natural" onChange={(e) => patch({ acNote: e.target.value || undefined })} /></Field>
               <Field label={`PV (média ${hpAvg})`}><input value={m.hp} onChange={(e) => patch({ hp: e.target.value.replace(/\s/g, '') })} /></Field>
-              <Field label={`Dados de vida (d${SIZE_DIE[m.size]})`}>
+              {/* div: num label, clicar no texto apertaria o primeiro botão */}
+              <div className="me-field"><span>{`Dados de vida (d${SIZE_DIE[m.size]})`}</span>
                 <span className="pb"><button onClick={() => setDice(nDice - 1)}>−</button><b>{nDice}</b><button onClick={() => setDice(nDice + 1)}>+</button></span>
-              </Field>
+              </div>
             </div>
             <div className="me-grid">
               {(['walk', 'fly', 'swim', 'climb', 'burrow'] as const).map((k) => (

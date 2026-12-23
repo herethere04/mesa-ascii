@@ -139,7 +139,7 @@ export const MONSTERS_A: MonsterDef[] = [
     ],
     look: { body: 'goblin', skin: '#6b7d3a', hair: '#1f1a12', scale: 0.75 },
     equip: { mainHand: 'scimitar', chest: 'leather', offHand: 'shield' },
-    loot: [['arrows', 30, 6], ['bone_dice', 15, 1], ['key_rusty', 10, 1], ['shortbow', 10, 1]], gold: [0, 6],
+    loot: [['arrows', 30, 1], ['bone_dice', 15, 1], ['key_rusty', 10, 1], ['shortbow', 10, 1]], gold: [0, 6],
     names: NOMES_GOBLINS,
   },
   // ------------------------------------------------------------------ ND 1/2
@@ -176,7 +176,7 @@ export const MONSTERS_A: MonsterDef[] = [
     ],
     look: { body: 'human', skin: '#b98f6c', hair: '#4a3020', scale: 1 },
     equip: { mainHand: 'longbow', chest: 'leather', head: 'hood', feet: 'boots' },
-    loot: [['arrows', 50, 10], ['map_scrap', 30, 1], ['rope', 30, 1], ['ration', 50, 2]], gold: [1, 10],
+    loot: [['arrows', 50, 1], ['map_scrap', 30, 1], ['rope', 30, 1], ['ration', 50, 2]], gold: [1, 10],
     names: ['Lia Passo-Leve', 'Tomé', 'Rúbia', 'Hugo Rastro', 'Selma'], hostile: false,
   },
   {
@@ -192,7 +192,7 @@ export const MONSTERS_A: MonsterDef[] = [
     ],
     look: { body: 'orc', skin: '#9a4a2a', hair: '#1f140e', scale: 1 },
     equip: { mainHand: 'longsword', chest: 'chain_mail', offHand: 'shield', head: 'helm' },
-    loot: [['arrows', 30, 8], ['ration', 30, 1], ['longsword', 10, 1]], gold: [1, 12],
+    loot: [['arrows', 30, 1], ['ration', 30, 1], ['longsword', 10, 1]], gold: [1, 12],
     names: ['Kargath', 'Druul', 'Vorska', 'Maghur', 'Tzak'],
   },
   {
@@ -226,7 +226,7 @@ export const MONSTERS_A: MonsterDef[] = [
     ],
     look: { body: 'orc', skin: '#8a7448', hair: '#3d2f1e', scale: 1.1 },
     equip: { mainHand: 'spear', chest: 'hide', offHand: 'shield' },
-    loot: [['arrows', 25, 6], ['bone_dice', 15, 1]], gold: [0, 8],
+    loot: [['arrows', 25, 1], ['bone_dice', 15, 1]], gold: [0, 8],
     names: ['Yeenk', 'Grah', 'Kruul', 'Hyrra'],
   },
   {

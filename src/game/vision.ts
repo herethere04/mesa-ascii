@@ -1,6 +1,8 @@
 import { core, numbers } from '../rust/core';
-import type { Creature, GameState, SceneData } from './types';
+import type { Creature, Effect, GameState, SceneData } from './types';
+import { activeWorn } from './sintonia';
 import { dist, tileAt } from './grid';
+import { sightScene, solidCells, veilAt, zoneLights } from './zonas';
 
 // Luz e visão (Livro do Jogador, cap. 8 "Luz e Visão"):
 // - iluminação: luz plena, penumbra (área de escuridão leve: desvantagem em Percepção pela visão)
@@ -80,6 +82,13 @@ export function parseSenses(text?: string): Senses {
 const BODY_DARKVISION: Record<string, number> = { elf: 60, dwarf: 60, goblin: 60, orc: 60, skeleton: 60, spider: 60 };
 
 export function sensesOf(c: Creature): Senses {
+  const own = ownSenses(c), fx: { senses?: Effect['senses'] }[] = [...(c.effects ?? []), ...activeWorn(c)].filter((e) => e.senses);
+  if (!fx.length) return own;
+  const best = (k: 'darkvision' | 'truesight') => Math.max(own[k] ?? 0, ...fx.map((e) => e.senses![k] ?? 0)) || undefined;
+  return { ...own, darkvision: best('darkvision'), truesight: best('truesight') };
+}
+
+function ownSenses(c: Creature): Senses {
   if (c.senses) return c.senses;
   if (c.stat) return parseSenses(c.stat.senses);
   const dv = BODY_DARKVISION[c.look.body];
@@ -131,6 +140,12 @@ export function lineOfSight(sc: SceneData, ax: number, ay: number, bx: number, b
   return true;
 }
 
+/** Luz que a criatura carrega: fonte acesa, item que brilha ou magia (vale a mais forte). */
+export function carriedLight(c: Creature): { bright: number; dim: number } | null {
+  const all = [c.light && LIGHT_SOURCES[c.light], ...activeWorn(c).map((d) => d.glow), ...(c.effects ?? []).map((e) => e.glow)].filter((l) => !!l);
+  return all.reduce<{ bright: number; dim: number } | null>((a, l) => (!a || l.bright > a.bright ? l : a), null);
+}
+
 /** Fontes de luz ativas na cena: objetos do cenário e criaturas com luz acesa. */
 export function lightsIn(state: GameState, sceneId: string): { x: number; y: number; bright: number; dim: number }[] {
   const sc = state.scenes[sceneId];
@@ -141,16 +156,17 @@ export function lightsIn(state: GameState, sceneId: string): { x: number; y: num
     if (l) out.push({ x: p.x, y: p.y, ...l });
   }
   for (const c of Object.values(state.creatures)) {
-    if (c.sceneId !== sceneId || c.dead || !c.light) continue;
-    const l = LIGHT_SOURCES[c.light];
+    if (c.sceneId !== sceneId || c.dead) continue;
+    const l = carriedLight(c);
     if (l) out.push({ x: c.x, y: c.y, bright: l.bright, dim: l.dim });
   }
+  out.push(...zoneLights(state, sceneId));
   return out;
 }
 
 /** Nível de luz de cada quadrado (0 escuridão, 1 penumbra, 2 luz plena). */
 export function lightGrid(state: GameState, sceneId: string): Uint8Array {
-  const sc = state.scenes[sceneId];
+  const sc = sightScene(state, sceneId);
   const g = new Uint8Array(sc.w * sc.h).fill(ambientLight(sc));
   if (ambientLight(sc) === BRIGHT) return g;
   if (core) {
@@ -185,7 +201,25 @@ const blind = (c: Creature) => c.conditions.includes('cego') || c.conditions.inc
  * 0 nada, 1 só em tons de cinza (visão no escuro na escuridão), 2 penumbra, 3 normal.
  */
 export function visionGrid(state: GameState, viewer: Creature, light = lightGrid(state, viewer.sceneId)): Uint8Array {
-  const sc = state.scenes[viewer.sceneId];
+  const out = plainVision(state, viewer, light);
+  // névoa e escuridão mágica: ninguém vê o que está dentro, e quem está dentro não vê nada
+  if (!state.zones?.length) return out;
+  const w = state.scenes[viewer.sceneId].w, s = sensesOf(viewer), inside = blinding(state, viewer, viewer.x, viewer.y, s);
+  for (let i = 0; i < out.length; i++) {
+    const x = i % w, y = Math.floor(i / w), d = dist(viewer.x, viewer.y, x, y) * 5;
+    if (d && !(s.blindsight && d <= s.blindsight) && (inside || blinding(state, viewer, x, y, s))) out[i] = SEEN_NONE;
+  }
+  return out;
+}
+
+/** A névoa ou a escuridão mágica desta casa cega o observador? */
+function blinding(state: GameState, viewer: Creature, x: number, y: number, s: Senses): boolean {
+  const v = veilAt(state, viewer.sceneId, x, y);
+  return v === 'fog' || (v === 'dark' && !(s.truesight && dist(viewer.x, viewer.y, x, y) * 5 <= s.truesight) && !viewer.invocations?.includes('Visão Diabólica'));
+}
+
+function plainVision(state: GameState, viewer: Creature, light: Uint8Array): Uint8Array {
+  const sc = sightScene(state, viewer.sceneId);
   const out = new Uint8Array(sc.w * sc.h);
   const s = sensesOf(viewer);
   const isBlind = blind(viewer);
@@ -220,12 +254,11 @@ export function visionGrid(state: GameState, viewer: Creature, light = lightGrid
 }
 
 /** Visão somada de várias criaturas (o grupo de um jogador). */
-export function partyVision(state: GameState, viewers: Creature[]): Uint8Array | null {
+export function partyVision(state: GameState, viewers: Creature[], light: Uint8Array): Uint8Array | null {
   const sceneId = state.activeSceneId;
   const sc = state.scenes[sceneId];
   const mine = viewers.filter((c) => c.sceneId === sceneId && !c.dead);
   if (!sc || !mine.length) return null;
-  const light = lightGrid(state, sceneId);
   const out = new Uint8Array(sc.w * sc.h);
   for (const c of mine) {
     const g = visionGrid(state, c, light);
@@ -238,15 +271,16 @@ export function partyVision(state: GameState, viewers: Creature[]): Uint8Array |
 export function canSee(state: GameState, a: Creature, b: Creature, light?: Uint8Array, tremor = true): boolean {
   if (a.sceneId !== b.sceneId) return false;
   if (a.id === b.id) return true;
-  const sc = state.scenes[a.sceneId];
-  if (!sc) return false;
+  if (!state.scenes[a.sceneId]) return false;
+  const sc = sightScene(state, a.sceneId);
   const s = sensesOf(a);
   const d = dist(a.x, a.y, b.x, b.y) * 5;
   if (d > 0 && !lineOfSight(sc, a.x, a.y, b.x, b.y)) return tremor && !!s.tremorsense && d <= s.tremorsense;
   if (s.blindsight && d <= s.blindsight) return true;
   if (tremor && s.tremorsense && d <= s.tremorsense) return true;
   if (blind(a)) return false;
-  if (b.conditions.includes('invisível') && !(s.truesight && d <= s.truesight)) return false;
+  if (d > 0 && (blinding(state, a, a.x, a.y, s) || blinding(state, a, b.x, b.y, s))) return false;
+  if (b.conditions.includes('invisível') && !(s.truesight && d <= s.truesight) && !a.effects?.some((e) => e.spell === 'see_invisibility') && !b.conditions.includes('contornado')) return false;
   const lv = (light ?? lightGrid(state, a.sceneId))[b.y * sc.w + b.x];
   if (lv !== DARK) return true;
   return (!!s.darkvision && d <= s.darkvision) || (!!s.truesight && d <= s.truesight);
@@ -306,8 +340,8 @@ function trace(cells: Uint8Array, w: number, a: Creature, b: Creature): number {
 
 // Uma grade por seleção de alvos. A autoridade recalcula no momento da ação.
 export function rangedField(state: GameState, a: Creature): (b: Creature) => Lane {
-  const sc = state.scenes[a.sceneId];
-  if (!sc) return () => 'blocked';
+  if (!state.scenes[a.sceneId]) return () => 'blocked';
+  const sc = sightScene(state, a.sceneId);
   const { w, h } = sc;
   const inside = ({ x, y }: { x: number; y: number }) =>
     Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < w && y < h;
@@ -316,6 +350,7 @@ export function rangedField(state: GameState, a: Creature): (b: Creature) => Lan
   const cells = new Uint8Array(w * h);
   for (let i = 0; i < cells.length; i++) cells[i] = Number(sc.tiles[i] === '#' || sc.tiles[i] === ' ');
   for (const p of sc.props) if (solid.has(p.kind) && inside(p)) cells[p.y * w + p.x] = 1;
+  for (const i of solidCells(state, a.sceneId)) cells[i] = 1;
   for (const c of Object.values(state.creatures)) {
     if (c.sceneId === a.sceneId && !c.dead && inside(c)) cells[c.y * w + c.x] ||= 2;
   }

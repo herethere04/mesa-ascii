@@ -38,6 +38,8 @@ export interface Subrace {
   spells?: { level: number; spell: string; ability: Ability }[];
   /** Escolhe um talento no 1º nível (humano variante). */
   feat?: boolean;
+  /** Resistências a dano da sub-raça. */
+  resist?: string[];
   /** Draconato: tipo de dano da ancestralidade e forma do sopro. */
   breath?: { damageType: string; area: string; save: Ability };
 }

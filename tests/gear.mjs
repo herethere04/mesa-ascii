@@ -53,7 +53,8 @@ export function checkGear(engine,instance,arena) {
       intent('attuneDone',{},true,dm,60000),bind('attune','ring_fire_res',false),
       bind('unattune','ring_fire_res'),intent('attuneDone',{},true,dm,60000),
       bind('unattune','ring_fire_res',false),bind('attune','dagger',false),
-      bind('useItem','pot'),bind('useItem','ration'),bind('useItem','boots',false),
+      // caído: só o mestre dá a poção; depois de acordar, usa sozinho
+      bind('useItem','pot',false),intent('useItem',{itemUid:'pot'},true,dm),bind('useItem','ration'),bind('useItem','boots',false),
       bind('useItem','absent',false),bind('dropItem','absent',false),
     ]);
     const great = structuredClone(s);
@@ -76,6 +77,7 @@ export function checkGear(engine,instance,arena) {
     for (const potion of ['action','bonus']) {
       const fight=structuredClone(s);
       fight.rules.potion=potion;
+      fight.creatures[id].conditions=[];
       fight.combat={round:1,order:[a,t].map(o=>({creatureId:o.id,initiative:8,roll:7})),turn:0,
         actionUsed:false,bonusUsed:false,attacksLeft:2,movedSquares:0};
       replay(fight,[equip('boots',undefined,false),equip('dagger'),equip('shield'),equip('greatsword',undefined,false),

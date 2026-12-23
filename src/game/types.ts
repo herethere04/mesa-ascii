@@ -38,10 +38,11 @@ export interface ItemDef {
   damageType?: string;
   /** Empunhar exige os dois espaços de mão vazios, sem troca automática. */
   requiresFreeHands?: boolean;
-  props?: ('finesse' | 'light' | 'heavy' | 'twoHanded' | 'ranged' | 'thrown' | 'reach' | 'versatile')[];
+  props?: ('finesse' | 'light' | 'heavy' | 'twoHanded' | 'ranged' | 'thrown' | 'reach' | 'versatile' | 'loading')[];
   range?: number; // em quadrados (alcance normal)
   // armaduras
-  armor?: { base: number; dexMax: number | null; kind: 'light' | 'medium' | 'heavy' | 'shield' };
+  armor?: { base: number; dexMax: number | null; kind: 'light' | 'medium' | 'heavy' | 'shield';
+    /** Desvantagem em Furtividade; Força mínima para não perder 3 m. */ noisy?: true; str?: number };
   // itens mágicos
   /** +N para acertar e no dano (armas) ou na CA (armaduras e escudos). */
   bonus?: number;
@@ -60,6 +61,9 @@ export interface ItemDef {
   setScore?: Partial<Abilities>;
   /** Resistência a tipos de dano enquanto vestido. */
   resist?: string[];
+  /** Luz própria (plena e penumbra, em pés) e sentidos que o item dá. */
+  glow?: { bright: number; dim: number };
+  senses?: { darkvision?: number };
   /** Efeito que o mestre narra (não calculado pelo jogo), mostrado no cartão do item. */
   power?: string;
   /** Prateada: vence a resistência de licantropos e afins. */
@@ -161,12 +165,38 @@ export interface Creature {
   styles?: string[];
   /** Proficiências com armas da ficha ("armas simples", "espadas curtas"...). Sem a lista, vale proficiente em tudo. */
   weaponProfs?: string[];
+  /** Proficiências com armaduras e escudos (mesma regra: sem a lista, sabe usar todas). */
+  armorProfs?: string[];
+  /** Invocações místicas da ficha (Explosão Agonizante). */
+  invocations?: string[];
   /** Talentos da ficha (ids de FEAT: dual_wielder...). */
   feats?: string[];
+  /** Escolhas de classe da ficha: manobras, metamágicas, presa do caçador, totem... (nomes das opções). */
+  traits?: string[];
+  /** Dano do sopro e da ancestralidade do draconato e do feiticeiro dracônico. */
+  breath?: { damageType: string; area: string; save: 'dex' | 'con' };
+  dragon?: string;
+  /** Magias pagas com pontos de chi (Artes Sombrias, Quatro Elementos): id → custo. */
+  kiSpells?: Record<string, number>;
+  /** Magias à vontade (invocações, Dominar Magia) e as que gastam espaço só uma vez por descanso longo. */
+  atWill?: string[];
+  daily?: string[];
+  /** Habilidades automáticas que o jogador ligou ou desligou (ver AUTO em poderes.ts). */
+  auto?: Record<string, boolean>;
+  /** PV máximos tirados pela exaustão de nível 4 (voltam quando ela baixa). */
+  worn?: number;
+  /** PV máximos drenados por monstros: voltam no descanso longo. */
+  drained?: number;
+  /** Forma assumida (Forma Selvagem, Metamorfose): o que volta quando ela acaba. */
+  form?: { spell: string; name: string; saved: Partial<Creature> };
+  /** Criatura invocada: some com a magia de quem a chamou. */
+  summon?: { by: string; spell: string; conc?: boolean };
   /** Usos gastos de recursos que voltam no descanso (ex.: secondWind). */
   used?: Record<string, number>;
   /** Magia de concentração ativa (id). */
   concentration?: string;
+  /** Finais de turno próprios até a magia de concentração acabar sozinha (durações em rodadas e minutos). */
+  concEnds?: number;
   /** Efeitos ativos na criatura (Escudo da Fé +2 CA, Bênção, marca do Raio Guiador...). */
   effects?: Effect[];
   /** Salvaguardas contra a morte enquanto está caído a 0 PV (só vale com hp ≤ 0 e inconsciente). */
@@ -241,6 +271,75 @@ export interface Effect {
   bonusDisengage?: boolean;
   /** Dano extra no primeiro acerto de cada turno da criatura (Bispo 1d4, Rainha 1d6). */
   firstHit?: string;
+  /** Vantagem no próximo ataque da própria criatura (Ajudar, Finta): gasta o efeito. */
+  nextAdv?: boolean;
+  /** Vantagem só contra esta criatura (Voto de Inimizade, Proteção Entrópica). */
+  advOn?: string;
+  /** Todos os ataques da criatura têm vantagem (true) ou só os corpo a corpo de Força (Ataque Descuidado). */
+  strikes?: 'all' | 'reckless';
+  /** Ataques contra a criatura têm vantagem enquanto durar. */
+  open?: boolean;
+  /** Bônus fixo nos ataques com arma (Arma Sagrada). */
+  toHit?: number;
+  /** Dado que se soma sozinho a um ataque ou resistência que falharia (Inspiração de Bardo, Orientação). */
+  boost?: number;
+  /** Só serve para resistências (Resistência) ou só para testes de atributo (Orientação). */
+  boostFor?: 'save' | 'check';
+  /** Vantagem em resistências: atributos, ou 'all' / 'magic' / condições ("enfeitiçado"). */
+  saveAdv?: string[];
+  /** Desvantagem em resistências contra magias de `by` (ou em todas). */
+  saveDis?: boolean | 'all';
+  /** Dado somado (ou tirado) do dano das armas: Aumentar/Reduzir. */
+  weaponDie?: string;
+  /** Imune a estas condições enquanto durar. */
+  immune?: string[];
+  /** Próximo d20 da criatura sai com este valor (Prodígio). */
+  fixed?: number;
+  /** Quem acerta a criatura corpo a corpo sofre este dano (Escudo de Fogo). */
+  thorns?: { dice: string; type: string; ranged?: boolean };
+  /** Os PV não sobem com cura (Toque Arrepiante). */
+  noHeal?: boolean;
+  /** Fúria: frenesi ligado; `fed` = atacou ou sofreu dano desde o último turno. */
+  frenzy?: boolean;
+  fed?: boolean;
+  /** Cura no começo do turno (Regeneração, Aura de Vitalidade). */
+  regen?: number;
+  /** Magia que se repete todo turno sem gastar espaço (ação ou ação bônus). */
+  again?: 'action' | 'bonus';
+  /** Imagens restantes, PV do escudo e afins. */
+  left?: number;
+  /** Falhas somadas no teste repetido (Carne para Pedra). */
+  fails?: number;
+  /** Sentidos que o efeito dá (Visão no Escuro, Visão Verdadeira), em pés. */
+  senses?: { darkvision?: number; truesight?: number };
+  /** A criatura ilumina em volta (pés). */
+  glow?: { bright: number; dim: number };
+  /** CD para escapar com um teste de Força ou Destreza (usa a ação). */
+  escape?: number;
+  /** Alvo ligado a este efeito (Raio de Bruxa). */
+  on?: string;
+  /** Bônus fixo nas resistências. */
+  saveUp?: number;
+  /** Desvantagem nas resistências deste atributo (Rogar Maldição). */
+  saveDisOn?: Ability;
+  /** Vantagem ou desvantagem em testes de atributo e perícia (atributos ou 'all'). */
+  checkAdv?: string[];
+  checkDis?: string[];
+  /** Vulnerável a todo dano (Podridão da Carne). */
+  weak?: boolean;
+  /** Imune a estes tipos de dano. */
+  proof?: string[];
+  /** Não ataca nem conjura (Forma Gasosa, Etéreo). */
+  harmless?: boolean;
+  /** Não conjura (Enfraquecer o Intelecto). */
+  mute?: boolean;
+  /** Rogar Maldição: desvantagem contra quem amaldiçoou, perder o turno ou +1d8 necrótico. */
+  cursed?: 'attack' | 'act' | 'harm';
+  /** Tipo de dano escolhido (Arma Elemental). */
+  type?: string;
+  /** Teste repetido que só decide na 3ª falha ou no 3º sucesso; `cond`: no que vira. */
+  tally?: { cond: string; name?: string; fx?: Partial<Effect> };
+  passes?: number;
   /** Vantagem no primeiro ataque de cada turno (especial do Bispo). */
   firstAdv?: boolean;
   /** Desvantagem no próximo ataque (gasta o efeito). */
@@ -265,6 +364,12 @@ export interface Effect {
   /** Salto especial disponível: em L (Cavalo) ou até 3 m (Rainha). */
   jump?: 'knight' | 'near';
   jumped?: boolean;
+  /** Nível do espaço usado na magia (dano extra, Arma Mágica) ou o valor que ela guarda (Heroísmo: PV por turno). */
+  lvl?: number;
+  /** Teste repetido no turno da própria criatura (fim, ou começo com `start`): passar encerra o efeito; falhar causa `dmg`. */
+  retry?: { ab?: Ability; dc: number; dmg?: string; type?: string; start?: boolean; unseen?: boolean };
+  /** Sofrer dano encerra o efeito ('end') ou dá um novo teste. */
+  onHit?: 'end' | { ab: Ability; dc: number; adv?: boolean };
 }
 
 export type TileCode = 'g' | 'd' | 's' | 'w' | '#' | 'b' | ' ';
@@ -320,6 +425,35 @@ export interface Combatant {
   reactionUsed?: boolean;
 }
 
+/** Área de magia que continua no mapa. */
+export interface Zone {
+  id: string;
+  /** Magia (a regra está em ZONES) e quem a mantém. */
+  spell: string;
+  name: string;
+  by: string;
+  sceneId: string;
+  x: number;
+  y: number;
+  /** Casas ocupadas (y × largura + x). */
+  cells: number[];
+  lvl: number;
+  conc?: boolean;
+  follow?: boolean;
+  /** Fins de turno do conjurador que ainda dura. */
+  ends?: number;
+  dc: number;
+  dice?: string;
+  type?: string;
+  save?: Ability;
+  /** Metade do dano para quem passa. */
+  half?: boolean;
+  /** Vezes que ainda age (Guardião da Fé, Glifo). */
+  left?: number;
+  /** Último turno em que cada criatura já sofreu a área ("rodada:turno"). */
+  done?: Record<string, string>;
+}
+
 export interface CombatState {
   round: number;
   turn: number; // índice em order
@@ -344,6 +478,12 @@ export interface CombatState {
   firstHitDone?: boolean;
   /** Mestre de Armas Grandes: crítico ou derrubada liberou um ataque como ação bônus. */
   cleave?: boolean;
+  /** O que já foi feito neste turno: ataques extras, conjurações, efeitos de uma vez por turno. */
+  did?: Record<string, number>;
+  /** Último alvo atacado neste turno (Destruidor de Hordas). */
+  lastTarget?: string;
+  /** Quem já usou o Ataque Furtivo no turno atual. */
+  sneak?: string[];
 }
 
 export interface Rules {
@@ -419,6 +559,8 @@ export interface GameState {
   /** Movimento liberado pelo mestre fora de combate, por criatura. */
   canMove: Record<string, boolean>;
   combat: CombatState | null;
+  /** Magias que ficam no mapa (névoa, teias, muralhas): ver zonas.ts. A lista é trocada, nunca mexida por dentro. */
+  zones?: Zone[];
   log: LogEntry[];
   decisions: Decision[];
   nextLogId: number;
@@ -426,11 +568,15 @@ export interface GameState {
 
 /** Ações que jogadores e mestre pedem ao anfitrião (o mestre). */
 /** Com o que atacar: mão direita, esquerda, arremessar a arma da direita ou o ataque N do bloco. */
-export type AttackKey = 'main' | 'off' | 'thrown' | 'bite' | number;
+export type AttackKey = 'main' | 'off' | 'thrown' | 'bite' | 'fist' | 'butt' | number;
 
 export type Intent =
   | { t: 'move'; id: string; x: number; y: number; force?: boolean }
-  | { t: 'attack'; id: string; target: string; weapon?: AttackKey; reaction?: boolean; empower?: 'heal' | 'boost'; /** Destruição Divina: nível do espaço gasto se acertar. */ smite?: number; /** Mestre de Armas Grandes: −5/+10. */ power?: boolean; /** Ataque bônus do Mestre de Armas Grandes. */ cleave?: boolean }
+  | { t: 'attack'; id: string; target: string; weapon?: AttackKey; reaction?: boolean; empower?: 'heal' | 'boost'; /** Destruição Divina: nível do espaço gasto se acertar. */ smite?: number; /** Mestre de Armas Grandes: −5/+10. */ power?: boolean; /** Ataque bônus do Mestre de Armas Grandes. */ cleave?: boolean;
+      /** Ataque fora da ação de Ataque: ver EXTRAS em poderes.ts. */ extra?: string;
+      /** Ataque Descuidado, Ataque Atordoante, Palma Vibrante e Lançar no Inferno. */ reckless?: boolean; stun?: boolean; palm?: boolean; hurl?: boolean;
+      /** Manobra do Mestre de Batalha usada se acertar. */ maneuver?: string;
+      /** Só o motor: ataque que não gasta ação nem reação. */ free?: boolean }
   | { t: 'steal'; id: string; target: string; itemUid: string | 'random' }
   | { t: 'openContainer'; id: string; container: string }
   | { t: 'takeFromContainer'; id: string; container: string; itemUid: string | 'gold' | 'all' }
@@ -440,7 +586,12 @@ export type Intent =
   | { t: 'attuneCancel'; id: string }
   | { t: 'attuneDone'; id: string }
   | { t: 'swapHands'; id: string }
-  | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number; cell?: { x: number; y: number } }
+  | { t: 'cast'; id: string; spell: string; targets?: string[]; level?: number; cell?: { x: number; y: number };
+      /** Repetir uma magia que continua (Raio Lunar, Arma Espiritual) sem gastar espaço. */ again?: boolean;
+      /** Metamágicas aplicadas. */ meta?: string[];
+      /** Variante escolhida: tipo de dano, maldição, atributo, criatura invocada ou forma. */ option?: string }
+  | { t: 'power'; id: string; power: string; targets?: string[]; option?: string; cell?: { x: number; y: number } }
+  | { t: 'auto'; id: string; auto: string; on: boolean }
   | { t: 'act'; id: string; act: 'dash' | 'disengage' | 'dodge' | 'hide' | 'secondWind' | 'dread' | 'aspect' | 'control'; bonus?: boolean; target?: string }
   | { t: 'promote'; id: string; target: string; piece: 'rook' | 'knight' | 'bishop' | 'queen'; special?: 'rook' | 'knight' | 'bishop'; checkmate?: boolean }
   | { t: 'unpromote'; id: string; target: string }
@@ -451,7 +602,8 @@ export type Intent =
   | { t: 'endTurn'; id: string }
   | { t: 'light'; id: string; source: LightId | null }
   | { t: 'chat'; text: string }
-  | { t: 'roll'; expr: string; label?: string; secret?: boolean }
+  | { t: 'roll'; expr: string; label?: string; secret?: boolean;
+      /** Teste da ficha: criatura e perícia/atributo (ou resistência); o motor junta condições e magias. */ creature?: string; check?: Skill | Ability; save?: Ability }
   // somente mestre
   | { t: 'dm.setCanMove'; id: string; allowed: boolean }
   | { t: 'dm.setCanMoveAll'; allowed: boolean }

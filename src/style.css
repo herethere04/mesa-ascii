@@ -18,6 +18,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 12px/1.45 var(--font); overflow: hidden; }
+/* `clip`: nem o foco do teclado consegue rolar a mesa para fora da tela */
+#root { overflow: clip; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button {
   background: transparent; border: 1px solid var(--line2); padding: 3px 8px; cursor: pointer; border-radius: 2px;
@@ -286,11 +288,6 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 
 .sheet { display: grid; grid-template-columns: 1.15fr 1fr 1.1fr; gap: 16px; }
 .sheet h2 { margin: 0; color: #fff; font-size: 18px; font-weight: normal; }
-.nameedit { font-size: 16px; width: 100%; color: #fff; }
-.bigstats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 10px 0 4px; }
-.bigstats > div { border: 1px solid var(--line2); padding: 4px; text-align: center; display: flex; flex-direction: column; }
-.bigstats b { color: #fff; font-size: 16px; }
-.bigstats span { color: var(--dim); font-size: 10px; }
 .abil { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin: 8px 0; }
 .ab { border: 1px solid var(--line); text-align: center; display: flex; flex-direction: column; padding: 3px 0; }
 .ab b { color: var(--gold); font-size: 14px; }
@@ -300,8 +297,6 @@ input.code { letter-spacing: 0.3em; color: var(--gold); text-transform: uppercas
 .skills > div:hover { background: rgba(255, 255, 255, 0.04); }
 .skills .prof { color: #fff; }
 .skills .prof span:first-child { color: var(--gold); }
-.dmedit { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
-.paperdoll { display: flex; flex-direction: column; gap: 3px; }
 .slot { display: flex; justify-content: space-between; border: 1px solid var(--line); padding: 4px 7px; cursor: default; }
 .slot.filled { border-color: var(--line2); cursor: pointer; }
 .slot.filled:hover { border-color: var(--gold); }
@@ -368,7 +363,7 @@ input, select, textarea { background: rgba(0, 0, 0, 0.55); border-color: #43352a
 
 .title { color: var(--gold); text-shadow: 0 0 14px rgba(160, 30, 20, 0.85), 0 0 2px #000; }
 .decision { background: linear-gradient(180deg, rgba(60, 10, 8, 0.95), rgba(25, 5, 4, 0.95)); border-color: #8a2a22; box-shadow: 0 0 24px rgba(122, 22, 18, 0.5); }
-.hpbar > div, .inittable .hpb span { background: linear-gradient(90deg, #6a0f0c, #c43a2e); }
+.hpbar > div { background: linear-gradient(90deg, #6a0f0c, #c43a2e); }
 .clabel { font-family: var(--serif); font-size: 11px; letter-spacing: 0.04em; color: #e6dac2; }
 .clabel.boss span { color: #e0503c; text-shadow: 0 0 8px rgba(160, 20, 10, 0.9), 0 0 2px #000; }
 .floater { font-family: var(--serif); }
@@ -532,9 +527,6 @@ textarea { width: 100%; resize: vertical; }
 .statblock .sb-h { margin-top: 10px; font-family: var(--serif); color: var(--gold); font-size: 16px; border-bottom: 1px solid var(--red); }
 .sb-abil { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; }
 .sb-abil div { display: flex; flex-direction: column; }
-.sb-details { margin-top: 8px; }
-.sb-details summary { cursor: pointer; color: var(--gold); }
-.sb-details .statblock { margin-top: 6px; font-size: 12px; }
 
 .mon-editor { display: flex; flex-direction: column; gap: 8px; }
 .mon-editor > .row .grow { flex: 1; }
@@ -573,12 +565,6 @@ textarea { width: 100%; resize: vertical; }
 .saves span { cursor: pointer; } .spells { margin: 4px 0; display: flex; flex-direction: column; gap: 2px; } .spells b { color: var(--gold); font-weight: normal; }
 
 /* luz e visão */
-.light-line { margin-top: 2px; }
-.light-line.lv0 { color: #8f9cc4; }
-.light-line.lv1 { color: #c9a86a; }
-.light-line.lv2 { color: var(--gold, #d4af37); }
-.senses-line { margin: 4px 0 6px; }
-.senses-line input { padding: 1px 4px; }
 
 /* ---------------------------------------------------------------- coluna da direita: iniciativa + registro */
 .rightcol { position: absolute; right: 8px; top: 36px; bottom: 150px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 4; pointer-events: none; }
@@ -597,8 +583,6 @@ textarea { width: 100%; resize: vertical; }
 .inittable td.n { color: var(--gold); font-weight: bold; font-size: 14px; text-align: center; }
 .inittable td.hp { width: 64px; text-align: right; }
 .inittable .hpnum { font-size: 11px; }
-.inittable .hpb { display: inline-block; width: 52px; height: 4px; background: rgba(255, 255, 255, 0.1); vertical-align: middle; }
-.inittable .hpb span { display: block; height: 100%; }
 .inittable .tie { color: #b9a37a; font-size: 10px; }
 .inittable tr.pc td.nm { color: var(--blue); }
 .inittable tr.hostile td.nm { color: #ff9a8a; }
@@ -615,11 +599,6 @@ textarea { width: 100%; resize: vertical; }
 .econ .used { color: #6a5a4c; text-decoration: line-through; }
 
 /* ---------------------------------------------------------------- painel do personagem */
-.hand { display: grid; grid-template-columns: 86px 1fr; column-gap: 8px; font-size: 12px; }
-.hand .hl { color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; padding-top: 1px; }
-.hand .hv { color: #e6dac2; }
-.hand .hv .ic { color: var(--gold); }
-.hand .hx { grid-column: 2; font-size: 10.5px; margin-top: -1px; }
 
 /* ---------------------------------------------------------------- palco dos dados */
 .dicestage { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); z-index: 16; min-width: 380px; max-width: 600px; padding: 16px 28px 18px; text-align: center; cursor: pointer; animation: stagepop 0.35s cubic-bezier(.2,1.3,.4,1); user-select: none;
@@ -782,8 +761,6 @@ textarea { width: 100%; resize: vertical; }
 .ab-up button { padding: 1px 5px; font-size: 11px; }
 .ab-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 2px 4px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .ab-head b { color: var(--gold); font-weight: normal; }
-.ab-note { color: var(--dim); padding: 1px 8px; font-size: 11.5px; }
-.ab-hand { margin-bottom: 4px; }
 button.wide { width: 100%; margin-top: 6px; }
 
 /* ---------------------------------------------------------------- painel do mestre: botões com opções ao lado */
@@ -1389,7 +1366,6 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
 .art-btn:hover:not(:disabled) { background: none; filter: brightness(1.25); transform: scale(1.06); }
 .art-btn:active:not(:disabled) { transform: scale(0.95); }
 .art-btn:disabled { opacity: 0.35; cursor: default; }
-.art-round { width: 22px; height: 22px; vertical-align: middle; object-fit: contain; }
 .art-btn.crumb-back { width: 24px; height: 24px; margin-right: 8px; }
 
 /* Destruição Divina: escolha do espaço na hora de mirar o golpe */

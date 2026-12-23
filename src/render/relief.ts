@@ -30,10 +30,12 @@ let heights = false;
 // `#define RELIEF`), em vez de só pular um ramo que o desenho por software paga do mesmo jeito.
 // Referências fracas: objetos de cena trocados sem dispose não ficam presos aqui.
 const mats = new Set<WeakRef<THREE.Material>>();
-const wantDefine = () => !!core && level > 0;
+// O define só muda em `syncRelief` (sob o véu): trocar no meio da partida recompilaria pisos e paredes
+// justamente quando os quadros já estão lentos. Até lá, o nível 0 desliga o relevo pelo uniforme.
+let defined = !!core && level > 0;
 function syncDefine(m: THREE.Material) {
   const d = (m.defines ??= {});
-  const on = wantDefine();
+  const on = defined;
   if (('RELIEF' in d) === on) return;
   if (on) d.RELIEF = ''; else delete d.RELIEF;
   m.needsUpdate = true;
@@ -46,7 +48,9 @@ export function trackRelief<M extends THREE.Material>(m: M): M {
   syncDefine(m);
   return m;
 }
-function syncAll() {
+/** Põe a variante do nível atual nos materiais; chame só com a cena coberta, antes de compilar. */
+export function syncRelief() {
+  defined = !!core && level > 0;
   for (const ref of mats) {
     const m = ref.deref();
     if (m) syncDefine(m); else mats.delete(ref);
@@ -54,7 +58,6 @@ function syncAll() {
 }
 
 function apply() {
-  syncAll();
   const r = reliefU.uRelief.value;
   if (!core || !heights) { r.x = 0; return; }
   numbers(6);
@@ -182,7 +185,7 @@ export function updateReliefLights(lights: THREE.PointLight[], sun: THREE.Direct
   const b = numbers(size);
   lights.forEach((l, i) => {
     l.getWorldPosition(tmp);
-    const on = l.visible && l.parent ? l.intensity : 0;
+    const on = l.parent ? l.intensity : 0; // `visible` é sempre falso (lightpool.ts)
     b[i * 5] = tmp.x; b[i * 5 + 1] = tmp.y; b[i * 5 + 2] = tmp.z; b[i * 5 + 3] = on; b[i * 5 + 4] = l.distance;
   });
   tmp.subVectors(sun.position, sun.target.position);

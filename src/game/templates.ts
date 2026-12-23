@@ -1,3 +1,5 @@
+import { effect, lv } from './poderes';
+import { skillExtra } from '../rust/powers';
 import type { Abilities, Creature, ItemInstance, Look, Skill, Slot } from './types';
 import { inst, newUid } from './items';
 import { rnd } from './dice';
@@ -193,7 +195,8 @@ export function armorClass(c: Creature): number {
   const off = c.equipment.offHand;
   let ac = 10 + dex;
   const a = chest ? ITEMS_ARMOR(chest.itemId) : undefined;
-  if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax)) + (magicActive(c, chest) ? ITEMS[chest!.itemId]?.bonus ?? 0 : 0);
+  if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax + +(a.kind === 'medium' && !!c.feats?.includes('medium_armor_master')))) + (magicActive(c, chest) ? ITEMS[chest!.itemId]?.bonus ?? 0 : 0);
+  else if (lv(c, 'sorcerer', 'draconic')) ac = Math.max(13 + dex, c.unarmored ? 10 + dex + mod(abilityScore(c, c.unarmored)) : 0);
   else if (c.unarmored) ac = 10 + dex + mod(abilityScore(c, c.unarmored));
   else if (c.className === 'Bárbaro') ac = 10 + dex + mod(abilityScore(c, 'con'));
   if (c.naturalAc && (!a || c.naturalAc > ac)) ac = c.naturalAc;
@@ -214,13 +217,16 @@ const ITEMS_ARMOR = (id: string) => ITEMS[id]?.armor;
 
 export function skillBonus(c: Creature, s: Skill): number {
   const p = c.expertise?.includes(s) ? c.prof * 2 : c.skills.includes(s) ? c.prof : 0;
-  return mod(abilityScore(c, SKILL_ABILITY[s])) + p;
+  const ab = SKILL_ABILITY[s], half = lv(c, 'fighter', 'champion') >= 7 && ['str', 'dex', 'con'].includes(ab) ? 2 : lv(c, 'bard') >= 2 ? 1 : 0;
+  return mod(abilityScore(c, ab)) + p + skillExtra(p > 0, c.prof, half, s === 'stealth' && !!effect(c, 'pass_without_trace'));
 }
 
 export function saveBonus(c: Creature, a: keyof Abilities): number {
-  return mod(abilityScore(c, a)) + (c.saves?.includes(a) ? c.prof : 0) + activeWorn(c).reduce((n, d) => n + (d.saveBonus ?? 0), 0);
+  return mod(abilityScore(c, a)) + (c.saves?.includes(a) ? c.prof : 0) + activeWorn(c).reduce((n, d) => n + (d.saveBonus ?? 0), 0)
+    // shortcut: a tendência não vai para a mesa; o mestre tira a estatueta de quem não for bom
+    + +c.inventory.some((i) => i.itemId === 'saint_statuette');
 }
 
 export function passivePerception(c: Creature): number {
-  return 10 + skillBonus(c, 'perception');
+  return 10 + skillBonus(c, 'perception') + (c.feats?.includes('observant') ? 5 : 0);
 }

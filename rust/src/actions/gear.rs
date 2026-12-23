@@ -303,6 +303,10 @@ fn decide(v: &V, dm: bool) -> V {
         }
         "dropItem" => object! {drop:true,message:format!("{name} largou {label} no chão.")},
         "useItem" => {
+            // caído ou sem ação não bebe sozinho: o mestre usa por ele (um aliado dá a poção)
+            if v["able"] != true {
+                return fail(&format!("{name} não pode usar itens agora."));
+            }
             let potion = d["type"] == "potion";
             if !potion && d["type"] != "food" {
                 return fail("Não dá para usar isso.");

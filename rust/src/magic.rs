@@ -1,4 +1,4 @@
-use crate::{board::buffer, session::transform};
+use crate::session::transform;
 use json::{object, JsonValue as V};
 
 fn meters(s: &str) -> Option<u32> {
@@ -37,25 +37,39 @@ fn target_count(desc: &str) -> u32 {
     1
 }
 
-fn extra_dice(higher: &str) -> Option<(u32, u32)> {
-    for (i, _) in higher.match_indices('+') {
-        let part = &higher[i + 1..];
-        let line = part.trim_start().split(['.', ';']).next()?;
-        if !line.contains("por nível acima") {
+/// Dados a mais do espaço maior: (quantidade, faces, a cada quantos níveis). O texto diz "+1d6 por nível
+/// acima do 3º", "+1d8 por nível do espaço acima do 1º" ou "a cada dois níveis do espaço acima do 2º".
+fn extra_dice(higher: &str) -> Option<(u32, u32, u32)> {
+    for sentence in higher.split(['.', ';']) {
+        let step = if sentence.contains("a cada dois níveis") {
+            2
+        } else if sentence.contains("por nível acima") || sentence.contains("por nível do espaço acima") {
+            1
+        } else {
             continue;
-        }
-        if let Some((n, rest)) = line.split_once('d') {
-            let faces = rest.split(|c: char| !c.is_ascii_digit()).next()?;
-            if let (Ok(n), Ok(f)) = (n.parse(), faces.parse()) {
-                return Some((n, f));
+        };
+        for word in sentence.split_whitespace() {
+            let Some((n, f)) = word.trim_start_matches('+').split_once('d') else { continue };
+            if let (Ok(n), Ok(f)) = (n.parse(), f.parse()) {
+                return Some((n, f, step));
             }
         }
     }
     None
 }
 
-fn scale(expr: &str, tier: u32, gain: Option<(u32, u32)>, levels: u32) -> String {
-    if tier == 1 && (gain.is_none() || levels == 0) {
+/// Cura fixa a mais por nível ("+10 PV por nível acima do 6º").
+fn extra_flat(higher: &str) -> u32 {
+    higher
+        .split_once(" pv por nível acima")
+        .and_then(|(head, _)| head.rsplit('+').next()?.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn scale(expr: &str, tier: u32, gain: Option<(u32, u32, u32)>, levels: u32) -> String {
+    let gain = gain.map(|(n, f, step)| (n * (levels / step), f));
+    let levels = gain.map_or(0, |(n, _)| n);
+    if tier == 1 && levels == 0 {
         return expr.into();
     }
     let mut pending = gain.filter(|_| levels > 0);
@@ -79,7 +93,7 @@ fn scale(expr: &str, tier: u32, gain: Option<(u32, u32)>, levels: u32) -> String
             }
             if let Some((extra, f)) = pending {
                 if face == f.to_string() {
-                    n += extra * levels;
+                    n += extra;
                     pending = None;
                 }
             }
@@ -91,7 +105,7 @@ fn scale(expr: &str, tier: u32, gain: Option<(u32, u32)>, levels: u32) -> String
         }
     }
     if let Some((extra, f)) = pending {
-        out.push_str(&format!("+{}d{f}", extra * levels));
+        out.push_str(&format!("+{extra}d{f}"));
     }
     out
 }
@@ -145,7 +159,7 @@ fn profile(v: &V) -> V {
                 "cone"
             } else if text.contains("linha") {
                 "line"
-            } else if text.contains("cubo") {
+            } else if text.contains("cubo") || text.contains("quadrado") {
                 "cube"
             } else {
                 "sphere"
@@ -169,7 +183,10 @@ fn profile(v: &V) -> V {
     let next = ["próximo", "seu próximo", "o próximo"]
         .iter()
         .any(|s| desc.starts_with(s));
-    let kind = if field("id") == "light" {
+    let id = field("id");
+    // pessoal, sem área e com resistência (Vidência, Detectar Pensamentos): quem testa é outra criatura, depois
+    let deferred = self_cast && area.is_null() && id != "contact_other_plane";
+    let kind = if id == "light" {
         "light"
     } else if tp.is_some() {
         "teleport"
@@ -179,14 +196,14 @@ fn profile(v: &V) -> V {
         "effect"
     } else if next {
         "utility"
-    } else if attack && !field("damage").is_empty() {
+    } else if attack {
         "attack"
-    } else if !field("save").is_empty() {
+    } else if v["auto"] == true {
+        "auto"
+    } else if !field("save").is_empty() && !deferred {
         "save"
     } else if !matches!(field("heal"), "" | "1") {
         "heal"
-    } else if !field("damage").is_empty() && !attack && v["auto"] == true {
-        "auto"
     } else {
         "utility"
     };
@@ -219,7 +236,8 @@ fn profile(v: &V) -> V {
         .find_map(|s| s.parse::<u32>().ok())
         .unwrap_or(1);
     let ttl = if duration.contains("rodada") {
-        Some(count)
+        // o turno em que se conjura não conta: "1 rodada" vai até o fim do próximo turno
+        Some(count + 1)
     } else if duration.contains("minuto") {
         Some(count * 10)
     } else {
@@ -227,15 +245,36 @@ fn profile(v: &V) -> V {
     };
     let higher = field("higher").to_lowercase();
     let extra = extra_dice(&higher);
+    let flat = extra_flat(&higher);
     let more = higher.split('+').skip(1).any(|t| {
-        t.trim_start().starts_with("1 alvo por nível")
-            || t.trim_start().starts_with("1 criatura por nível")
+        ["alvo", "criatura", "humanoide", "besta", "salto"]
+            .iter()
+            .any(|w| t.trim_start().starts_with(&format!("1 {w} por nível")))
     });
-    let base = target_count(&desc);
+    let base = match id {
+        "acid_splash" => 2,
+        // um alvo e até três saltos
+        "chain_lightning" => 4,
+        // quantas criaturas o conjurador quiser
+        "mass_heal" | "divine_word" | "compulsion" | "enthrall" => 99,
+        _ => target_count(&desc),
+    };
+    // raios separados, cada um com a própria jogada de ataque
+    let rays: Vec<u32> = (0u32..=9)
+        .map(|i| match id {
+            "eldritch_blast" => (i + 1).min(4),
+            "scorching_ray" => 3 + i.saturating_sub(level),
+            _ => 1,
+        })
+        .collect();
     let targets: Vec<u32> = (0u32..=9)
         .map(|i| {
-            if field("id") == "magic_missile" {
+            if id == "magic_missile" {
                 3 + i.saturating_sub(1)
+            } else if id == "scorching_ray" {
+                rays[i as usize]
+            } else if id == "eldritch_blast" {
+                4
             } else if more {
                 base + i.saturating_sub(level)
             } else {
@@ -251,7 +290,10 @@ fn profile(v: &V) -> V {
         let values: Vec<_> = (0u32..=if cantrip { 3 } else { 9 })
             .map(|i| {
                 if cantrip {
-                    scale(field(key), i + 1, None, 0)
+                    scale(field(key), if id == "eldritch_blast" { 1 } else { i + 1 }, None, 0)
+                } else if key == "heal" && flat > 0 {
+                    let base = field(key).parse::<u32>().unwrap_or(0);
+                    (base + flat * i.saturating_sub(level)).to_string()
                 } else {
                     scale(field(key), 1, extra, i.saturating_sub(level))
                 }
@@ -259,7 +301,7 @@ fn profile(v: &V) -> V {
             .collect();
         values.into()
     };
-    object! {time:time,range:reach,kind:kind,mode:mode,area:area,ttl:ttl,targets:targets,damage:progression("damage"),heal:progression("heal"),
+    object! {time:time,range:reach,kind:kind,mode:mode,area:area,ttl:ttl,targets:targets,rays:rays,damage:progression("damage"),heal:progression("heal"),
     friendly:matches!(kind,"heal"|"buff")||kind=="effect"&&matches!(field("on"),"ally"|"self"),
     adds:desc.contains("modificador de conjuração")||desc.contains("mod. de conjuração")}
 }
@@ -267,49 +309,6 @@ fn profile(v: &V) -> V {
 #[no_mangle]
 pub extern "C" fn spell_profile() -> usize {
     transform(|raw| json::parse(raw).map_or(V::Null, |v| profile(&v)))
-}
-
-#[no_mangle]
-pub extern "C" fn notebook_spell_area(
-    shape: u32,
-    size: f64,
-    from_self: bool,
-    x: f64,
-    y: f64,
-    tx: f64,
-    ty: f64,
-) {
-    let (dx, dy) = (tx - x, ty - y);
-    let hyp = dx.hypot(dy);
-    let length = if hyp == 0. { 1. } else { hyp };
-    let (ux, uy) = (dx / length, dy / length);
-    buffer(|data| {
-        for row in data.chunks_exact_mut(3) {
-            let (ox, oy) = (row[0] - x, row[1] - y);
-            let along = ox * ux + oy * uy;
-            let side = (-ox * uy + oy * ux).abs();
-            let dist = (row[0] - tx).abs().max((row[1] - ty).abs());
-            let hit = match shape {
-                0 => {
-                    if from_self {
-                        ox.abs().max(oy.abs()) <= size
-                    } else {
-                        dist <= size
-                    }
-                }
-                1 if !from_self => dist <= (size / 2.).floor(),
-                1 => along > 0. && along <= size + 0.5 && side <= size / 2. + 0.5,
-                2 => {
-                    let d = ox.hypot(oy);
-                    d > 0.
-                        && d <= size + 0.5
-                        && along / d >= std::f64::consts::FRAC_PI_6.cos() - 0.02
-                }
-                _ => along > 0. && along <= size + 0.5 && side <= 0.75,
-            };
-            row[2] = (hit && !(from_self && row[2] != 0.)) as u8 as f64;
-        }
-    });
 }
 
 #[cfg(test)]
@@ -320,6 +319,14 @@ mod tests {
         let gain = extra_dice("+2d8 no soco e +2d6 no esmagar por nível acima do 5º.");
         assert_eq!(scale("4d8", 1, gain, 2), "8d8");
         assert_eq!(scale("3d4+3", 3, None, 0), "9d4+9");
-        assert_eq!(scale("1d10", 1, Some((1, 6)), 2), "1d10+2d6");
+        assert_eq!(scale("1d10", 1, Some((1, 6, 1)), 2), "1d10+2d6");
+    }
+    #[test]
+    fn slot_wording_scales() {
+        let gain = extra_dice("+1d8 de cura por nível do espaço acima do 1º.");
+        assert_eq!(scale("1d8", 1, gain, 2), "3d8");
+        let gain = extra_dice("+1d8 de dano a cada dois níveis do espaço acima do 2º.");
+        assert_eq!(scale("1d8", 1, gain, 3), "2d8");
+        assert_eq!(extra_flat("+10 pv por nível acima do 6º."), 10);
     }
 }

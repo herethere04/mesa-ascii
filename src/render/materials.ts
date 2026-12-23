@@ -120,7 +120,7 @@ export function adopt(m: THREE.MeshStandardMaterial, matId: number, painted = fa
   m.userData.matId = matId;
   m.userData.baseEmissive = new THREE.Color(0x000000);
   m.onBeforeCompile = (sh) => inject(sh, matId, 'none', true, flag, 1, false, painted);
-  m.customProgramCacheKey = () => 'lit-none';
+  m.customProgramCacheKey = () => (painted ? 'lit-painted' : 'lit-none'); // o shader muda com painted
   return m;
 }
 
@@ -140,6 +140,17 @@ export function glow(color: THREE.ColorRepresentation, mat: number = MAT.fire, o
 
 export const TILE_INDEX: Record<string, number> = { ' ': 0, g: 1, d: 2, s: 3, w: 4, b: 5, '#': 6 };
 
+
+/** Cor das áreas de magia no chão, por tipo: índice de `zoneGlow`, gravado no canal alfa do tOverlay (16 por índice). 7 = mira. */
+export const zoneTint = (spell: string, type = ''): number => /fogo/.test(type) || spell === 'wall_of_fire' ? 1 : /frio/.test(type) || /ice|sleet|fog|water/.test(spell) ? 2
+  : /veneno|ácido/.test(type) || /web|entangle|plant|thorn|grease|stinking|spike|tentacle/.test(spell) ? 3 : /necr|psíq/.test(type) || /dark|hunger|silence/.test(spell) ? 4 : /radiante/.test(type) || /light|hallow|flame|truth/.test(spell) ? 5 : 6;
+export const ZONE_GLSL = `vec3 zoneGlow(float a, vec2 p, float t) {
+  float k = floor(a * 255. / 16. + .5);
+  if (k < 1. || k > 7.) return vec3(0.);
+  vec3 c = k < 1.5 ? vec3(1.,.32,.05) : k < 2.5 ? vec3(.35,.68,1.) : k < 3.5 ? vec3(.38,.8,.2) : k < 4.5 ? vec3(.55,.22,.9) : k < 5.5 ? vec3(1.,.8,.35) : k < 6.5 ? vec3(.6,.65,.85) : vec3(2.2,1.1,.25);
+  float w = .5 + .25 * sin(p.x * 3.1 + t * 1.3) + .25 * sin(p.y * 2.7 - t * 1.1);
+  return c * (.1 + .16 * w);
+}`;
 export interface GroundUniforms {
   tTiles: { value: THREE.DataTexture };
   tOverlay: { value: THREE.DataTexture };
@@ -167,6 +178,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
         varying vec3 vWPos;
         ${NOISE}
         ${TEX_GLSL}
+        ${ZONE_GLSL} vec3 gZone;
         float gPool; float gMat; float gFlags; float gH; float gRough; float gUseN; vec3 gNW;
         // relevo: camada do piso e mistura com a lama (a altura segue a mesma mistura da cor)
         float gL; float gK;
@@ -326,8 +338,10 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
           diffuseColor.rgb = c;
           // sobreposições (alcance, cursor, caminho, alvo) + bit 64 = "é chão"
           vec4 ov = texelFetch(tOverlay, clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1), 0);
+          gZone = zoneGlow(ov.a, p, uTime);
           gFlags = 64.0 + step(0.5, ov.r) * 4.0 + step(0.5, ov.g) * 8.0 + step(0.5, ov.b) * 16.0 + step(0.5, ov.a) * 32.0;
         }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gZone;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gRough;')
       // relevo procedural (bump pela derivada da altura gH, em metros)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -359,7 +373,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
       // no chão, rg guarda a posição dentro do quadrado: o acabamento acha as linhas da grade exatamente
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(fract(vWPos.x), fract(vWPos.z), gFlags, gMat);');
   };
-  m.customProgramCacheKey = () => 'ground-tex-relief';
+  m.customProgramCacheKey = () => 'ground-tex-relief-zones';
   return trackRelief(m);
 }
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Creature, PropKind } from '../game/types';
-import { buildContainer, buildCreature, buildProp, lookKey } from './builders';
+import { buildContainer, buildCreature, buildProp, freeGeometry, lookKey } from './builders';
 import { modelPiece } from './models';
 
 // "Foto" do personagem para o inventário: o mesmo modelo 3D do tabuleiro (com o equipamento atual),
@@ -30,6 +30,8 @@ if (typeof window !== 'undefined') {
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(ev, mark, { passive: true, capture: true });
 }
 
+let dropLast: (() => void) | undefined;
+
 function renderer(w: number, h: number) {
   if (!gl) {
     gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -41,6 +43,22 @@ function renderer(w: number, h: number) {
   gl.setPixelRatio(1);
   gl.setSize(w, h, false);
   return gl;
+}
+
+/** As luzes do modelo viram uma só: a mesma quantidade em toda foto, para não recompilar os shaders. */
+function oneLight(lights: THREE.PointLight[] = [], k = 1) {
+  const l = new THREE.PointLight('#fff', 0);
+  const src = lights[0];
+  if (src) {
+    src.updateWorldMatrix(true, false);
+    l.position.setFromMatrixPosition(src.matrixWorld);
+    l.color.copy(src.color);
+    l.intensity = src.intensity * k;
+    l.distance = src.distance;
+    l.decay = src.decay;
+  }
+  for (const x of lights) x.visible = false;
+  return l;
 }
 
 // Fila de retratos feitos com o navegador ocioso: quando o mestre clica numa criatura, a foto já está pronta.
@@ -82,6 +100,7 @@ export function portrait(c: Creature, w = 320, h = 440): string | null {
   scene.add(key1, rim, fill);
 
   const fig = buildCreature({ ...c, dead: false });
+  scene.add(oneLight(fig.lights));
   fig.root.rotation.y = -0.35; // três quartos, olhando um pouco para a direita da tela
   scene.add(fig.root);
   fig.root.updateMatrixWorld(true);
@@ -99,7 +118,10 @@ export function portrait(c: Creature, w = 320, h = 440): string | null {
   r.render(scene, cam);
   const url = r.domElement.toDataURL('image/png');
   scene.remove(fig.root);
-  fig.dispose?.();
+  freeGeometry(fig.root);
+  // o material da última figura fica vivo: sem ele o programa some e a próxima foto compila de novo
+  dropLast?.();
+  dropLast = fig.dispose;
   remember(key, url);
   return url;
 }
@@ -107,7 +129,7 @@ export function portrait(c: Creature, w = 320, h = 440): string | null {
 // ---------------------------------------------------------------- miniaturas das ferramentas do mestre
 
 /** Miniatura 3D (data URL) de um objeto montado por `build`, vista de cima em três quartos. */
-function thumb(key: string, build: () => { obj: THREE.Object3D; lights?: THREE.Light[] }, size = 96, cacheIt = true): string | null {
+function thumb(key: string, build: () => { obj: THREE.Object3D; lights?: THREE.PointLight[] }, size = 96, cacheIt = true): string | null {
   const hit = recall(key);
   if (hit) return hit;
   let r: THREE.WebGLRenderer;
@@ -123,7 +145,7 @@ function thumb(key: string, build: () => { obj: THREE.Object3D; lights?: THREE.L
   obj.position.set(0, 0, 0);
   obj.rotation.y = -0.5;
   scene.add(obj);
-  lights?.forEach((l) => { l.intensity *= 0.6; });
+  scene.add(new THREE.PointLight('#fff', 0), oneLight(lights, 0.6));
   obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj);
   const sz = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
@@ -143,16 +165,17 @@ function thumb(key: string, build: () => { obj: THREE.Object3D; lights?: THREE.L
   r.toneMappingExposure = 1.0;
   const url = r.domElement.toDataURL('image/png');
   scene.remove(obj);
+  freeGeometry(obj);
   if (cacheIt) remember(key, url);
   return url;
 }
 
 /** Objeto de cena (árvore, tocha, pilar...), com o mesmo modelo do tabuleiro. */
-export function propThumb(kind: PropKind, ambient = 'night'): string | null {
+export function propThumb(kind: PropKind): string | null {
   // a rocha usa um modelo .glb que carrega depois: só guarda a imagem quando ele já chegou
   const ready = kind !== 'rock' || !!modelPiece('rock', 0);
   return thumb(`prop|${kind}|${ready}`, () => {
-    const b = buildProp({ id: 'thumb', kind, x: 0, y: 0, rot: 0 }, ambient);
+    const b = buildProp({ id: 'thumb', kind, x: 0, y: 0, rot: 0 }, 'night');
     return { obj: b.obj, lights: b.lights };
   }, 96, ready);
 }

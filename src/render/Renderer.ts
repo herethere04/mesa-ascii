@@ -4,8 +4,10 @@ import type { Creature, GameState, SceneData } from '../game/types';
 import { PostFX } from './post';
 import { glow, groundMaterial, TILE_INDEX, wallMaterial, type GroundUniforms } from './materials';
 import { LAYER, texturesLoaded, worldTextures, type TexSet } from './textures';
-import { adaptRelief, reliefWalls, slowRelief, updateReliefLights } from './relief';
+import { adaptRelief, reliefWalls, slowRelief, syncRelief, updateReliefLights } from './relief';
 import { buildGrass } from './grass';
+import { LightPool } from './lightpool';
+import { showroomPieces } from './showroom';
 import { loadModels } from './models';
 import { buildDust, buildEmbers, FX_TIME } from './particles';
 import { hitJuice, juiceStep, shake } from './juice';
@@ -17,10 +19,9 @@ import { Stars } from './stun';
 import { ITEMS } from '../game/items';
 import { EarthFx } from './earthfx';
 import type { GameEvent } from '../game/engine';
-import { MAT } from './glyphs';
-import { buildContainer, buildCreature, buildProp, lookKey, type ContainerParts, type Figure } from './builders';
+import { buildContainer, buildCreature, buildProp, freeGeometry, lookKey, type ContainerParts } from './builders';
 import { ChestFx } from './chestfx';
-import { LIGHT_SOURCES } from '../game/vision';
+import { carriedLight } from '../game/vision';
 import { loading } from './loading';
 import { hpParts } from './hpbar';
 
@@ -75,6 +76,8 @@ export interface LocalView {
   targetCell: { x: number; y: number } | null;
   hover: { x: number; y: number } | null;
   showHp: boolean;
+  /** Áreas de magia no chão (e a mira): casas e cor (ver zoneTint). */
+  zones: { cells: number[]; tint: number }[];
 }
 
 // Panorama HDR pequeno, filtrado pelo Three (PMREM). O céu frio, o horizonte
@@ -110,7 +113,7 @@ function reflectionSky() {
 /** Programa do three (WebGLProgram) visto pelo preparo: estado da compilação e contagem de uso. */
 interface WarmProgram { usedTimes: number; isReady(): boolean }
 /** Programas novos compilando ao mesmo tempo no preparo. */
-const WARM_BATCH = 2;
+const WARM_BATCH = 8;
 /** Objetos por desenho de aquecimento. */
 const WARM_DRAW = 6;
 /** Máximo de programas presos (variantes de luz/relevo acumulam; acima disso o three volta a apagar). */
@@ -122,6 +125,16 @@ const breathe = () => new Promise<void>((ok) => {
   requestAnimationFrame(() => { clearTimeout(t); setTimeout(ok, 0); });
 });
 
+/** O que faz dois materiais usarem o mesmo programa: centenas de peças da mesma cor de shader compilam uma vez só. */
+function shaderSignature(m: THREE.Material): string {
+  if (m instanceof THREE.ShaderMaterial) return m.uuid;
+  const s = m as THREE.MeshStandardMaterial;
+  return [m.type, m.customProgramCacheKey(), m.side, m.transparent, m.blending, m.alphaTest, m.vertexColors, s.flatShading, s.fog,
+    s.map?.uuid, s.normalMap?.uuid, s.roughnessMap?.uuid, s.metalnessMap?.uuid, s.emissiveMap?.uuid, s.alphaMap?.uuid, s.aoMap?.uuid,
+    Object.keys(m.defines ?? {})].join('|');
+}
+
+/** Libera as geometrias montadas para este objeto; as dos modelos prontos (.glb) são de todos e ficam. */
 let shared: Renderer | null = null;
 /**
  * A mesa reaproveita seu contexto WebGL entre partidas. Cria na primeira vez;
@@ -171,6 +184,10 @@ export class Renderer {
   private sources = new Map<string, string>();
   private pendingHits: PendingHit[] = [];
   private stars = new Stars();
+  private lightPool = new LightPool();
+  /** Uma peça de cada modelo do jogo, na cena só durante o primeiro preparo. */
+  private showroom: THREE.Group | null = null;
+  private toured = false;
   private tmpM = new THREE.Matrix4();
   private chestfx = new ChestFx(FX_TIME);
   private earthfx = new EarthFx(FX_TIME);
@@ -223,7 +240,6 @@ export class Renderer {
   private propsKey = '';
   private tilesKey = '';
   private sceneData: SceneData | null = null;
-  private gameData: GameState | null = null;
   private labelLayer: HTMLDivElement;
   private floatLayer: HTMLDivElement;
   private lastFrame = 0;
@@ -267,13 +283,14 @@ export class Renderer {
   onTilesMoved: () => void = () => {};
   private invVP = new THREE.Matrix4();
   onPointer: (p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') => void = () => {};
-  view: LocalView = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false };
+  view: LocalView = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false, zones: [] };
 
   constructor(private container: HTMLElement) {
     this.gl = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFShadowMap;
+    this.gl.shadowMap.autoUpdate = false; // ver `frame`
     this.scene.environment = reflectionSky();
     this.canvas = this.gl.domElement;
     container.appendChild(this.canvas);
@@ -316,7 +333,7 @@ export class Renderer {
     this.moon.shadow.bias = -0.00016;
     this.moon.shadow.normalBias = 0.018;
     this.rim.position.set(14, 10, -12);
-    this.scene.add(this.spellfx.group, this.swipes.group, this.chestfx.group, this.earthfx.group, this.stars.group);
+    this.scene.add(this.spellfx.group, this.swipes.group, this.chestfx.group, this.earthfx.group, this.stars.group, this.lightPool.group);
     this.parkSmite();
     this.scene.add(buildDust(this.fxTime, this.dustCenter, this.dustColor, this.dustAmount));
     // Montamos a cena uma única vez, com os modelos definitivos.
@@ -370,7 +387,7 @@ export class Renderer {
     this.leftPans = () => true;
     this.onTilesMoved = () => {};
     this.followId = null;
-    this.view = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false };
+    this.view = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false, zones: [] };
     this.lockInput(false);
     this.drag = null;
     this.seenIds = null;
@@ -490,8 +507,6 @@ export class Renderer {
     if (instant) this.target.copy(this.tTarget);
   }
 
-  rotate(delta: number) { this.tAz += delta; }
-
   /** Jogador: câmera presa ao personagem (ângulo fixo). null = câmera livre (mestre). */
   setFollow(id: string | null) {
     if (id === this.followId) return;
@@ -503,8 +518,6 @@ export class Renderer {
       this.tDist = THREE.MathUtils.clamp(this.tDist, FOLLOW_MIN, FOLLOW_MAX);
     }
   }
-
-  get following() { return !!this.followId; }
 
   /**
    * Névoa de guerra. grid = o que a tela vê (0 nada, 1 cinza/visão no escuro, 2 penumbra, 3 normal)
@@ -595,7 +608,6 @@ export class Renderer {
   // ------------------------------------------------------------------ sincronização com o estado
 
   sync(g: GameState) {
-    this.gameData = g;
     const sc = g.scenes[g.activeSceneId];
     if (!sc) return;
     const sceneChanged = this.sceneKey !== sc.id;
@@ -613,14 +625,12 @@ export class Renderer {
       this.propsKey = '';
       this.views.forEach((v) => this.removeView(v));
       this.views.clear();
-      this.boxes.forEach((b) => this.boxGroup.remove(b.obj));
+      this.boxes.forEach((b) => { this.boxGroup.remove(b.obj); freeGeometry(b.obj); });
       this.boxes.clear();
     }
     this.applyAmbient(sc);
-    if (this.tilesKey !== sc.tiles + sc.w) {
-      this.tilesKey = sc.tiles + sc.w;
-      this.buildWorld(sc);
-    }
+    // pintar arrastando manda uma casa por vez: refaz o chão no máximo a cada 0,25 s (o resto sai em `frame`)
+    if (sceneChanged || performance.now() - this.worldAt > 250) this.syncWorld(sc);
     const pk = sc.props.map((p) => p.id).join(',') + sc.ambient;
     if (this.propsKey !== pk) {
       this.propsKey = pk;
@@ -628,6 +638,7 @@ export class Renderer {
     }
     this.syncContainers(g, sc);
     this.syncCreatures(g, sc);
+    this.lightPool.collect(this.scene);
     this.rainOn = sc.weather === 'rain' && sc.ambient !== 'dungeon';
     this.post.u.uMist.value = this.mistBase + (this.rainOn ? 0.25 : 0);
     this.post.u.uRain.value = this.rainOn ? 1 : 0;
@@ -696,6 +707,16 @@ export class Renderer {
     this.post.u.uLightDir.value.subVectors(this.moon.position,this.moon.target.position).normalize();
   }
 
+  private worldAt = 0;
+  private syncWorld(sc: SceneData) {
+    if (this.tilesKey === sc.tiles + sc.w) return false;
+    this.tilesKey = sc.tiles + sc.w;
+    this.buildWorld(sc);
+    this.worldAt = performance.now();
+    return true;
+  }
+
+  private grassKey = '';
   private buildWorld(sc: SceneData) {
     this.world.clear();
     if (this.ground) {
@@ -750,13 +771,18 @@ export class Renderer {
       this.world.add(wall);
     }
     // grama 3D
-    this.grass?.dispose();
-    this.grass = buildGrass(sc, this.groundU);
+    const grassKey = `${sc.id}|${sc.w}|${sc.tiles.replace(/[^g#w]/g, '.')}`;
+    if (this.grassKey !== grassKey) {
+      this.grassKey = grassKey;
+      this.grass?.dispose();
+      this.grass = buildGrass(sc, this.groundU);
+    }
     if (this.grass) this.world.add(this.grass.group);
     if (this.views.size === 0) this.focus(sc.spawn.x, sc.spawn.y, true);
   }
 
   private buildProps(sc: SceneData) {
+    freeGeometry(this.propGroup);
     this.propGroup.clear();
     this.flames = [];
     this.flickerLights = this.flickerLights.filter((f) => !f.l.userData.prop);
@@ -784,7 +810,7 @@ export class Renderer {
       seen.add(b.id);
       const key = `${b.kind}|${b.x}|${b.y}`;
       let v = this.boxes.get(b.id);
-      if (v && v.key !== key) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); v = undefined; }
+      if (v && v.key !== key) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); freeGeometry(v.obj); v = undefined; }
       // abertura do baú (chestfx.ts): toca quando `open` passa de falso para verdadeiro
       let was: boolean | null = v ? v.open : null;
       if (!v) {
@@ -797,7 +823,7 @@ export class Renderer {
       this.chestfx.sync(v, b, was);
       v.open = b.open;
     }
-    for (const [id, v] of this.boxes) if (!seen.has(id)) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); this.boxes.delete(id); }
+    for (const [id, v] of this.boxes) if (!seen.has(id)) { this.chestfx.stop(v); this.boxGroup.remove(v.obj); freeGeometry(v.obj); this.boxes.delete(id); }
   }
 
   private removeView(v: CreatureView) {
@@ -806,8 +832,8 @@ export class Renderer {
     const imported = new Set<THREE.Material>();
     v.fig.root.traverse(o => {
       if (o instanceof THREE.SkinnedMesh) imported.add(o.material as THREE.Material);
-      else if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
+    freeGeometry(v.fig.root);
     for (const mat of v.fig.materials) if (!(mat instanceof THREE.ShaderMaterial) && !imported.has(mat)) mat.dispose();
     v.fig.dispose?.();
     v.label.remove();
@@ -820,14 +846,14 @@ export class Renderer {
       seen.add(c.id);
       let v = this.views.get(c.id);
       // a luz carregada não reconstrói a figura (só personagens de NPC acendendo luz ganham uma luz nova)
-      const key = lookKey(c) + (c.kind !== 'pc' && c.light ? '|luz' : '');
+      const key = lookKey(c) + (c.kind !== 'pc' && carriedLight(c) ? '|luz' : '');
       if (!v) {
-        v = this.makeView(c, key, sc);
+        v = this.makeView(c, key);
         this.views.set(c.id, v);
       } else if (v.key !== key) {
         const pos = v.pos.clone(), queue = v.queue, facing = v.facing;
         this.removeView(v);
-        v = this.makeView(c, key, sc);
+        v = this.makeView(c, key);
         v.pos.copy(pos); v.queue = queue; v.facing = facing;
         this.views.set(c.id, v);
       }
@@ -861,7 +887,7 @@ export class Renderer {
   /** Acende/apaga a luz carregada conforme a fonte (raio = luz plena + penumbra, em quadrados). */
   private setCarry(v: CreatureView, c: Creature, sc: SceneData) {
     if (!v.carry) return;
-    const src = c.light && !c.dead && sc.ambient !== 'day' ? LIGHT_SOURCES[c.light] : null;
+    const src = !c.dead && sc.ambient !== 'day' ? carriedLight(c) : null;
     if (!src) { v.carry.intensity = 0; v.carry.userData.on = false; return; }
     const reach = (src.bright + src.dim) / 5;
     v.carry.color.set(c.light === 'light_spell' ? '#dfe8ff' : '#ffbf85');
@@ -872,14 +898,14 @@ export class Renderer {
     v.carry.userData.on = true;
   }
 
-  private makeView(c: Creature, key: string, sc: SceneData): CreatureView {
+  private makeView(c: Creature, key: string): CreatureView {
     const fig = buildCreature(c);
     const main = c.equipment.mainHand ? ITEMS[c.equipment.mainHand.itemId] : undefined;
     const blade = main?.type === 'weapon' ? { shape: main.look?.shape ?? 'sword', fire: main.look?.material === 'fire' } : undefined;
     fig.root.position.set(c.x + 0.5, 0, c.y + 0.5);
     this.creatureGroup.add(fig.root);
     let carry: THREE.PointLight | null = null;
-    if (c.kind === 'pc' || c.light) {
+    if (c.kind === 'pc' || carriedLight(c)) {
       // luz carregada (tocha, lanterna, magia): sempre existe nos personagens, apagada = intensidade 0
       carry = new THREE.PointLight('#ffbf85', 0, 6, 1.25);
       carry.position.set(0.25, 2.1, 0.2);
@@ -1024,7 +1050,7 @@ export class Renderer {
   /** Destruição Divina: a lâmina se cobre de luz ofuscante (ou de sombra preta) durante o golpe. */
   smite(id: string, dark: boolean) {
     const v = this.views.get(id), tip = v?.fig.tip, blade = tip?.parent;
-    if (!v || !tip || !blade) return;
+    if (!v?.shown || !tip || !blade) return;
     const len = Math.max(0.2, tip.position.y);
     const R = this.smiteRig;
     R.mats[0].color.set(dark ? '#020104' : '#fffbe8');
@@ -1044,6 +1070,7 @@ export class Renderer {
   private parkSmite() {
     const R = this.smiteRig;
     this.scene.add(R.group);
+    R.core.visible = R.halo.visible = true; // a figura pode ter sido escondida com o brilho na lâmina
     R.group.position.set(0, -60, 0);
     R.light.intensity = 0;
     R.mats[0].opacity = R.mats[1].opacity = 0;
@@ -1157,13 +1184,14 @@ export class Renderer {
       if (v.path) for (let i = 1; i < v.path.length; i++) data[5*n + i-1] = index(v.path[i]);
       core.overlay(n, v.reachMax, index(v.hover), index(v.targetCell));
       d.set(data.subarray(0, 4 * n));
-      tex.needsUpdate = true;
-      return;
-    }
+    } else {
     if (v.reach) for (let i = 0; i < sc.w * sc.h; i++) if (isFinite(v.reach[i]) && v.reach[i] > 0 && v.reach[i] <= v.reachMax) d[i * 4] = 255;
     if (v.hover) d[(v.hover.y * sc.w + v.hover.x) * 4 + 1] = 255;
     if (v.path) for (const p of v.path.slice(1)) d[(p.y * sc.w + p.x) * 4 + 2] = 255;
     if (v.targetCell) d[(v.targetCell.y * sc.w + v.targetCell.x) * 4 + 3] = 255;
+    }
+    // áreas de magia: 16 × cor, abaixo do meio (acima dele é o alvo)
+    for (const z of v.zones) for (const i of z.cells) if (d[i * 4 + 3] < 128) d[i * 4 + 3] = 16 * z.tint;
     tex.needsUpdate = true;
   }
 
@@ -1171,11 +1199,6 @@ export class Renderer {
     const v = p.clone().project(this.camera);
     const r = this.canvas.getBoundingClientRect();
     return { x: (v.x * 0.5 + 0.5) * r.width, y: (-v.y * 0.5 + 0.5) * r.height, behind: v.z > 1 };
-  }
-
-  screenOf(id: string) {
-    const v = this.views.get(id);
-    return v ? this.project(v.pos.clone().setY(v.fig.height * 0.6)) : null;
   }
 
   // ------------------------------------------------------------------ quadro
@@ -1227,16 +1250,45 @@ export class Renderer {
     loading.set({ warming: true, shaders: [0, 0], programs: 0 });
     this.warmJob = (async () => {
       try {
+        syncRelief();
+        if (!this.toured) await this.openShowroom();
         do { this.warmAgain = false; await this.warmPass(); } while (this.warmAgain && !this.disposed);
+        this.toured = true;
       } catch (e) {
         console.warn('preparo dos shaders falhou (compila no primeiro quadro)', e);
       } finally {
+        this.closeShowroom();
         this.warming--;
         this.warmJob = null;
         loading.set({ warming: false });
       }
     })();
     return this.warmJob;
+  }
+
+  /** Monta a vitrine aos poucos, sem segurar a página (só no primeiro preparo). */
+  private async openShowroom() {
+    const g = this.showroom = new THREE.Group();
+    const pieces = showroomPieces(this.groundU, this.tex, this.fxTime);
+    loading.set({ stock: [0, pieces.length] });
+    let t0 = performance.now();
+    for (const [i, make] of pieces.entries()) {
+      if (this.disposed) return;
+      const o = make();
+      if (o) g.add(o);
+      if (performance.now() - t0 > 12) { loading.set({ stock: [i + 1, pieces.length] }); await breathe(); t0 = performance.now(); }
+    }
+    loading.set({ stock: [pieces.length, pieces.length] });
+    this.scene.add(g);
+    this.lightPool.collect(this.scene);
+  }
+
+  private closeShowroom() {
+    if (!this.showroom) return;
+    this.scene.remove(this.showroom);
+    freeGeometry(this.showroom);
+    this.showroom = null;
+    this.lightPool.collect(this.scene);
   }
 
   private inScene(o: THREE.Object3D) {
@@ -1257,8 +1309,8 @@ export class Renderer {
       if (!drawable || !m.material) return;
       const g = m.geometry as THREE.BufferGeometry | undefined;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
-      const key = mats.map((x) => x.uuid).join(',') + o.type + ((o as THREE.InstancedMesh).instanceColor ? '|c' : '')
-        + (g?.attributes.tangent ? '|t' : '') + (g?.attributes.color ? '|v' : '') + (g?.morphAttributes.position?.length ?? '');
+      const key = mats.map(shaderSignature).join(',') + o.type + ((o as THREE.InstancedMesh).instanceColor ? '|c' : '')
+        + (o.receiveShadow ? '|s' : '') + (g?.attributes.tangent ? '|t' : '') + (g?.attributes.color ? '|v' : '') + (g?.morphAttributes.position?.length ?? '') + (g?.userData.shared ? g.uuid : '');
       if (keys.has(key)) return;
       keys.add(key);
       list.push(o);
@@ -1307,7 +1359,8 @@ export class Renderer {
     if (stale()) return;
 
     // desenho de aquecimento: só os objetos que trouxeram programas novos, poucos por vez
-    const objs = [...fresh.keys()];
+    // e, na vitrine, os modelos prontos: o primeiro desenho envia malhas e texturas à placa de vídeo
+    const objs = list.filter((o) => fresh.has(o) || (this.showroom && (o as THREE.Mesh).geometry?.userData.shared && this.inScene(o)));
     if (objs.length || postFresh) loading.set({ shaders: [objs.length + 1, 2 * (objs.length + 1)] });
     if (objs.length) await this.drawWarm(objs, stale);
     if (stale()) return;
@@ -1336,8 +1389,6 @@ export class Renderer {
     const lights: [THREE.Object3D, number][] = [];
     this.scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push([o, o.layers.mask]); });
     const camMask = this.camera.layers.mask;
-    // Só a primeira passada precisa gerar o mapa de sombras de 2048².
-    const autoShadow = gl.shadowMap.autoUpdate;
     const prev = gl.getRenderTarget();
     let done = 0;
     try {
@@ -1348,6 +1399,7 @@ export class Renderer {
           if (!this.inScene(o)) continue;
           // o objeto e o que vem junto nele (a compilação dele também passou pelos filhos)
           o.traverse((c) => {
+            if ((c as THREE.Light).isLight) return; // a quantidade de luzes não muda nunca
             const mask = c.layers.mask, culled = c.frustumCulled, vis = c.visible;
             c.layers.enable(L);
             c.frustumCulled = false;
@@ -1364,8 +1416,8 @@ export class Renderer {
         for (const [l] of lights) l.layers.enable(L);
         this.camera.layers.set(L);
         gl.setRenderTarget(rt);
+        gl.shadowMap.needsUpdate = true; // compila também os shaders de sombra
         gl.render(this.scene, this.camera);
-        gl.shadowMap.autoUpdate = false;
         this.camera.layers.mask = camMask;
         for (const [l, m] of lights) l.layers.mask = m;
         for (let k = undo.length - 1; k >= 0; k--) undo[k]();
@@ -1374,7 +1426,6 @@ export class Renderer {
         await breathe();
       }
     } finally {
-      gl.shadowMap.autoUpdate = autoShadow;
       this.camera.layers.mask = camMask;
       for (const [l, m] of lights) l.layers.mask = m;
       gl.setRenderTarget(prev);
@@ -1382,6 +1433,12 @@ export class Renderer {
   }
 
   private frame(now: number) {
+    if (this.sceneData && now - this.worldAt > 250 && this.syncWorld(this.sceneData)) {
+      // chão novo: devolve a névoa e as marcas
+      this.visionKey = '';
+      this.onTilesMoved();
+      this.setOverlay();
+    }
     const delta = this.lastFrame ? Math.max(0, (now - this.lastFrame) / 1000) : 0;
     this.lastFrame = now;
     if (this.disposed || this.warming || this.held || document.hidden) return;
@@ -1516,6 +1573,10 @@ export class Renderer {
     for (const f of this.flickerLights) this.reliefLights.push(f.l);
     for (const v of this.views.values()) if (v.carry && v.shown) this.reliefLights.push(v.carry);
     updateReliefLights(this.reliefLights, this.moon, this.target);
+    this.lightPool.update(this.target);
+    // a sombra custa metade dos desenhos do quadro: basta refazê-la um quadro sim, outro não,
+    // e nunca na masmorra, onde não há sol nem lua
+    if (this.moon.intensity > 0 && this.frames % 2) this.gl.shadowMap.needsUpdate = true;
     this.gl.setRenderTarget(this.rt);
     this.gl.render(this.scene, this.camera);
     this.post.setFires(this.flickerLights,this.target);
@@ -1527,7 +1588,6 @@ export class Renderer {
   }
 
   dispose() {
-    this.gameData = null;
     for (const view of this.views.values()) view.fig.dispose?.();
     this.disposed = true;
     this.gl.setAnimationLoop(null);

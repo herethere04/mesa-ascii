@@ -10,8 +10,6 @@ const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced
 
 /** Tremor de câmera: soma trauma (0..1). */
 export function shake(amount: number) { if (!reduced) core?.juice_shake(amount); }
-/** Pausa no impacto por `ms` milissegundos. */
-export function hitStop(ms: number) { if (!reduced) core?.juice_stop(ms); }
 /** Clarão de tela curto (0..1). */
 export function punch(amount: number) { core?.juice_punch(amount); }
 /** Impacto de um acerto: o Rust escolhe tremor, pausa e clarão pelo dano e pelo crítico. */

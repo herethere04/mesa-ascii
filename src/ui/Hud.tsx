@@ -1,10 +1,10 @@
 import { HpFill, TempHp } from './HpFill';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm, useSeesAll } from './hooks';
 import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
 import { remember } from '../net/characters';
-import { currentCombatant, moveLeft, visibleLog, type GameEvent } from '../game/engine';
+import { currentCombatant, moveLeft, visibleLog, type GameEvent, speedOf } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
 import { SPELL } from '../game/dnd/dados';
@@ -48,7 +48,7 @@ function StreamEye() {
   );
 }
 
-export function TopBar({ renderer }: { renderer: Renderer }) {
+export function TopBar() {
   const g = useGame();
   const isDm = useIsDm();
   const room = useStore(app, (s) => s.roomCode);
@@ -76,8 +76,8 @@ export function TopBar({ renderer }: { renderer: Renderer }) {
       )}
       <span className="grow" />
       {isDm && <StreamEye />}
-      {isDm && <button onClick={() => { if (trySave(g)) events.emit({ k: 'toast', to: 'all', text: 'Jogo salvo.', tone: 'good' }); }}>salvar</button>}
-      {isDm && <button onClick={() => exportSave(g)}>exportar</button>}
+      {isDm && <button onClick={() => { if (trySave(app.get().game ?? g)) events.emit({ k: 'toast', to: 'all', text: 'Jogo salvo.', tone: 'good' }); }}>salvar</button>}
+      {isDm && <button onClick={() => exportSave(app.get().game ?? g)}>exportar</button>}
       <button onClick={() => { if (confirm(isDm ? 'Fechar a mesa? O jogo é salvo automaticamente.' : 'Sair da mesa?')) leaveGame(); }}>sair</button>
     </div>
   );
@@ -90,6 +90,7 @@ const TEX: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob('../assets/tex/*_c.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
     .map(([path, url]) => [path.replace(/^.*\/(.+)_c\.jpg$/, '$1'), url]),
 );
+export const TILE_IMAGES = Object.values(TEX);
 const swatch = (tex?: string, bg?: string): CSSProperties => (tex && TEX[tex] ? { backgroundImage: `url(${TEX[tex]})` } : { background: bg ?? '#000' });
 const TILES: [TileCode, string, CSSProperties][] = [
   ['g', 'Grama', swatch('sparse_grass')], ['d', 'Terra', swatch('forest_ground_04')], ['s', 'Piso de pedra', swatch('mossy_cobblestone')],
@@ -99,7 +100,7 @@ const TILES: [TileCode, string, CSSProperties][] = [
 let npcFigure: string | null | undefined;
 /** Figura 3D de uma criatura para o botão Criaturas (feita uma vez). */
 const npcThumb = () => (npcFigure === undefined ? (npcFigure = portrait(creatureFromTemplate('skeleton', '', 0, 0), 72, 96)) : npcFigure);
-const PROPS: [PropKind, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
+export const PROPS: [PropKind, string][] = [['cypress', 'Cipreste'], ['tree', 'Árvore'], ['rock', 'Rocha'], ['torch', 'Tocha'], ['brazier', 'Braseiro'], ['pillar', 'Pilar'], ['ruin', 'Ruína'], ['tower', 'Torre'], ['stairs', 'Escada'], ['deadtree', 'Árvore morta'], ['grave', 'Lápide'], ['bones', 'Ossada'], ['banner', 'Estandarte']];
 
 type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest' | 'horror' | 'items';
 
@@ -117,7 +118,7 @@ export function DmPanel() {
   const [menu, setMenu] = useState<DmMenu | null>(null);
   useEffect(() => {
     if (!menu) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.overlay')) setMenu(null); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [menu]);
@@ -150,7 +151,7 @@ export function DmPanel() {
         <div className="tl-col">
           {T('select', 'Selecionar', <UiIcon id="tool_select" />)}
           {T('paint', 'Terreno', <span className="tl-sw" style={TILES[0][2]} />)}
-          {T('prop', 'Objetos', img(propThumb('torch', sc.ambient)))}
+          {T('prop', 'Objetos', img(propThumb('torch')))}
           {T('npc', 'Criaturas', img(npcThumb()))}
           {T('chest', 'Baú', img(chestThumb()))}
           {T('erase', 'Apagar', <UiIcon id="tool_erase" />)}
@@ -173,7 +174,7 @@ export function DmPanel() {
     else if (tool === 'prop') sub = (
       <>
         <h4>Objetos</h4>
-        <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={`tl-btn ${propKind === k ? 'on' : ''}`} onClick={() => ui.set({ propKind: k })}><span className="tl-pic">{img(propThumb(k, sc.ambient))}</span>{n}</button>)}</div>
+        <div className="grid2">{PROPS.map(([k, n]) => <button key={k} className={`tl-btn ${propKind === k ? 'on' : ''}`} onClick={() => ui.set({ propKind: k })}><span className="tl-pic">{img(propThumb(k))}</span>{n}</button>)}</div>
         <div className="hint">clique no mapa para colocar</div>
       </>
     );
@@ -229,6 +230,7 @@ export function DmPanel() {
       <select value={g.activeSceneId} onChange={(e) => { if (confirm('Trocar de cena e levar os jogadores junto?')) send({ t: 'dm.setScene', sceneId: e.target.value, movePlayers: true }); }}>
         {Object.values(g.scenes).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
+      {pcs.some((c) => c.sceneId !== g.activeSceneId) && <button onClick={() => send({ t: 'dm.setScene', sceneId: g.activeSceneId, movePlayers: true })}>trazer os jogadores para cá</button>}
       <div className="dim small">Ambiente</div>
       <div className="grid2">
         {Object.entries(AMBIENT).map(([k, n]) => <button key={k} className={sc.ambient === k ? 'on' : ''} onClick={() => send({ t: 'dm.setAmbient', ambient: k as typeof sc.ambient })}>{n}</button>)}
@@ -255,9 +257,9 @@ export function DmPanel() {
       <h4>Descanso</h4>
       <div className="dim small">Personagens na cena: {scenePcs.map((c) => c.name).join(', ') || 'nenhum'}</div>
       <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'short' })}>☕ Descanso curto (1 hora)</button>
-      <div className="hint">volta Retomar o Fôlego e os espaços de pacto do bruxo</div>
+      <div className="hint">gasta dados de vida para curar; volta o que é de descanso curto (chi, manobras, pacto...)</div>
       <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => { if (confirm('Descanso longo para o grupo?')) send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'long' }); }}>🌙 Descanso longo (8 horas)</button>
-      <div className="hint">todos os PV, espaços de magia e habilidades; acabam magias ativas</div>
+      <div className="hint">todos os PV, espaços, habilidades e metade dos dados de vida; acabam magias ativas</div>
       {sel && <button className="wide" disabled={!!g.combat} onClick={() => send({ t: 'dm.rest', ids: [sel.id], kind: 'long' })}>só {sel.name}: descanso longo</button>}
       {g.combat && <div className="hint">não dá para descansar durante o combate</div>}
     </>
@@ -412,7 +414,7 @@ export function LogPanel() {
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
   const entries = g ? visibleLog(g, isDm, key).slice(-120) : [];
-  useEffect(() => { box.current?.scrollTo(0, 1e9); }, [entries.length, open]);
+  useEffect(() => { box.current?.scrollTo(0, 1e9); }, [entries[entries.length - 1]?.id, open]);
   const submit = () => {
     const t = text.trim();
     if (!t) return;
@@ -492,7 +494,7 @@ export function InitiativeTable({ renderer }: { renderer: Renderer }) {
                     <td className="dim" title={tied && seen ? `Empate: Destreza ${c.abilities.dex}` : undefined}>
                       {o.roll}{m >= 0 ? `+${m}` : m}{tied && seen ? <span className="tie"> DES {c.abilities.dex}</span> : null}
                     </td>
-                    <td className="hp">{seen && (all || own || c.kind === 'pc')
+                    <td className="hp">{seen && (all || c.kind === 'pc' || c.ownerKey || (own && !streaming))
                       ? <span className="hpnum">{c.hp}/{c.maxHp}<TempHp c={c} /></span>
                       : null}
                     </td>
@@ -540,7 +542,7 @@ const CONDITION_TIP: Record<string, string> = {
   envenenado: 'Envenenado: desvantagem em jogadas de ataque e testes de atributo',
   caído: 'Caído: só rasteja; ataques corpo a corpo contra ele têm vantagem',
   agarrado: 'Agarrado: deslocamento 0',
-  contido: 'Contido: deslocamento 0, desvantagem nos ataques, ataques contra ele com vantagem',
+  impedido: 'Impedido: deslocamento 0, desvantagem nos ataques, ataques contra ele com vantagem',
   cego: 'Cego: não enxerga; desvantagem nos ataques, ataques contra ele com vantagem',
   surdo: 'Surdo: não ouve',
   enfeitiçado: 'Enfeitiçado: não ataca quem o enfeitiçou',
@@ -559,10 +561,7 @@ function hasFx(c: Creature) {
     || !!c.inMist || !!c.curses?.length || !!c.attuning;
 }
 
-// Moldura do HUD (src/assets/hud/moldura.webp): já carrega e decodifica ao abrir a mesa,
-// para o primeiro clique numa criatura mostrar o HUD na hora.
 const HUD_FRAME = HUD_ART('moldura');
-if (HUD_FRAME) { const im = new Image(); im.src = HUD_FRAME; im.decode?.().catch(() => undefined); }
 
 /** Coração da barra de vida. */
 const Heart = () => (
@@ -619,7 +618,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         )}
         <div className="hud-chips">
           <span title="Classe de Armadura">CA <b>{hideHp && !c.acKnown ? '?' : armorClass(c)}</b></span>
-          <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : c.speed)}</span>
+          <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : speedOf(c))}</span>
           {inCombat && cb && (myTurn ? <>
             <span className={`eco ${cb.actionUsed && !cb.attacksLeft ? 'used' : ''}`} title="Ação: atacar, conjurar, Disparada, Esquivar...">ação{cb.attacksLeft ? ` +${cb.attacksLeft}` : ''}</span>
             <span className={`eco ${cb.bonusUsed ? 'used' : ''}`} title="Ação bônus">bônus</span>
@@ -678,11 +677,11 @@ export function Decisions() {
 function NpcPicker({ current }: { current: string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
-  const [, bump] = useState(0);
-  const list = listMonsters()
+  const [rev, bump] = useState(0);
+  const list = useMemo(() => listMonsters()
     .map((e) => e.def)
     .filter((m) => !q || m.name.toLowerCase().includes(q.toLowerCase()) || m.type.toLowerCase().includes(q.toLowerCase()) || !!m.tags?.some((t) => t.includes(q.toLowerCase())))
-    .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name, 'pt-BR'));
+    .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name, 'pt-BR')), [q, rev]);
   return (
     <div className="tlist">
       <button className="on" onClick={() => setOpen(true)}>Abrir bestiário (ver / criar / editar)</button>
@@ -697,9 +696,9 @@ function NpcPicker({ current }: { current: string }) {
       </div>
       <div className="hint">clique no mapa para colocar</div>
       {open && createPortal(
-        <div className="overlay" onClick={() => { setOpen(false); bump((n) => n + 1); }}>
+        <div className="overlay">
           <Bestiario onClose={() => { setOpen(false); bump((n) => n + 1); }} pickLabel="escolher para pôr no mapa"
-            onPick={(m) => { ui.set({ npcTemplate: m.id, tool: 'npc' }); setOpen(false); }} />
+            onPick={(m) => { ui.set({ npcTemplate: m.id, tool: 'npc' }); setOpen(false); bump((n) => n + 1); }} />
         </div>,
         document.body,
       )}
@@ -734,13 +733,13 @@ export function ContextMenu() {
   const sel = selectedId ? g.creatures[selectedId] : null;
   const actor = sel && controllable(g, sel.id) ? sel : null;
   const close = () => ui.set({ contextMenu: null });
-  const items: [string, () => void, string?, boolean?][] = [];
+  const items: [string, () => void, string?][] = [];
   if (t && actor && t.id !== actor.id) {
     const d = dist(actor.x, actor.y, t.x, t.y);
     if (!t.dead) {
       // ataques e magias ficam só em Ações; aqui só o furto
       items.push([`✋ Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
-    } else items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
+    } else if (g.rules.corpsesLootable) items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
   }
   if (box && actor) items.push([`$ Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id })]);
   if (t && (isDm || controllable(g, t.id))) items.push(['≡ Ver ficha', () => ui.set({ panel: 'sheet', sheetId: t.id })]);
@@ -770,7 +769,7 @@ export function ContextMenu() {
           </>}
         </div>
       )}
-      {items.map(([label, fn, cls, blocked], i) => <button key={i} disabled={blocked} className={cls ?? ''} onClick={() => { fn(); close(); }}>{label}</button>)}
+      {items.map(([label, fn, cls], i) => <button key={i} className={cls ?? ''} onClick={() => { fn(); close(); }}>{label}</button>)}
     </div>
   );
 }
@@ -807,7 +806,7 @@ export function RemovedNotice({ renderer }: { renderer: Renderer }) {
   const g = useGame();
   const isDm = useIsDm();
   const [asked, setAsked] = useState(false);
-  const mine = g && !isDm ? myCreatures(g) : [];
+  const mine = g && !isDm ? myCreatures(g).filter((c) => !c.summon) : [];
   const gone = !!g && !isDm && mine.length === 0;
   const firstId = mine[0]?.id;
   // voltou: seleciona e mostra o personagem novo

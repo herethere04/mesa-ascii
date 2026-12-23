@@ -1,6 +1,7 @@
 import type { Abilities, Ability, Creature, ItemInstance, Look, Skill, Slot } from '../types';
 import { inst, ITEMS, newUid } from '../items';
 import { rnd } from '../dice';
+import { statCasting } from './bloco';
 
 // Bestiário: formato do bloco de estatísticas de uma criatura, tabelas do Guia do Mestre
 // (Nível de Desafio → proficiência, XP e estatísticas sugeridas) e a conversão em peça na mesa.
@@ -208,7 +209,6 @@ export function multiattackCount(m: Pick<MonsterDef, 'multiattack'>): number {
 }
 
 export function estimateCr(m: MonsterDef): { defensive: number; offensive: number; cr: number; dpr: number; hp: number } {
-  const idx = (cr: number) => CR_TABLE.findIndex((r) => r.cr === cr);
   const hp = avgHp(m.hp) * (m.resist?.length || m.immune?.length ? (m.cr <= 4 ? 2 : m.cr <= 10 ? 1.5 : m.cr <= 16 ? 1.25 : 1) : 1);
   let d = CR_TABLE.findIndex((r) => hp <= r.hp[1]);
   if (d < 0) d = CR_TABLE.length - 1;
@@ -309,6 +309,7 @@ export function monsterToCreature(m: MonsterDef, sceneId: string, x: number, y: 
     boss: m.boss,
     conditions: [],
     stat: JSON.parse(JSON.stringify(m)) as MonsterDef,
+    ...statCasting(m),
   };
 }
 
@@ -331,5 +332,7 @@ export function statPatch(c: Creature, m: MonsterDef): Partial<Creature> {
     hp: c.dead ? 0 : Math.max(1, Math.min(maxHp, c.hp + (maxHp - c.maxHp))),
     hostile: c.hostile,
     boss: m.boss,
+    spellcasting: undefined,
+    ...statCasting(m),
   };
 }
