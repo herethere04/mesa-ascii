@@ -5,6 +5,7 @@ import { MonsterEditor } from './MonsterEditor';
 import { StatBlock } from './StatBlock';
 import { CloseBtn } from '../botoes';
 import { app } from '../../store';
+import { Glifo } from '../glifos';
 
 /** O bestiário fica por cima do menu: o erro de gravação aparece num alerta. */
 const failed = () => alert(app.get().error ?? 'Não deu para guardar no navegador.');
@@ -90,7 +91,7 @@ export function Bestiario({ onClose, onPick, pickLabel = 'pôr na mesa' }: {
             {shown.map((e) => (
               <button key={e.def.id} className={'bs-item' + (e.def.id === sel ? ' on' : '') + (e.def.hostile === false ? '' : ' hostile')}
                 onClick={() => { if (editing && !confirm('Sair da edição sem salvar?')) return; setSel(e.def.id); setEditing(null); }}>
-                <span>{e.def.boss ? '☠ ' : ''}{e.def.name}</span>
+                <span>{e.def.boss && <><Glifo id="horror" /> </>}{e.def.name}</span>
                 <span className="dim small">ND {crLabel(e.def.cr)} · {baseType(e.def.type)}{!e.builtin ? ' · sua' : e.edited ? ' · alterada' : ''}</span>
               </button>
             ))}

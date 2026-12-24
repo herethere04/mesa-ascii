@@ -2,6 +2,7 @@ import { connect, core } from './rust/core';
 import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import './style.css';
+import './tema.css';
 import { app, stage, ui } from './store';
 import type { Intent } from './game/types';
 

@@ -23,6 +23,7 @@ import { CharacterVisualSelect } from '../CharacterVisualSelect';
 import { Progressao } from './Progressao';
 import { BackBtn } from '../botoes';
 import { FotoHud } from './FotoHud';
+import { Glifo } from '../glifos';
 
 // Criador de personagem (D&D 5e, Livro do Jogador 2014), em etapas. Aceita nível inicial
 // acima do 1º (mesas em andamento) e multiclasse. Subir de nível durante o jogo é decisão do mestre.
@@ -168,9 +169,9 @@ export function CharacterCreator({ initial, onCancel, onSave }: {
             <BackBtn disabled={idx <= 0} onClick={() => setStep(steps[idx - 1])} title="etapa anterior" />
             <span className="grow" />
             {step !== 'sheet'
-              ? <button className="primary" onClick={() => setStep(steps[idx + 1])}>avançar ›</button>
+              ? <button className="primary" onClick={() => setStep(steps[idx + 1])}>Avançar</button>
               : <button className="primary" disabled={total > 0} title={total ? 'Resolva as pendências marcadas com !' : ''} onClick={() => onSave({ ...s, name: s.name.trim() })}>
-                  {total ? `${total} pendência(s)` : '>> SALVAR FICHA'}
+                  {total ? `${total} pendência(s)` : 'Salvar ficha'}
                 </button>}
           </div>
         </div>
@@ -331,7 +332,7 @@ function RollTable({ label, entries, value, onChange }: { label: string; entries
     <div style={{ marginTop: 6 }}>
       <div className="row small">
         <b className="gold">{label}</b>
-        <button onClick={() => onChange(pickOne(entries))}>🎲 Rolar {dieOf(entries.length)}</button>
+        <button onClick={() => onChange(pickOne(entries))}><Glifo id="dados" /> Rolar {dieOf(entries.length)}</button>
         {value && <button onClick={() => onChange(undefined)}>✕</button>}
       </div>
       <select value={value ?? ''} onChange={(e) => onChange(e.target.value || undefined)} style={{ maxWidth: '100%' }}>
@@ -535,7 +536,7 @@ function AbilityStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
       </div>
       {s.method === 'roll' && (
         <div className="row">
-          <button onClick={roll}>🎲 rolar {rolls.length ? 'de novo' : ''}</button>
+          <button onClick={roll}><Glifo id="dados" /> rolar {rolls.length ? 'de novo' : ''}</button>
           {rolls.map((r, i) => <span key={i} className="small">[{r.dice.map((d, j) => (j === 3 ? <s key={j} className="dim">{d}</s> : <span key={j}>{d} </span>))}] = <b>{r.total}</b></span>)}
         </div>
       )}
@@ -1019,7 +1020,7 @@ function DetailStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
           </div>
         </>
       )}
-      <div className="hint">🎲 rola nas tabelas de horror (d12) do guia de Ravenloft; o texto continua editável.</div>
+      <div className="hint"><Glifo id="dados" /> rola nas tabelas de horror (d12) do guia de Ravenloft; o texto continua editável.</div>
       <label>Traços de personalidade <RollBtn onRoll={() => patch({ personality: cap(pickOne(HORROR_TRAITS)) })} /></label>
       <textarea rows={2} value={s.personality ?? ''} onChange={(e) => patch({ personality: e.target.value })} />
       <div className="row2">
@@ -1039,8 +1040,8 @@ function DetailStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
       <FearInput onAdd={(t) => patch({ fearSeeds: [...(s.fearSeeds ?? []).filter((x) => x !== t), t].slice(-3) })} />
       <label>Bugiganga</label>
       <div className="row small">
-        <button onClick={() => patch({ flavor: { ...(s.flavor ?? {}), Bugiganga: pickOne(GOTHIC_TRINKETS) } })}>🎲 Gótica (d{GOTHIC_TRINKETS.length})</button>
-        <button onClick={() => patch({ flavor: { ...(s.flavor ?? {}), Bugiganga: pickOne(HORROR_TRINKETS) } })}>🎲 De horror (d{HORROR_TRINKETS.length})</button>
+        <button onClick={() => patch({ flavor: { ...(s.flavor ?? {}), Bugiganga: pickOne(GOTHIC_TRINKETS) } })}><Glifo id="dados" /> Gótica (d{GOTHIC_TRINKETS.length})</button>
+        <button onClick={() => patch({ flavor: { ...(s.flavor ?? {}), Bugiganga: pickOne(HORROR_TRINKETS) } })}><Glifo id="dados" /> De horror (d{HORROR_TRINKETS.length})</button>
       </div>
       <input value={s.flavor?.Bugiganga ?? ''} placeholder="role ou escreva" onChange={(e) => { const f = { ...(s.flavor ?? {}) }; if (e.target.value) f.Bugiganga = e.target.value; else delete f.Bugiganga; patch({ flavor: f }); }} />
     </div>
@@ -1050,7 +1051,7 @@ function DetailStep({ s, patch }: { s: CharacterSheet; patch: Patch }) {
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.');
 
 function RollBtn({ onRoll }: { onRoll: () => void }) {
-  return <button type="button" className="cr-roll" title="Rolar na tabela" onClick={onRoll}>🎲</button>;
+  return <button type="button" className="cr-roll" title="Rolar na tabela" onClick={onRoll}><Glifo id="dados" /></button>;
 }
 
 function FearInput({ onAdd }: { onAdd: (t: string) => void }) {

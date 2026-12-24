@@ -14,6 +14,7 @@ import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 import { CloseBtn } from './botoes';
 import { LIGHT_SOURCES } from '../game/vision';
+import { Glifo, type GlifoId } from './glifos';
 
 const COLS = 5;
 
@@ -22,12 +23,12 @@ const COLS = 5;
 // Arrastar um item para um espaço equipa; arrastar do espaço para a grade guarda.
 
 type Cat = 'all' | 'weapons' | 'armor' | 'use' | 'misc';
-const CATS: { id: Cat; icon: string; label: string; types: string[] }[] = [
-  { id: 'all', icon: '✦', label: 'Tudo', types: [] },
-  { id: 'weapons', icon: '⚔', label: 'Armas', types: ['weapon', 'ammo'] },
-  { id: 'armor', icon: '⛨', label: 'Armaduras e acessórios', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet', 'ring', 'cloak', 'belt', 'wondrous'] },
-  { id: 'use', icon: '⚗', label: 'Consumíveis', types: ['potion', 'food'] },
-  { id: 'misc', icon: '❖', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
+const CATS: { id: Cat; icon: GlifoId; label: string; types: string[] }[] = [
+  { id: 'all', icon: 'mochila', label: 'Tudo', types: [] },
+  { id: 'weapons', icon: 'combate', label: 'Armas', types: ['weapon', 'ammo'] },
+  { id: 'armor', icon: 'escudo', label: 'Armaduras e acessórios', types: ['armor', 'shield', 'helm', 'gloves', 'boots', 'amulet', 'ring', 'cloak', 'belt', 'wondrous'] },
+  { id: 'use', icon: 'pocao', label: 'Consumíveis', types: ['potion', 'food'] },
+  { id: 'misc', icon: 'bau', label: 'Tesouros e diversos', types: ['treasure', 'misc'] },
 ];
 const SECTION_OF = (d: ItemDef): Exclude<Cat, 'all'> => (CATS.find((c) => c.id !== 'all' && c.types.includes(d.type))?.id ?? 'misc') as Exclude<Cat, 'all'>;
 
@@ -205,7 +206,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
         onDragOver={(e) => { if (drag?.from === 'slot') { e.preventDefault(); setOver('grid'); } }} onDrop={onDropGrid}>
         <div className="w3-cats">
           {CATS.map((k) => (
-            <button key={k.id} className={cat === k.id ? 'on' : ''} title={k.label} onClick={() => setCat(k.id)}>{k.icon}</button>
+            <button key={k.id} className={cat === k.id ? 'on' : ''} title={k.label} onClick={() => setCat(k.id)}><Glifo id={k.icon} /></button>
           ))}
           <span className="w3-sort">
             ordenar:
@@ -317,13 +318,13 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
               <span className="w3-gl">Vitalidade</span>
               <span className="w3-gbar">{!secret && <HpFill c={c} />}</span>
               <b>{secret ? '?' : <>{c.hp}<span className="dim">/{c.maxHp}</span><TempHp c={c} /></>}</b>
-              <span className="w3-gi">✚</span>
+              <span className="w3-gi"><Glifo id="cura" /></span>
             </div>
             <div className="w3-gauge ac">
               <span className="w3-gl">Defesa</span>
               <span className="w3-gbar"><i style={{ width: `${secret && !c.acKnown ? 0 : Math.min(100, (armorClass(c) / 25) * 100)}%` }} /></span>
               <b>CA {secret && !c.acKnown ? '?' : armorClass(c)}</b>
-              <span className="w3-gi">⛨</span>
+              <span className="w3-gi"><Glifo id="escudo" /></span>
             </div>
           </div>
         </div>
@@ -360,7 +361,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
       {/* topo: peso e ouro (o título e as abas ficam no quadro) */}
       <div className="w3-purse">
         <span className={`w3-load ${load}`} title={`Capacidade: ${cap.factors.join(' · ')} = ${fmtKg(cap.max)}\nErguer, empurrar ou arrastar: até ${fmtKg(cap.drag)}${rules.encumbrance === 'variant' ? `\nSobrecarregado acima de ${fmtKg(cap.light)}; sobrecarga pesada acima de ${fmtKg(cap.heavy)}` : ''}\nMoedas: 100 ≈ 1 kg`}>
-          {fmtKg(kg)} / {fmtKg(cap.max)} ⚖
+          {fmtKg(kg)} / {fmtKg(cap.max)} <Glifo id="peso" />
         </span>
         <span className="gold" title="Peças de ouro (100 moedas ≈ 1 kg)">{(c.gold ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} po <Coin /></span>
         <div className="w3-loadline">
@@ -430,7 +431,7 @@ function ItemCard({ c, d, it, slot, anchor, pinned, actions }: {
         <div className="w3-desc">{d.desc}</div>
         {d.attune && <AttuneInfo c={c} d={d} it={it} />}
         <div className="w3-rar">{RARITY_LABEL[r] ?? r}</div>
-        <div className="w3-foot"><span>{fmtKg(KG(d.weight) * (it.qty || 1))}{it.qty > 1 ? ` (${fmtKg(KG(d.weight))} cada)` : ''} ⚖</span><span>{d.value} po <Coin /></span><span className="dim">{gridSize(d).join('×')}</span></div>
+        <div className="w3-foot"><span>{fmtKg(KG(d.weight) * (it.qty || 1))}{it.qty > 1 ? ` (${fmtKg(KG(d.weight))} cada)` : ''} <Glifo id="peso" /></span><span>{d.value} po <Coin /></span><span className="dim">{gridSize(d).join('×')}</span></div>
         {!pinned && <div className="w3-hint">clique: fixar · duplo clique: {slot ? 'guardar' : d.type === 'food' || d.type === 'potion' ? 'usar' : d.slot ? 'equipar' : '—'}{!slot ? ' · botão direito: largar' : ''}</div>}
       </div>
       {actions}

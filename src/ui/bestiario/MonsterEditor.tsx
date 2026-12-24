@@ -8,6 +8,7 @@ import {
   type MonsterDef, type Size, SIZE_DIE, SIZE_LABEL, SIZE_SCALE, suggestedToHit, crLabel,
 } from '../../game/dnd/monstros';
 import { StatBlock } from './StatBlock';
+import { Glifo } from '../glifos';
 
 // Editor de criatura do mestre: todos os campos do bloco de estatísticas, com as sugestões
 // do Guia do Mestre (estatísticas por Nível de Desafio) e a estimativa do ND.
@@ -260,7 +261,7 @@ function AttackRow({ a, m, onChange, onRemove }: { a: MonsterAttack; m: MonsterD
         {[...new Set([...DAMAGE_TYPES, a.damageType])].map((d) => <option key={d} value={d}>{d}</option>)}
       </select>
       <input className="grow" value={a.extra ?? ''} placeholder="efeito extra (ex.: +1d6 de veneno, CD 12 For ou caído)" onChange={(e) => onChange({ extra: e.target.value || undefined })} />
-      <button className="x" title="remover ataque" onClick={onRemove}>x</button>
+      <button className="x" title="remover ataque" onClick={onRemove}><Glifo id="lixo" /></button>
     </div>
   );
 }
@@ -275,7 +276,7 @@ function FeatureList({ title, list, onChange, hint }: { title: string; list?: Fe
         <div key={i} className="me-feat">
           <input value={f.name} placeholder="Nome" onChange={(e) => set(i, { name: e.target.value })} />
           <textarea rows={2} value={f.desc} placeholder="O que faz" onChange={(e) => set(i, { desc: e.target.value })} />
-          <button className="x" title="remover" onClick={() => { const n = items.filter((_, j) => j !== i); onChange(n.length ? n : undefined); }}>x</button>
+          <button className="x" title="remover" onClick={() => { const n = items.filter((_, j) => j !== i); onChange(n.length ? n : undefined); }}><Glifo id="lixo" /></button>
         </div>
       ))}
       <button onClick={() => onChange([...items, { name: '', desc: '' }])}>+ adicionar</button>

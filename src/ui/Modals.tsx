@@ -17,13 +17,14 @@ import { Inventario } from './Inventario';
 import { Ficha } from './Ficha';
 import { Coin, Ic } from './icones';
 import { CloseBtn } from './botoes';
+import { Glifo } from './glifos';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''}`}>
         <div className="mhead">
-          <span>┌─ {title} ─</span>
+          <span>{title}</span>
           <CloseBtn onClick={onClose} />
         </div>
         <div className="mbody">{children}</div>
@@ -189,7 +190,7 @@ export function StealModal() {
   const R = g.rules.steal;
   const go = (uid: string) => { send({ t: 'steal', id: thief.id, target: v.id, itemUid: uid }); close(); };
   return (
-    <Modal title={`FURTAR · ${v.name}`} onClose={close}>
+    <Modal title={`Furtar · ${v.name}`} onClose={close}>
       <div className="steal">
         <p>
           {thief.name} tenta furtar <b>{v.name}</b> sem ser notado.<br />
@@ -250,7 +251,7 @@ export function CombatStartModal() {
     ['Neutros', list.filter((c) => c.kind === 'npc' && !c.hostile)],
   ];
   return (
-    <Modal title="INICIAR COMBATE · quem rola iniciativa?" onClose={close}>
+    <Modal title="Iniciar combate · quem rola iniciativa?" onClose={close}>
       <div className="combatstart">
         {groups.map(([name, arr]) => arr.length > 0 && (
           <div key={name}>
@@ -268,7 +269,7 @@ export function CombatStartModal() {
         ))}
         <div className="dim small">A iniciativa (d20 + Des) é rolada automaticamente para todos os marcados.{g.rules.groupNpcInitiative ? ' NPCs do mesmo tipo rolam juntos.' : ''}</div>
         <div className="row">
-          <button className="danger" disabled={!chosen.size} onClick={() => { send({ t: 'dm.startCombat', ids: [...chosen!] }); close(); }}>⚔ rolar iniciativa ({chosen.size})</button>
+          <button className="danger" disabled={!chosen.size} onClick={() => { send({ t: 'dm.startCombat', ids: [...chosen!] }); close(); }}><Glifo id="combate" /> Rolar iniciativa ({chosen.size})</button>
           <button onClick={close}>cancelar</button>
         </div>
       </div>
@@ -286,7 +287,7 @@ export function RulesModal() {
   // regras que a campanha ainda não tem aparecem com o valor padrão (o motor já as trata assim)
   const r = draft ?? { ...DEFAULT_RULES, ...g.rules };
   return (
-    <Modal title="REGRAS DA CASA" onClose={close} wide>
+    <Modal title="Regras da casa" onClose={close} wide>
       <div className="rules">
         <p className="dim">Padrão: SRD 5.2. Mude o que quiser; vale para esta campanha e fica salvo junto com ela.</p>
         {RULE_FIELDS.map((f) => {
@@ -326,7 +327,7 @@ export function SceneModal() {
   const [ambient, setAmbient] = useState<'night' | 'dusk' | 'day' | 'dungeon'>('night');
   const close = () => ui.set({ panel: 'none' });
   return (
-    <Modal title="NOVA CENA" onClose={close}>
+    <Modal title="Nova cena" onClose={close}>
       <div className="form">
         <label>Nome</label>
         <input value={name} onChange={(e) => setName(e.target.value)} />

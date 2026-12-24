@@ -8,6 +8,7 @@ import type { GameState, SceneData, TileCode } from '../game/types';
 import { deleteSave, exportSave, hostGame, listSaves, loadSave, saveGame } from '../net/session';
 import { CampaignMap, PlacePreview, PREVIEW_COLORS, freeMapSpot } from './CampaignMap';
 import { Crumbs, Mode, randomRoom } from './menuParts';
+import { Glifo } from './glifos';
 
 // Menu do mestre: campanhas > mapa da campanha > lugar > abrir a mesa.
 
@@ -79,7 +80,7 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
     <div className="form">
       <Crumbs items={[['‹ início', onBack], ['Mestre', null]]} />
       <button className="char new bs-open" onClick={() => setBestiary(true)}>
-        <b>≡ Bestiário</b>
+        <b><Glifo id="bestiario" /> Bestiário</b>
         <span>criaturas prontas do SRD e as suas: ver, criar e editar</span>
       </button>
       {bestiary && createPortal(
@@ -94,13 +95,13 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
           return (
             <div key={s.id} className="save-row">
               <button onClick={() => { const st = loadSave(s.id); if (st) open(st); else app.set({ error: 'Não foi possível abrir esta campanha. O arquivo original foi preservado.' }); }}>
-                <span className="gold">&gt; {s.name}</span>{' '}
+                <span className="gold">{s.name}</span>{' '}
                 <span className="dim">{n} {n === 1 ? 'lugar' : 'lugares'} · {new Date(s.updatedAt).toLocaleString('pt-BR')}</span>
               </button>
-              <button title="Exportar (.json)" onClick={() => { const st = loadSave(s.id); if (st) exportSave(st); }}>⇩</button>
+              <button title="Exportar (.json)" onClick={() => { const st = loadSave(s.id); if (st) exportSave(st); }}><Glifo id="baixar" /></button>
               <button className="x" title="Apagar campanha" onClick={() => {
                 if (confirm(`Apagar a campanha "${s.name}"? Não dá para desfazer.`)) { deleteSave(s.id); setSaves(listSaves()); }
-              }}>x</button>
+              }}><Glifo id="lixo" /></button>
             </div>
           );
         })}
@@ -111,7 +112,7 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
         <div className="row">
           <button className="on" onClick={() => setCreating(true)}>+ Nova campanha</button>
           <label className="file">
-            ^ Importar campanha (.json)
+            Importar campanha (.json)
             <input type="file" accept=".json" onChange={(e) => onImport(e.target.files?.[0])} />
           </label>
         </div>
@@ -209,7 +210,7 @@ function CampaignView({ game, place, setPlace, persist, onBack }: {
           </div>
           <Mode online={online} setOnline={setOnline} />
           {game.activeSceneId !== sc.id && <div className="hint">Os personagens dos jogadores serão levados para este lugar.</div>}
-          <button className="primary" disabled={connecting || !code} onClick={openTable}>{connecting ? 'abrindo...' : '>> ABRIR MESA'}</button>
+          <button className="primary" disabled={connecting || !code} onClick={openTable}>{connecting ? 'abrindo...' : 'Abrir a mesa'}</button>
         </div>
       )}
     </div>

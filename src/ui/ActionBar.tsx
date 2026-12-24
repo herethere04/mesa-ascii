@@ -28,6 +28,7 @@ import { ZONES, zoneCells } from '../game/zonas';
 import { ABILITY_NAME, DND_CLASS, SPELL, SPELLS } from '../game/dnd/dados';
 import { canSee, lightGrid, LIGHT_SOURCES, lightOptions, rangedField, laneHint, sightRange } from '../game/vision';
 import { BackBtn, CloseBtn, HUD_ART } from './botoes';
+import { comGlifo, Glifo, Simbolo } from './glifos';
 
 // Barra de ações do painel do personagem: cada botão abre as opções que dá para usar agora
 // (ataques, truques, magias, ação bônus, ações, itens e o que vai em cada mão). Escolhida a opção,
@@ -86,7 +87,7 @@ function candidates(g: GameState, c: Creature, isDm: boolean, allies: boolean, d
 interface Detail { icon: ReactNode; title: ReactNode; sub?: ReactNode; body?: ReactNode; spell?: SpellDef; act?: { label: string; off?: string; run: () => void } }
 const DetailCtx = createContext<((d: Detail) => void) | null>(null);
 
-/** Ícone grande de uma opção sem imagem: o símbolo do começo do rótulo (⚔, », ↶...). */
+/** Ícone grande de uma opção sem imagem: o símbolo do começo do rótulo (⚔, », ↶...), em desenho. */
 const glyphOf = (label: ReactNode) => (typeof label === 'string' ? [...label.trim()][0] ?? '✦' : '✦');
 
 /** Escolha de uma variante: botões quando são poucas, lista quando são muitas. */
@@ -105,13 +106,13 @@ function Picks({ label, list, value, onPick }: { label: string; list: Pick<Choic
 function Opt({ label, sub, onClick, off, desc, onInfo, icon, spell }: { label: ReactNode; sub?: ReactNode; onClick: () => void; off?: string; desc?: ReactNode; onInfo?: () => void; icon?: ReactNode; spell?: SpellDef }) {
   const show = useContext(DetailCtx);
   const big = show && (desc || spell) ? () => show({
-    icon: icon ?? <span className="sp-ic glyph huge">{glyphOf(label)}</span>,
+    icon: icon ?? <span className="sp-ic glyph huge"><Simbolo ch={glyphOf(label)} /></span>,
     title: typeof label === 'string' ? label.replace(/^\S+\s/, '') : label, sub, body: desc, spell, act: { label: 'Usar', off, run: onClick },
   }) : null;
   return (
     <div className="ab-row">
       <button className={`ab-opt ${off ? 'off' : ''}`} disabled={!!off} title={off} onClick={onClick}>
-        <span className="ab-l">{label}</span>
+        <span className="ab-l">{comGlifo(label)}</span>
         {(sub || off) && <span className="ab-s">{off || sub}</span>}
       </button>
       {onInfo ? (
@@ -139,7 +140,7 @@ const PROP_TXT: Record<string, string> = {
 function weaponIcon(c: Creature, key: AttackKey): ReactNode {
   const it = key === 'main' ? c.equipment.mainHand : key === 'off' ? c.equipment.offHand : null;
   const d = it && !c.stat?.attacks.length ? ITEMS[it.itemId] : undefined;
-  return d ? <div className="sd-bigic"><ItemIcon d={d} /></div> : <span className="sp-ic glyph huge">⚔</span>;
+  return d ? <div className="sd-bigic"><ItemIcon d={d} /></div> : <span className="sp-ic glyph huge"><Glifo id="combate" /></span>;
 }
 
 /** Descrição de um ataque (arma, arremesso ou ataque do bloco de estatísticas). */
@@ -743,7 +744,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer }: { g: GameState; c: Cre
           <Opt label="↶ Desengajar (peça)" off={inFight ? bw : 'só em combate'} sub="sair sem ataques de oportunidade" desc={`Promovido a ${myPromo.name}: Desengajar com a ação bônus.`} onClick={() => { send({ t: 'act', id: c.id, act: 'disengage', bonus: true }); close(); }} />
         )}
         {lvB > 0 && <>
-          <div className="ab-lvl">♟ Mestre do Tabuleiro <SorceryPips c={c} /></div>
+          <div className="ab-lvl"><Glifo id="peao" /> Mestre do Tabuleiro <SorceryPips c={c} /></div>
           {(Object.keys(PIECES) as Piece[]).map((p) => {
             const d = PIECES[p];
             const queenUsed = p === 'queen' && (c.used?.queen ?? 0) >= 1;

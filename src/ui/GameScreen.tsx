@@ -230,7 +230,7 @@ function onTurn(r: Renderer, id: string, name: string, round: number) {
   const mine = !!g && controllable(g, id) && !isDm;
   const c = g?.creatures[id];
   const key = ++bannerKey;
-  stage.set({ banner: { key, text: mine ? 'SUA VEZ' : `Vez de ${name}`, mine, round } });
+  stage.set({ banner: { key, text: mine ? 'Sua vez' : `Vez de ${name}`, mine, round } });
   setTimeout(() => { if (stage.get().banner?.key === key) stage.set({ banner: null }); }, 1900);
   if (c && (mine || isDm)) {
     ui.set({ selectedId: id, contextMenu: null });

@@ -17,3 +17,9 @@ descrições curtas escritas para esta mesa. Dungeons & Dragons é marca da Wiza
 ## Miniaturas dos personagens
 As cinco miniaturas em `src/assets/characters/` foram reconstruídas com TripoSG a partir
 das referências fornecidas pelo dono do projeto e preparadas para a mesa no Blender.
+
+## Interface
+- Símbolos (`src/ui/glifosDados.ts`): https://game-icons.net, por Lorc, Delapouite e colaboradores, sob
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Só a cor e o tamanho foram alterados.
+- Fontes Alegreya e Alegreya Sans, de Juan Pablo del Peral (Huerta Tipográfica), sob SIL Open Font License 1.1
+  (licenças em `src/assets/fontes/`).

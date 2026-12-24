@@ -10,6 +10,7 @@ import { FichaView } from './criador/FichaView';
 import { Progressao } from './criador/Progressao';
 import { Crumbs, Mode } from './menuParts';
 import { CloseBtn } from './botoes';
+import { Glifo } from './glifos';
 
 // Menu do jogador: seus personagens (fichas), criar personagem e entrar na mesa de um mestre.
 
@@ -74,7 +75,7 @@ export function MenuPlayer({ onBack }: { onBack: () => void }) {
         <input className="code" value={room} onChange={(e) => setRoom(e.target.value.toUpperCase())} placeholder="EX: K7Q2M" maxLength={12}
           onKeyDown={(e) => e.key === 'Enter' && join()} />
         <Mode online={online} setOnline={setOnline} />
-        <button className="primary" disabled={connecting || !char} onClick={join}>{connecting ? 'conectando...' : '>> ENTRAR NA MESA'}</button>
+        <button className="primary" disabled={connecting || !char} onClick={join}>{connecting ? 'conectando...' : 'Entrar na mesa'}</button>
       </div>
 
       {editing && createPortal(
@@ -140,7 +141,7 @@ function CharCard({ c, on, onClick, onDelete, onView, onEdit }: {
         {onView && <button className="link" onClick={(e) => { e.stopPropagation(); onView(); }}>ficha</button>}
         {onEdit && <button className="link" onClick={(e) => { e.stopPropagation(); onEdit(); }}>editar</button>}
       </span>
-      <button className="x" title="Apagar ficha" onClick={(e) => { e.stopPropagation(); onDelete(); }}>x</button>
+      <button className="x" title="Apagar ficha" onClick={(e) => { e.stopPropagation(); onDelete(); }}><Glifo id="lixo" /></button>
     </div>
   );
 }

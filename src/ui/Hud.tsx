@@ -1,7 +1,7 @@
 import { preloadNpcModel } from '../render/characterModels';
 import { BAROVIA } from '../game/visuals';
 import { HpFill, TempHp } from './HpFill';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
 import { useGame, useIsDm, useSeesAll } from './hooks';
 import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
@@ -26,6 +26,7 @@ import { ItemGlossary } from './Glossario';
 import { chestThumb, portrait, propThumb } from '../render/portrait';
 import { useFigurePortrait } from './useFigurePortrait';
 import { CloseBtn, HUD_ART } from './botoes';
+import { Glifo, type GlifoId } from './glifos';
 
 // ------------------------------------------------------------------ barra superior
 
@@ -60,7 +61,7 @@ export function TopBar() {
   const players = Object.values(g.players);
   return (
     <div className="topbar">
-      <span className="brand">MESA SOMBRIA</span>
+      <span className="brand">Mesa Sombria</span>
       <span className="sep">|</span>
       <span title="Campanha">{g.campaign.name}</span>
       <span className="sep">/</span>
@@ -70,7 +71,7 @@ export function TopBar() {
         sala <b>{room}</b> <span className="dim">({online ? 'online' : 'local'})</span>
       </span>
       <span className="sep">|</span>
-      <span className="dim">{isDm ? 'MESTRE' : 'JOGADOR'}</span>
+      <span className="dim">{isDm ? 'Mestre' : 'Jogador'}</span>
       {players.length > 0 && (
         <span className="players">
           {players.map((p) => <span key={p.key} className={p.online ? 'on' : 'off'} title={p.online ? 'online' : 'offline'}>{p.online ? '●' : '○'} {p.name}</span>)}
@@ -134,9 +135,9 @@ export function DmPanel() {
     <button className={`tl-btn ${tool === t ? 'on' : ''}`} onClick={() => ui.set({ tool: t })}><span className="tl-pic">{pic}</span>{label}</button>
   );
   const img = (url: string | null) => (url ? <img src={url} alt="" draggable={false} /> : null);
-  const B = (id: DmMenu, icon: string, label: string, status: string, cls = '') => (
+  const B = (id: DmMenu, icon: GlifoId, label: string, status: string, cls = '') => (
     <button className={`dm-btn ${menu === id ? 'on' : ''} ${cls}`} onClick={() => setMenu(menu === id ? null : id)}>
-      <span className="dm-ic">{icon}</span>
+      <span className="dm-ic"><Glifo id={icon} /></span>
       <span className="dm-l">{label}<span className="dm-s">{status}</span></span>
       <span className="dm-arrow">›</span>
     </button>
@@ -210,13 +211,13 @@ export function DmPanel() {
     <>
       <h4>Combate</h4>
       {!g.combat ? (
-        <button className="danger wide" onClick={() => { ui.set({ panel: 'combatStart', combatPreselect: [] }); setMenu(null); }}>⚔ Iniciar combate</button>
+        <button className="danger wide" onClick={() => { ui.set({ panel: 'combatStart', combatPreselect: [] }); setMenu(null); }}><Glifo id="combate" /> Iniciar combate</button>
       ) : (
         <>
           <div className="dim small">Rodada {g.combat.round} · vez de <span className="gold">{currentCombatant(g)?.name ?? '—'}</span></div>
           <div className="row">
-            <button className="primary" onClick={() => send({ t: 'dm.nextTurn' })}>próximo turno ›</button>
-            <button className="danger" onClick={() => { if (confirm('Encerrar o combate?')) send({ t: 'dm.endCombat' }); }}>encerrar</button>
+            <button className="primary" onClick={() => send({ t: 'dm.nextTurn' })}>Próximo turno</button>
+            <button className="danger" onClick={() => { if (confirm('Encerrar o combate?')) send({ t: 'dm.endCombat' }); }}>Encerrar</button>
           </div>
           {sel && !sel.dead && !g.combat.order.some((o) => o.creatureId === sel.id) && (
             <button className="wide" onClick={() => send({ t: 'dm.addToCombat', id: sel.id })}>+ colocar {sel.name} no combate</button>
@@ -258,9 +259,9 @@ export function DmPanel() {
     <>
       <h4>Descanso</h4>
       <div className="dim small">Personagens na cena: {scenePcs.map((c) => c.name).join(', ') || 'nenhum'}</div>
-      <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'short' })}>☕ Descanso curto (1 hora)</button>
+      <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'short' })}><Glifo id="descanso" /> Descanso curto (1 hora)</button>
       <div className="hint">gasta dados de vida para curar; volta o que é de descanso curto (chi, manobras, pacto...)</div>
-      <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => { if (confirm('Descanso longo para o grupo?')) send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'long' }); }}>🌙 Descanso longo (8 horas)</button>
+      <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => { if (confirm('Descanso longo para o grupo?')) send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'long' }); }}><Glifo id="noite" /> Descanso longo (8 horas)</button>
       <div className="hint">todos os PV, espaços, habilidades e metade dos dados de vida; acabam magias ativas</div>
       {sel && <button className="wide" disabled={!!g.combat} onClick={() => send({ t: 'dm.rest', ids: [sel.id], kind: 'long' })}>só {sel.name}: descanso longo</button>}
       {g.combat && <div className="hint">não dá para descansar durante o combate</div>}
@@ -273,15 +274,15 @@ export function DmPanel() {
   const misty = scenePcs.filter((c) => c.inMist).length;
   return (
     <div className="dmpanel">
-      <div className="phead">MESTRE</div>
+      <div className="phead">Mestre</div>
       <div className="dm-btns">
-        {B('tools', '✎', 'Ferramentas', TOOL_LABEL[tool] ?? tool)}
-        {B('move', '⚑', 'Movimento', pcs.length ? `${freeCount}/${pcs.length} liberados` : 'sem jogadores')}
-        {B('combat', '⚔', 'Combate', g.combat ? `rodada ${g.combat.round}` : 'fora de combate', g.combat ? 'hot' : '')}
-        {B('scene', '☾', 'Cena', `${sc.name} · ${AMBIENT[sc.ambient] ?? sc.ambient}${sc.weather === 'rain' ? ' · chuva' : ''}`)}
-        {B('rest', '☕', 'Descanso', 'curto ou longo')}
-        {B('horror', '☠', 'Horror', misty ? `${misty} na névoa` : 'medo, estresse, névoa, cartas')}
-        {B('items', '⚱', 'Itens', `glossário · ${Object.keys(ITEMS).length} itens`)}
+        {B('tools', 'ferramentas', 'Ferramentas', TOOL_LABEL[tool] ?? tool)}
+        {B('move', 'movimento', 'Movimento', pcs.length ? `${freeCount}/${pcs.length} liberados` : 'sem jogadores')}
+        {B('combat', 'combate', 'Combate', g.combat ? `rodada ${g.combat.round}` : 'fora de combate', g.combat ? 'hot' : '')}
+        {B('scene', 'cena', 'Cena', `${sc.name} · ${AMBIENT[sc.ambient] ?? sc.ambient}${sc.weather === 'rain' ? ' · chuva' : ''}`)}
+        {B('rest', 'descanso', 'Descanso', 'curto ou longo')}
+        {B('horror', 'horror', 'Horror', misty ? `${misty} na névoa` : 'medo, estresse, névoa, cartas')}
+        {B('items', 'itens', 'Itens', `glossário · ${Object.keys(ITEMS).length} itens`)}
       </div>
       {fly && (
         <div className={`dm-fly ${menu === 'tools' ? 'tools' : ''} ${menu === 'items' ? 'glossary' : ''}`}>
@@ -364,7 +365,7 @@ function HorrorMenu({ g, sel, scenePcs }: { g: GameState; sel: Creature | null; 
         <>
           <div className="hz-sec">Névoa mortal</div>
           <div className="hz-seg">
-            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: true })}>☁ entrar</button>
+            <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: true })}><Glifo id="nevoa" /> entrar</button>
             <button disabled={none} onClick={() => send({ t: 'dm.mist', ids, on: false })}>sair</button>
           </div>
           <div className="hint">Con CD 20 no começo de cada turno ou +1 de exaustão; descanso longo não tira exaustão.</div>
@@ -400,7 +401,7 @@ function HorrorMenu({ g, sel, scenePcs }: { g: GameState; sel: Creature | null; 
         </>
       )}
 
-      <button className="hz-cards" onClick={() => send({ t: 'dm.tarokka' })}>🂠 Ler as cartas <span>só você vê</span></button>
+      <button className="hz-cards" onClick={() => send({ t: 'dm.tarokka' })}><Glifo id="cartas" /> Ler as cartas <span>só você vê</span></button>
     </div>
   );
 }
@@ -427,7 +428,7 @@ export function LogPanel() {
   };
   return (
     <div className={`logpanel ${open ? '' : 'closed'}`}>
-      <div className="phead" onClick={() => setOpen(!open)}>REGISTRO {open ? '[-]' : '[+]'}</div>
+      <div className="phead" onClick={() => setOpen(!open)}>Registro<span className="seta">{open ? '−' : '+'}</span></div>
       {open && (
         <>
           <div className="log" ref={box}>
@@ -457,6 +458,10 @@ export function InitiativeTable({ renderer }: { renderer: Renderer }) {
   const isDm = useIsDm();
   const streaming = useStore(ui, (s) => s.stream);
   const [open, setOpen] = useState(true);
+  // lista maior que a tela: a linha de quem joga agora fica à vista
+  const row = useRef<HTMLTableRowElement>(null);
+  const turn = g?.combat?.turn;
+  useEffect(() => { row.current?.scrollIntoView({ block: 'nearest' }); }, [turn, open]);
   if (!g?.combat) return null;
   const cb = g.combat;
   const cur = currentCombatant(g);
@@ -465,10 +470,10 @@ export function InitiativeTable({ renderer }: { renderer: Renderer }) {
   const curSeen = !!cur && (all || visibleToMe(g, cur));
   return (
     <div className={`inittable ${open ? '' : 'closed'}`}>
-      <div className="phead" onClick={() => setOpen(!open)}>INICIATIVA · RODADA {cb.round} {open ? '[-]' : '[+]'}</div>
+      <div className="phead" onClick={() => setOpen(!open)}>Iniciativa · rodada {cb.round}<span className="seta">{open ? '−' : '+'}</span></div>
       {open && (
         <>
-          <table>
+          <div className="itlist"><table>
             <thead><tr><th /><th>nome</th><th title="d20 + Destreza">ini</th><th>d20</th><th>PV</th></tr></thead>
             <tbody>
               {cb.order.map((o, i) => {
@@ -482,7 +487,7 @@ export function InitiativeTable({ renderer }: { renderer: Renderer }) {
                 const m = mod(abilityScore(c, 'dex'));
                 const out = c.conditions.includes('inconsciente');
                 return (
-                  <tr key={o.creatureId}
+                  <tr key={o.creatureId} ref={i === cb.turn ? row : undefined}
                     className={`${i === cb.turn ? 'cur' : ''} ${c.hostile ? 'hostile' : c.kind === 'pc' ? 'pc' : ''} ${out ? 'out' : ''}`}
                     onClick={() => {
                       if (!seen) return;
@@ -504,10 +509,10 @@ export function InitiativeTable({ renderer }: { renderer: Renderer }) {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
           {cur && (
             <div className="itnow">
-              {mine ? <b className="yourturn">SUA VEZ</b> : <span>Vez de <b className="gold">{curSeen ? cur.name : '???'}</b></span>}
+              {mine ? <b className="yourturn">Sua vez</b> : <span>Vez de <b className="gold">{curSeen ? cur.name : '???'}</b></span>}
               {(mine || isDm) && (
                 <div className="econ">
                   <span className={cb.actionUsed ? 'used' : 'free'}>● ação</span>
@@ -516,9 +521,9 @@ export function InitiativeTable({ renderer }: { renderer: Renderer }) {
                 </div>
               )}
               <div className="row">
-                {mine && <button className="primary" onClick={() => send({ t: 'endTurn', id: cur.id })}>fim do turno ›</button>}
-                {isDm && <button className="primary" onClick={() => send({ t: 'dm.nextTurn' })}>próximo turno ›</button>}
-                {isDm && <button className="danger" onClick={() => { if (confirm('Encerrar o combate?')) send({ t: 'dm.endCombat' }); }}>encerrar</button>}
+                {mine && <button className="primary" onClick={() => send({ t: 'endTurn', id: cur.id })}>Fim do turno</button>}
+                {isDm && <button className="primary" onClick={() => send({ t: 'dm.nextTurn' })}>Próximo turno</button>}
+                {isDm && <button className="danger" onClick={() => { if (confirm('Encerrar o combate?')) send({ t: 'dm.endCombat' }); }}>Encerrar</button>}
               </div>
             </div>
           )}
@@ -577,7 +582,7 @@ const Heart = () => (
 function AttuneChip({ c }: { c: Creature }) {
   const d = item([...c.inventory, ...Object.values(c.equipment)].find((x) => x?.uid === c.attuning?.uid));
   if (!c.attuning) return null;
-  return <span className="att" title={`${c.attuning.end ? 'Desfazendo a sintonização com' : 'Sintonizando com'} ${d?.name ?? 'o item'}: conclui no próximo descanso curto ou longo`}>⌛ sintonia</span>;
+  return <span className="att" title={`${c.attuning.end ? 'Desfazendo a sintonização com' : 'Sintonizando com'} ${d?.name ?? 'o item'}: conclui no próximo descanso curto ou longo`}><Glifo id="ampulheta" /> sintonia</span>;
 }
 
 export function CharPanel({ renderer }: { renderer: Renderer }) {
@@ -666,7 +671,7 @@ export function Decisions() {
           <div className="dt">! {d.text}</div>
           <div className="dim small">Como {g.creatures[d.victimId]?.name ?? 'o alvo'} reage?</div>
           <div className="row">
-            <button className="danger" onClick={() => send({ t: 'dm.resolveDecision', id: d.id, action: 'combat' })}>⚔ atacar (combate)</button>
+            <button className="danger" onClick={() => send({ t: 'dm.resolveDecision', id: d.id, action: 'combat' })}><Glifo id="combate" /> Atacar (combate)</button>
             <button onClick={() => send({ t: 'dm.resolveDecision', id: d.id, action: 'ignore' })}>deixar passar</button>
           </div>
         </div>
@@ -745,6 +750,8 @@ export function ContextMenu() {
     const m = 8, w = el.offsetWidth, h = el.offsetHeight;
     const left = Math.max(m, Math.min(cm.x + 6, innerWidth - w - m));
     const top = cm.y + 6 + h > innerHeight - m ? Math.max(m, Math.min(cm.y - h - 6, innerHeight - h - m)) : cm.y + 6;
+    // aplica já: abrindo de novo no mesmo ponto o React não vê mudança e a caixa ficaria presa no canto
+    el.style.left = `${left}px`; el.style.top = `${top}px`;
     setPos({ left, top });
   }, [cm]);
   if (!g || !cm) return null;
@@ -758,18 +765,18 @@ export function ContextMenu() {
     const d = dist(actor.x, actor.y, t.x, t.y);
     if (!t.dead) {
       // ataques e magias ficam só em Ações; aqui só o furto
-      items.push([`✋ Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
-    } else if (g.rules.corpsesLootable) items.push(['☠ Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
+      items.push([`Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
+    } else if (g.rules.corpsesLootable) items.push(['Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
   }
-  if (box && actor) items.push([`$ Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id })]);
-  if (t && (isDm || controllable(g, t.id))) items.push(['≡ Ver ficha', () => ui.set({ panel: 'sheet', sheetId: t.id })]);
+  if (box && actor) items.push([`Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id })]);
+  if (t && (isDm || controllable(g, t.id))) items.push(['Ver ficha', () => ui.set({ panel: 'sheet', sheetId: t.id })]);
   if (t && isDm) {
-    if (!t.dead && sel?.id !== t.id) items.push(['> Selecionar / controlar', () => ui.set({ selectedId: t.id })]);
-    if (g.combat && !g.combat.order.some((o) => o.creatureId === t.id) && !t.dead) items.push(['+ Colocar no combate', () => send({ t: 'dm.addToCombat', id: t.id })]);
-    items.push([t.hostile ? '☮ Tornar neutro' : '! Tornar hostil', () => send({ t: 'dm.updateCreature', id: t.id, patch: { hostile: !t.hostile } })]);
-    items.push(['x Remover criatura', () => { if (confirm(`Remover ${t.name}?`)) send({ t: 'dm.removeCreature', id: t.id }); }, 'danger']);
+    if (!t.dead && sel?.id !== t.id) items.push(['Selecionar / controlar', () => ui.set({ selectedId: t.id })]);
+    if (g.combat && !g.combat.order.some((o) => o.creatureId === t.id) && !t.dead) items.push(['Colocar no combate', () => send({ t: 'dm.addToCombat', id: t.id })]);
+    items.push([t.hostile ? 'Tornar neutro' : 'Tornar hostil', () => send({ t: 'dm.updateCreature', id: t.id, patch: { hostile: !t.hostile } })]);
+    items.push(['Remover criatura', () => { if (confirm(`Remover ${t.name}?`)) send({ t: 'dm.removeCreature', id: t.id }); }, 'danger']);
   }
-  if (isDm && box) items.push(['x Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger']);
+  if (isDm && box) items.push(['Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger']);
   if (!items.length) {
     if (!actor) items.push(['Selecione um personagem seu primeiro.', () => {}]);
     else return null;
@@ -782,8 +789,8 @@ export function ContextMenu() {
         // vida no topo, sempre à vista (antes ficava no fim da lista e saía da tela)
         <div className="ctx-hp">
           {/* modo streaming: monstro com a vida escondida (os botões de ajuste também mostrariam) */}
-          {!seesAll && t.kind !== 'pc' && !t.ownerKey ? <span className="ctx-hpv">❤ ?</span> : <>
-            <span className="ctx-hpv">❤ {t.hp}/{t.maxHp}<TempHp c={t} /></span>
+          {!seesAll && t.kind !== 'pc' && !t.ownerKey ? <span className="ctx-hpv"><Glifo id="coracao" /> ?</span> : <>
+            <span className="ctx-hpv"><Glifo id="coracao" /> {t.hp}/{t.maxHp}<TempHp c={t} /></span>
             {[-5, -1, 1, 5].map((n) => <button key={n} className={n < 0 ? 'minus' : 'plus'} onClick={() => send({ t: 'dm.heal', id: t.id, amount: n })}>{n > 0 ? `+${n}` : `−${-n}`}</button>)}
             <button className="plus" disabled={t.hp >= t.maxHp} onClick={() => send({ t: 'dm.heal', id: t.id, amount: t.maxHp })} title="curar tudo">cheio</button>
           </>}
@@ -841,7 +848,7 @@ export function RemovedNotice({ renderer }: { renderer: Renderer }) {
   return (
     <div className="modal-bg removed-bg">
       <div className="modal removed">
-        <div className="mhead"><span>┌─ FORA DA MESA ─</span></div>
+        <div className="mhead"><span>Fora da mesa</span></div>
         <div className="mbody">
           <p>Seu personagem não está mais na mesa: o mestre o retirou.</p>
           <p className="dim small">Você continua na sala. Pode voltar quando quiser: o personagem entra de novo pela ficha, perto do ponto de chegada do mapa.</p>
@@ -859,41 +866,26 @@ export function HelpOverlay() {
   const [show, setShow] = useState(() => !localStorage.getItem('mesa-help-seen'));
   const isDm = useIsDm();
   if (!show) return <button className="helpbtn" onClick={() => setShow(true)}>?</button>;
-  if (!isDm) return (
-    <div className="help" onClick={() => { remember('mesa-help-seen', '1'); setShow(false); }}>
-      <pre>{`CONTROLES
-  clique esquerdo ........ selecionar / andar / agir
-  clique direito ......... ações no alvo (furtar, saquear)
-  abas do painel ......... Ações (atacar, ação bônus, movimento), Magias
-                           e Inventário: clique para ver as opções
-  arrastar c/ direito .... girar e inclinar a câmera   Q / E ... girar
-  roda do mouse .......... zoom
-  I ...................... ficha e inventário
-  /r 1d20+5 no chat ...... rolar dados
-
-A câmera acompanha o seu personagem; gire e incline em volta dele.
-Você só vê o que
-ele enxerga: no escuro, acenda uma tocha (barra de baixo)
-ou confie na visão no escuro da sua raça (em cinza).
-
-(clique para fechar)`}</pre>
-    </div>
-  );
+  const keys: [string, string][] = [
+    ['Clique esquerdo', 'selecionar, andar e agir'],
+    ['Clique direito', 'ações no alvo (furtar, saquear)'],
+    ...(isDm ? [['Arrastar com o esquerdo', 'andar pelo mapa'] as [string, string]]
+      : [['Abas do painel', 'Ações, Magias e Inventário: clique para ver as opções'] as [string, string]]),
+    ['Arrastar com o direito', 'girar e inclinar a câmera'],
+    ['Q / E', 'girar a câmera'],
+    ['Roda do mouse', 'zoom'],
+    ...(isDm ? [['WASD / setas', 'mover a câmera'], ['F', 'focar no selecionado'], ['Esc', 'desselecionar (ou o botão no painel de baixo)']] as [string, string][] : []),
+    ['I', 'ficha e inventário'],
+    ['/r 1d20+5 no chat', 'rolar dados'],
+  ];
   return (
     <div className="help" onClick={() => { remember('mesa-help-seen', '1'); setShow(false); }}>
-      <pre>{`CONTROLES
-  clique esquerdo ........ selecionar / andar / agir
-  clique direito ......... ações no alvo (furtar, saquear)
-  arrastar c/ esquerdo ... andar pelo mapa
-  arrastar c/ direito .... girar e inclinar a câmera
-  roda do mouse .......... zoom
-  WASD / setas ........... mover câmera     Q / E ..... girar
-  I ...................... ficha e inventário
-  F ...................... focar no selecionado
-  Esc .................... desselecionar (ou botão no painel de baixo)
-  /r 1d20+5 no chat ...... rolar dados
-
-(clique para fechar)`}</pre>
+      <div className="help-box">
+        <h4>Controles</h4>
+        <dl>{keys.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
+        {!isDm && <p>A câmera acompanha o seu personagem; gire e incline em volta dele. Você só vê o que ele enxerga: no escuro, acenda uma tocha (barra de baixo) ou confie na visão no escuro da sua raça (em cinza).</p>}
+        <div className="dim small">clique para fechar</div>
+      </div>
     </div>
   );
 }

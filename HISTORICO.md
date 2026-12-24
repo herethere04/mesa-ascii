@@ -276,12 +276,25 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-23 | Cargas de itens voltam todas no descanso longo; maço de munição vale 20 tiros e virote de prata só sai contra quem teme prata | Menos contas na mesa. |
 | 2026-12-23 | Descanso curto gasta dados de vida sozinho enquanto a cura média couber no que falta | Evita uma janela por jogador; sobra dado para depois. |
 | 2026-12-23 | Exaustão 6 mata; arma versátil sem nada na outra mão usa o dado maior e vale para Armas Grandes; armadura sem proficiência atrapalha | Livro do Jogador; o dono não tinha decidido nada sobre isso. |
+| 2026-12-24 | Interface "Ferro e Rubi": molduras, cores e texturas tiradas da arte do HUD, pele separada em `src/tema.css` | Escolha do dono; o HUD desenhado e o resto da interface pareciam de jogos diferentes. |
+| 2026-12-24 | Fontes Alegreya (OFL) e ícones do game-icons.net (CC BY 3.0) guardados no repositório | Não dependem da internet nem das fontes de cada PC. |
 | 2026-12-17 | Miniaturas GLB selecionáveis como parte da aparência | Conserva os cálculos em Rust e usa o mesmo movimento, equipamento e iluminação das figuras do tabuleiro. |
 
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-24: visual "Ferro e Rubi" em toda a interface
+- O dono escolheu entre três propostas (Ferro e Rubi, Grimório, Névoa). A interface inteira segue agora a moldura do HUD:
+  bronze, pedra e rubi em painéis, janelas, menu, criador, bestiário, inventário, palco dos dados e carregamento.
+  A ficha (aba Personagem) continua em pergaminho.
+- Pele em `src/tema.css` (depois de `style.css`, que ficou com medidas e disposição); arte em `src/assets/tema/`.
+- Fontes Alegreya e Alegreya Sans no lugar da fonte de terminal, com textos miúdos maiores.
+- Símbolos de texto (⚔, ☠, ♛...) viraram desenhos do game-icons.net (`src/ui/glifos.tsx`); créditos em `CREDITOS.md`.
+- Cantos das molduras: rubi em losango com garras de bronze (a primeira versão era um recorte quadrado e destoava).
+- Iniciativa: a lista rola e "Próximo turno" fica sempre à vista, mesmo em 1280×640.
+- Ajuda (`?`) virou tabela. Menu do botão direito não pula mais para o canto ao abrir duas vezes no mesmo ponto.
 
 ### 2026-12-23: magias, poderes e itens com efeito de verdade
 - Das 361 magias, 313 mudam a mesa e 48 ficam com a narração do mestre (adivinhação, ilusão livre, viagem...). `tests/magias.mjs`

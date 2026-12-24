@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { stage, useStore, type StageRoll } from '../store';
 import { skipRoll } from './present';
+import { Glifo } from './glifos';
 
 // O palco dos dados: aparece no alto da tela, o dado gira trocando de número, para, e o
 // resultado fica um pouco à mostra (acertou, errou, crítico, dano, iniciativa de cada um).
@@ -104,7 +105,7 @@ export function DiceStage() {
     // iniciativa: todos rolam juntos e param um depois do outro
     return (
       <div className="dicestage init" onClick={skipRoll} title="clique para pular">
-        <div className="dtitle">⚔ Iniciativa</div>
+        <div className="dtitle"><Glifo id="combate" /> Iniciativa</div>
         <div className="irows">
           {roll.rows.map((r, i) => (
             <div key={i} className={`irow ${landed ? 'landed' : ''}`} style={{ transitionDelay: `${i * 90}ms` }}>
@@ -160,7 +161,6 @@ export function DiceStage() {
   const big = roll.faces.length > 4 ? 46 : roll.faces.length > 2 ? 60 : 78;
   return (
     <div className={`dicestage ${landed ? 'landed' : ''} ${otone} ${isDamage ? 'dmg' : ''} ${crit ? 'iscrit' : ''}`} onClick={skipRoll} title="clique para pular">
-      <i className="ds-corner tl" /><i className="ds-corner tr" /><i className="ds-corner bl" /><i className="ds-corner br" />
       <div className="dtitle">
         <b>{roll.who}</b>
         <span className="dact">{action}</span>

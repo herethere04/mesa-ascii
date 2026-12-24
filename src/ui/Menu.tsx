@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { app, useStore } from '../store';
+import { Glifo } from './glifos';
 const MenuDm = lazy(() => import('./MenuDm').then(m => ({ default: m.MenuDm })));
 const MenuPlayer = lazy(() => import('./MenuPlayer').then(m => ({ default: m.MenuPlayer })));
 type View = 'home' | 'dm' | 'player';
@@ -16,7 +17,7 @@ export function Menu() {
   return (
     <div className="menu">
       <Suspense fallback={null}>
-        <div className={'menu-panel' + (view === 'dm' ? ' wide' : '')}>
+        <div className={'menu-panel' + (view === 'dm' ? ' wide' : view === 'home' ? ' home' : '')}>
           <h1 className="logo">Mesa <span>Sombria</span></h1>
           <div className="subtitle">“Acendam as tochas. A noite é longa e os dados não perdoam.”</div>
 
@@ -24,13 +25,13 @@ export function Menu() {
             <>
               <div className="roles">
                 <button className="role" onClick={() => go('dm')}>
-                  <span className="glyph">♛</span>
-                  <b>MESTRE</b>
+                  <span className="glyph"><Glifo id="mestre" /></span>
+                  <b>Mestre</b>
                   <span>Suas campanhas, o mapa de cada uma e os lugares. Escolha onde começar e abra a mesa para o grupo.</span>
                 </button>
                 <button className="role" onClick={() => go('player')}>
-                  <span className="glyph">⚔</span>
-                  <b>JOGADOR</b>
+                  <span className="glyph"><Glifo id="jogador" /></span>
+                  <b>Jogador</b>
                   <span>Seus personagens e fichas. Crie um novo ou entre na mesa de um mestre com o código da sala.</span>
                 </button>
               </div>
