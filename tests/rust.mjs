@@ -223,6 +223,7 @@ for (const wasm of [undefined, instance]) {
 }
 console.log('Sala local, permissões, reconexão, revisão, gravação e restauração OK');
 await (await import('./partida.mjs')).checkCampaign(engine, instance, demo);
+await (await import('./entrada.mjs')).checkInput(engine, instance, compare, arena);
 (await import('./gear.mjs')).checkGear(engine, instance, arena);
 (await import('./campaign.mjs')).checkRules(engine, instance, arena);
 (await import('./ability.mjs')).checkAbility(engine, instance, arena);

@@ -177,7 +177,23 @@ function playerSlot(g: GameState, base: string, name: string, preferred: unknown
   return prefix + slot;
 }
 
-function onHostMessage(msg: Msg, from: string) {
+/** Uma ficha com foto fica bem abaixo disto; o save do navegador tem uns 5 MB no total. */
+const SHEET_MAX = 300_000;
+
+/** Tudo o que chega aqui vem de outro navegador: um pacote quebrado é recusado, sem derrubar a mesa do mestre. */
+function onHostMessage(msg: unknown, from: string) {
+  if (!msg || typeof msg !== 'object' || typeof (msg as Msg).type !== 'string') return;
+  try {
+    receive(msg as Msg, from);
+  } catch (error) {
+    console.warn('Mensagem recusada', from, error);
+    // a ação pode ter parado no meio: a próxima atualização vai inteira
+    needSnapshot = true;
+    transport?.send({ type: 'error', error: 'Pedido inválido.' }, from);
+  }
+}
+
+function receive(msg: Msg, from: string) {
   const g = app.get().game;
   if (!g) return;
   if (msg.type === 'sync' && peerToKey.has(from)) {
@@ -188,13 +204,15 @@ function onHostMessage(msg: Msg, from: string) {
     if (msg.delta === 1) incremental.add(from);
     else incremental.delete(from);
     const name = String(msg.name || 'Aventureiro').slice(0, 32);
-    const base = String(msg.playerKey);
-    if (base === 'dm' || base === 'all') return; // endereços reservados do registro
+    const base = String(msg.playerKey).slice(0, 200);
+    // endereços reservados do registro e nomes de método de objeto ("constructor", "__proto__")
+    if (base === 'dm' || base === 'all' || base in {}) return;
+    // antes de mexer na mesa: ficha com defeito não deixa a entrada pela metade
+    const sheet = JSON.stringify(msg.sheet ?? null).length <= SHEET_MAX ? migrateSheet(msg.sheet) : undefined;
     const key = peerToKey.get(from) ?? (msg.slots === 1 ? playerSlot(g, base, name, msg.preferred) : base);
     peerToKey.set(from, key);
     g.players[key] = { key, name, online: true };
     const owned = Object.values(g.creatures).some((c) => c.ownerKey === key && !c.summon);
-    const sheet = migrateSheet(msg.sheet);
     const mode = core ? core.admission(owned, !!sheet, !!msg.classId)
       : owned ? (sheet ? 3 : 0) : sheet ? 1 : msg.classId ? 2 : 0;
     if (mode === 1 || mode === 2) {

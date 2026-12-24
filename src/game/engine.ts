@@ -1,36 +1,38 @@
-import { advanceOrder, acSecret, dying, canAct, channelUses, cleaveBonus, controlUndead, cleaveTurn, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, greatWeaponReroll, hateAura, initiative, powerAttack, rangedCrowded, smiteDice, tickEffects } from '../rust/combat';
+import { advanceOrder, acSecret, dying, canAct, channelUses, controlUndead, dreadAspect, dreadAspectRetry, fearCloser, fearSources, flanking, initiative, rangedCrowded, tickEffects } from '../rust/combat';
+import { applyAttack } from './ataque';
+import { applyDm, forDm } from './dmActions';
 import { controllerKey, takeControl } from './controle';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
 import { applyCampaign } from '../rust/campaign';
 import { advantage, core, numbers } from '../rust/core';
-import { attackStance, critFrom, immobile, martialDie, saveDie, sneakDice, strikeResult } from '../rust/stance';
-import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemDef, ItemInstance, LogEntry, Rules, Slot } from './types';
+import { attackStance, immobile, martialDie, saveDie, strikeResult } from '../rust/stance';
+import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
 import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid, SLOT_LABEL } from './items';
 import { clumsy, dualWielder, SIMPLE_RANGED, SIMPLE_WEAPONS, weaponProficient } from './armas';
 import { d20, fmtMod, rnd, roll, type Crit } from './dice';
-import { armorClass, creatureFromTemplate, mod, passivePerception, saveBonus, SKILL_ABILITY, skillBonus } from './templates';
-import { AUTO, auraSave, auraWard, autoOn, effect, AMMO, ammoLeft, attuned, chose, shoot, extraAttacks, feat, initiativeEdge, isSmall, leftOf, lv, maneuversOf, passiveImmune, passiveResist, passiveSpeed, POLEARMS, powerName, rageDamage, saveEdge, standFlags, useUp, wearing, type Threat } from './poderes';
-import { classTable, lastStand, powerReady, rageDc, STAND, worthRetry } from '../rust/powers';
-import { afterCast, afterHit, afterMiss, applyPower, countered, guard, harmAfterSave, hitDie, onHitExtras, push, shieldUp, rest, skillRoll, soften, thorns, turnEnd, turnStart } from './usarPoder';
+import { armorClass, mod, passivePerception, saveBonus, SKILL_ABILITY, skillBonus } from './templates';
+import { AUTO, auraSave, auraWard, autoOn, effect, attuned, chose, feat, initiativeEdge, isSmall, leftOf, lv, passiveImmune, passiveResist, passiveSpeed, POLEARMS, powerName, saveEdge, standFlags, useUp, wearing, type Threat } from './poderes';
+import { lastStand, powerReady, rageDc, STAND, worthRetry } from '../rust/powers';
+import { afterCast, applyPower, countered, guard, harmAfterSave, hitDie, push, shieldUp, skillRoll, soften, thorns, turnEnd, turnStart } from './usarPoder';
 import { away, castBlocked, damageBonus, DISEASE, divineWord, empower, FORMS, healBonus, HEALS_COND, maxOfDice, META, metaPrice, potentCantrip, PRISM, reachOf, spared, spellFx, spellOptions, SUSTAIN, sustained, VOLUNTARY } from './conjurar';
 import { BUILTIN_MONSTERS } from './dnd/bestiario';
 import { areaUpkeep, crossZones, dropConcentration, driftZones, openZone, zoneClock, zoneTurn } from './area';
 import { callCreatures, dismiss, joinSummons, summon, SUMMONS, takeGone, transform } from './invocar';
 import { shielded, silenced, zoneCells, ZONES, zonesAt } from './zonas';
 import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt } from './grid';
-import { monsterToCreature, splitDamage } from './dnd/monstros';
+import { splitDamage } from './dnd/monstros';
 import { rangedField, canSee, lineOfSight, sightRange, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_FULL, visionGrid } from './vision';
 import { SPELL } from './dnd/dados';
 import { abilityScore, activeWorn, attuneBlock, bears, ATTUNE_MS, carried, isAttuned, magicActive } from './sintonia';
-import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, tarokkaReading, touchDice } from './dnd/ravenloft';
+import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, touchDice } from './dnd/ravenloft';
 import { boardLevel, checkmateReady, checkmateVictims, checkmateWait, leapCells, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft } from './tabuleiro';
 import {
-  AFTER, areaVictims, attacksPerAction, BUFFS, castingStats, castTime, classLevel, classLevels, healAddsMod, maxTargets,
-  slotChoices, spellArea, spellDamage, spellFriendly, spellHeal, spellKind, spellRange, spellTtl, targetMode, EFFECTS, targetsDead,
-  isTouch, RIDERS, riderDamage, SPARES_ALLIES, spellRays, weaponBoost, wrongTarget,
+  AFTER, areaVictims, BUFFS, castingStats, castTime, classLevel, classLevels, healAddsMod, maxTargets, slotChoices, spellArea, spellDamage,
+  spellFriendly, spellHeal, spellKind, spellRange, spellTtl, targetMode, EFFECTS, targetsDead, isTouch, RIDERS, riderDamage, SPARES_ALLIES,
+  spellRays, weaponBoost, wrongTarget,
 } from './magia';
 
 // O motor de regras. Roda SOMENTE no computador do mestre (o anfitrião).
@@ -102,15 +104,6 @@ export interface Result {
 }
 
 const MAX_LOG = 400;
-
-/** Tira separadores do começo e um ")" sobrando no fim do texto de efeito. */
-function trimEffect(t: string): string | undefined {
-  let r = t.replace(/^[,;(\s]+/, '').trimEnd();
-  while (r.endsWith(')') && (r.match(/\(/g)?.length ?? 0) < (r.match(/\)/g)?.length ?? 0)) r = r.slice(0, -1).trimEnd();
-  return r || undefined;
-}
-
-const SAVE_ABILITY: Record<string, 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'> = { for: 'str', des: 'dex', con: 'con', int: 'int', sab: 'wis', car: 'cha' };
 
 export function log(s: GameState, kind: LogEntry['kind'], text: string, extra: Partial<LogEntry> = {}) {
   s.log.push({ id: s.nextLogId++, t: Date.now(), kind, text, ...extra });
@@ -319,16 +312,16 @@ export function rollSave(s: GameState, t: Creature, ab: Ability, dc: number, eve
 }
 
 /** Resistência à Magia (característica de monstro): vantagem contra magias. */
-const magicResistant = (t: Creature) => !!t.stat?.traits?.some((x) => /^Resistência (à Magia|Mágica)/i.test(x.name));
+export const magicResistant = (t: Creature) => !!t.stat?.traits?.some((x) => /^Resistência (à Magia|Mágica)/i.test(x.name));
 
 /** Resistência, imunidade e vulnerabilidade do bloco de estatísticas: tipos simples ("fogo") ou
  *  "contundente, perfurante e cortante de ataques não mágicos (que não sejam de prata)". */
 /** Soma dos dados de um dano (para o palco mostrar o bônus que não é dado). */
-const faceSum = (f: { value: number; dropped?: boolean }[]) => f.reduce((t, x) => t + (x.dropped ? 0 : x.value), 0);
+export const faceSum = (f: { value: number; dropped?: boolean }[]) => f.reduce((t, x) => t + (x.dropped ? 0 : x.value), 0);
 /** Soma dos dados cheios do crítico "máximo + rolagem" (o máximo de cada dado rolado). */
-const topSum = (f: { sides: number; dropped?: boolean }[], cm: Crit) => (cm === 'max' ? f.reduce((t, x) => t + (x.dropped ? 0 : x.sides), 0) : 0);
+export const topSum = (f: { sides: number; dropped?: boolean }[], cm: Crit) => (cm === 'max' ? f.reduce((t, x) => t + (x.dropped ? 0 : x.sides), 0) : 0);
 /** Tira os parênteses da nota de dano: " (resistente: metade)" → "resistente: metade". */
-const why = (note: string) => note.replace(/^\s*\(|\)\s*$/g, '').replace(/\)\s*\(/g, '; ').trim();
+export const why = (note: string) => note.replace(/^\s*\(|\)\s*$/g, '').replace(/\)\s*\(/g, '; ').trim();
 
 export function adjustDamage(t: Creature, amount: number, type: string, magical = true, silvered = false, o: { spell?: boolean; by?: Creature } = {}): [number, string] {
   const key = type.toLowerCase();
@@ -382,24 +375,8 @@ export const typeOf = (t: Creature) => (t.stat?.type ?? t.creatureType ?? 'human
 /** Como o crítico rola o dano: máximo dos dados + rolagem normal (padrão) ou dados em dobro (regra da casa). */
 export const critMode = (s: GameState, crit: boolean): Crit => (!crit ? false : s.rules.crit === 'double' ? 'double' : 'max');
 
-function rerollLow(rr: ReturnType<typeof roll>, label: string): ReturnType<typeof roll> {
-  const again = greatWeaponReroll(rr.dice.map((d) => d.value), true);
-  if (!again.some(Boolean)) return rr;
-  const shown: string[] = [];
-  const dice = rr.dice.map((d, i) => {
-    if (!again[i]) { shown.push(String(d.value)); return d; }
-    const v = rnd(d.sides);
-    shown.push(`${d.value}→${v}`);
-    return { ...d, value: v };
-  });
-  const total = rr.total + dice.reduce((n, d, i) => n + d.value - rr.dice[i].value, 0);
-  // parte fixa do crítico "máximo + rolagem" (o que não é dado nem modificador)
-  const top = rr.total - rr.mod - rr.dice.reduce((n, d) => n + d.value, 0);
-  return { ...rr, dice, rolls: dice.map((d) => d.value), total, text: `${label} = ${top ? `máx ${top} + ` : ''}[${shown.join(', ')}] = ${total} (Armas Grandes)` };
-}
-
 export const isFiend = (t: Creature) => /corruptor|ínfero|infero|demônio|diabo/i.test(t.stat?.type ?? '');
-const isConstruct = (t: Creature) => /constructo/i.test(t.stat?.type ?? '');
+export const isConstruct = (t: Creature) => /constructo/i.test(t.stat?.type ?? '');
 
 /** Dom Sombrio: um 1 natural dispara a tabela do dom (uma vez até um descanso). */
 export function giftNat1(s: GameState, c: Creature, events: GameEvent[]) {
@@ -553,17 +530,9 @@ function sortOrder(s: GameState, order: Combatant[]) {
   });
 }
 
-function initEvent(c: Creature, o: Combatant): GameEvent {
+export function initEvent(c: Creature, o: Combatant): GameEvent {
   const m = mod(abilityScore(c, 'dex')) + initiativeEdge(c).bonus;
   return { k: 'dice', to: 'all', who: c.name, id: c.id, label: 'Iniciativa', value: o.initiative, detail: `d20 ${o.roll} ${fmtMod(m)}`, faces: [{ sides: 20, value: o.roll }], mod: m, group: 'init' };
-}
-
-function legacyAttackCost(enlisted: boolean, cb: CombatState | null, offhand: boolean, ready: boolean) {
-  if (enlisted && !cb) return -1;
-  if (!ready) return -2;
-  if (!cb) return 0;
-  if (offhand) return !cb.lightAttack ? -3 : cb.bonusUsed ? -4 : 2;
-  return cb.actionUsed && !cb.attacksLeft ? -5 : 1;
 }
 
 function legacyCastCost(time: ReturnType<typeof castTime>, level: number, cb: CombatState | null) {
@@ -585,7 +554,7 @@ function rollInit(c: Creature) {
   return Math.max(r % 20, Math.floor(r / 20)) + 1;
 }
 
-function legacyInitiative(s: GameState, alive: Creature[]) {
+export function legacyInitiative(s: GameState, alive: Creature[]) {
   const groupRolls = new Map<string, number>();
   const order: Combatant[] = alive.map((c) => {
     let r: number;
@@ -603,19 +572,7 @@ function legacyInitiative(s: GameState, alive: Creature[]) {
   return {order,turn:Math.max(0,first)};
 }
 
-function startCombat(s: GameState, ids: string[], events: GameEvent[]) {
-  const alive = ids.map((id) => s.creatures[id]).filter((c): c is Creature => !!c && !c.dead);
-  if (!alive.length) return;
-  const {order,turn} = core?.initiative ? initiative(s,alive) : legacyInitiative(s,alive);
-  s.combat = { round: 1, turn, order, movedSquares: 0, actionUsed: false, bonusUsed: false };
-  for (const c of alive) delete c.used?.checkmate; // o intervalo da Xeque-Mate conta em rodadas deste combate
-  log(s, 'combat', `⚔ COMBATE! Iniciativa: ${order.map((o) => `${s.creatures[o.creatureId].name} ${o.initiative} (d20 ${o.roll}${fmtMod(o.initiative - o.roll)})`).join(' · ')}`);
-  for (const o of order) events.push(initEvent(s.creatures[o.creatureId], o));
-  for (const c of alive) rallyAtInitiative(s, c);
-  announceTurn(s, events);
-}
-
-function announceTurn(s: GameState, events: GameEvent[]) {
+export function announceTurn(s: GameState, events: GameEvent[]) {
   const c = currentCombatant(s);
   if (!c) return;
   log(s, 'combat', `Rodada ${s.combat!.round} — vez de ${c.name}`);
@@ -623,7 +580,7 @@ function announceTurn(s: GameState, events: GameEvent[]) {
 }
 
 /** `removed`: quem estava na vez saiu da ordem; o anterior já encerrou o próprio turno. */
-function nextTurn(s: GameState, events: GameEvent[], removed = false) {
+export function nextTurn(s: GameState, events: GameEvent[], removed = false) {
   const cb = s.combat;
   if (!cb) return;
   // Parar o Tempo: os próximos turnos são todos de quem conjurou
@@ -1051,19 +1008,9 @@ function removeFromInventory(c: Creature, uid: string): ItemInstance | null {
 }
 
 /** Tipos que empilham numa casa só do inventário. */
-const STACKABLE: string[] = ['food', 'potion', 'ammo', 'treasure', 'misc'];
+export const STACKABLE: string[] = ['food', 'potion', 'ammo', 'treasure', 'misc'];
 
-/** Caminho em TS (?motor=ts) das moedas padrão; a decisão de verdade está em `rust/src/actions/gear.rs`. */
-function coinsToPurse(d: ItemDef, q: number, purse: number): { error?: string; purse?: number; got?: string } | null {
-  if (!d.coin) return null;
-  if (!Number.isInteger(q) || q < 1 || q > 9999) return { error: 'Quantidade inválida (1 a 9999).' };
-  const r2 = (x: number) => Math.round(x * 100) / 100;
-  const num = (x: number) => x.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
-  const po = r2(q * d.value);
-  return { purse: r2(purse + po), got: d.coin === 'po' ? `${num(po)} po` : `${num(q)} ${d.coin} (${num(po)} po)` };
-}
-
-function addToInventory(c: Creature, it: ItemInstance) {
+export function addToInventory(c: Creature, it: ItemInstance) {
   const def = ITEMS[it.itemId];
   const stackable = def && STACKABLE.includes(def.type);
   const same = stackable ? c.inventory.find((x) => x.itemId === it.itemId) : undefined;
@@ -1103,40 +1050,6 @@ function dropOnGround(s: GameState, sceneId: string, x: number, y: number, it: I
   sack.items.push(it);
 }
 
-/**
- * Arma arremessada da mão direita. No acerto ela fica com o alvo (vai para o inventário dele, dá para
- * recuperar saqueando ou furtando); no erro ela se perde. A mão saca a próxima arma igual do inventário.
- * A decisão é do Rust (`thrown` em `rust/src/combat.rs`); devolve a linha do registro.
- */
-function throwWeapon(a: Creature, t: Creature, hit: boolean): string {
-  const held = a.equipment.mainHand;
-  const def = item(held);
-  if (!held || !def) return '';
-  let flown: ItemInstance;
-  if (held.qty > 1) { held.qty--; flown = { uid: newUid(), itemId: held.itemId, qty: 1 }; }
-  else { flown = held; a.equipment.mainHand = null; }
-  const same = a.inventory.map((x) => Number(x.itemId === held.itemId));
-  let code: number;
-  if (core?.thrown) {
-    numbers(same.length).set(same);
-    code = core.thrown(hit);
-  } else code = ((same.indexOf(1) + 1) << 1) | Number(hit);
-  const parts = [(code & 1)
-    ? `${def.name} fica com ${t.name} (dá para recuperar depois).`
-    : `${def.name} se perdeu.`];
-  if (code & 1) addToInventory(t, flown);
-  const reload = (code >> 1) - 1;
-  if (!a.equipment.mainHand && reload >= 0 && a.inventory[reload]) {
-    const src = a.inventory[reload];
-    if (src.qty > 1) { src.qty--; a.equipment.mainHand = { uid: newUid(), itemId: src.itemId, qty: 1 }; }
-    else { a.inventory.splice(reload, 1); a.equipment.mainHand = src; }
-    parts.push(`${a.name} saca outra ${def.name.toLowerCase()} (${a.inventory.filter((x) => x.itemId === held.itemId).reduce((n, x) => n + x.qty, 0)} sobrando na mochila).`);
-  } else if (held.qty >= 1 && a.equipment.mainHand === held) {
-    parts.push(`${a.name} ainda tem ${held.qty} na mão.`);
-  }
-  return parts.join(' ');
-}
-
 /** Como é o golpe: o que muda vantagens, crítico e reações. */
 export interface Swing { ranged: boolean; lane: string; from: number; heavy?: boolean; bite?: boolean; first?: boolean; /** Com arma (ou desarmado), não com magia. */ weapon?: boolean; bulky?: boolean; /** Usa Força. */ strength?: boolean; reaction?: boolean; /** Outro motivo de vantagem. */ edge?: string }
 
@@ -1144,7 +1057,7 @@ export interface Swing { ranged: boolean; lane: string; from: number; heavy?: bo
  * Jogada de ataque, igual para arma e magia: junta vantagens e desvantagens (que se anulam, não importa
  * quantas de cada), rola, soma Bênção, fortalecimento e estresse, e compara com a CA.
  */
-function rollAttack(s: GameState, a: Creature, t: Creature, toHit: number, events: GameEvent[],
+export function rollAttack(s: GameState, a: Creature, t: Creature, toHit: number, events: GameEvent[],
   o: Swing) {
   const near = dist(a.x, a.y, t.x, t.y);
   const { adv: advWhy, dis: disWhy } = attackStance(a, t, near, !!o.heavy);
@@ -1233,43 +1146,12 @@ function rollAttack(s: GameState, a: Creature, t: Creature, toHit: number, event
 }
 
 /** Efeitos de magia que somam dano a este ataque (ver RIDERS). */
-function ridersFor(a: Creature, t: Creature, weapon: boolean, ranged: boolean): Effect[] {
+export function ridersFor(a: Creature, t: Creature, weapon: boolean, ranged: boolean): Effect[] {
   return [...(a.effects ?? []).filter((e) => RIDERS[e.spell]?.on === 'self'),
     ...(t.effects ?? []).filter((e) => RIDERS[e.spell]?.on === 'target' && e.by === a.id)].filter((e) => {
     const w = RIDERS[e.spell].with;
     return w === 'any' || (weapon && (w === 'weapon' || ranged === (w === 'ranged')));
   });
-}
-
-/** Depois do dano: gasta as destruições e aplica o que elas deixam no alvo (e em volta dele). */
-function landRiders(s: GameState, a: Creature, t: Creature, riders: Effect[], events: GameEvent[]) {
-  for (const e of riders) {
-    const R = RIDERS[e.spell], sp = SPELL[e.spell];
-    if (!R.once) continue;
-    dropEffect(a, e);
-    const dc = a.spellcasting ? castingStats(a, sp).dc : 8 + a.prof, L = e.lvl ?? sp.level, d = riderDamage(e.spell, L);
-    const test = (v: Creature) => rollSave(s, v, R.save!, dc, events, `Resistência de ${AB_NAME[R.save!]} contra ${sp.name}`, magicResistant(v));
-    if (R.burst) {
-      // explode em volta do alvo: a Saraivada pega também o próprio alvo
-      const dmg = roll(R.burst.dice ?? d.dice), res: string[] = [];
-      const near = Object.values(s.creatures).filter((v) => v.sceneId === t.sceneId && !v.dead && v.id !== a.id && (v.id !== t.id || !R.burst!.dice) && dist(v.x, v.y, t.x, t.y) <= R.burst!.radius);
-      const hits = near.map((v) => {
-        const save = test(v), [amt, note] = adjustDamage(v, save.ok ? Math.floor(dmg.total / 2) : dmg.total, d.type);
-        res.push(`${v.name} ${save.text}: ${save.ok ? 'passou' : 'falhou'} — ${amt} de dano${note}`);
-        return [v, amt] as const;
-      });
-      if (res.length) log(s, 'combat', `✦ ${sp.name} (CD ${dc}, ${dmg.text} ${d.type}): ${res.join('; ')}.`);
-      for (const [v, amt] of hits) damage(s, v, amt, events, false);
-    } else if (!t.dead && (R.cond || R.burn)) {
-      const save = R.cond ? test(t) : null;
-      const took = !save?.ok && addEffect(t, {
-        spell: e.spell, name: sp.name, by: a.id, conc: true, cond: R.cond ?? 'em chamas', lvl: L,
-        retry: R.burn ? { ab: R.cond ? undefined : R.save, dc, dmg: R.cond ? d.dice : R.burn, type: d.type, start: true } : R.retry ? { ab: R.save, dc } : undefined, escape: R.cond === 'impedido' ? dc : undefined, ...R.fx,
-      });
-      log(s, 'combat', `✦ ${sp.name}: ${t.name} ${save ? `${save.text} vs CD ${dc} — ` : ''}${took ? `fica ${R.cond ?? 'em chamas'}` : 'resiste'}.`);
-    }
-    settleConcentration(s, a.id, e.spell);
-  }
 }
 
 /** Com que ataque corpo a corpo a criatura reage (null se só ataca à distância). */
@@ -1370,7 +1252,7 @@ function startAttune(s: GameState, c: Creature, uid: string, end: boolean) {
     : `✦ ${c.name} vai se sintonizar com ${d?.name ?? 'o item'}: conclui no próximo descanso curto ou longo.`);
 }
 
-function finishAttune(s: GameState, c: Creature, events: GameEvent[]) {
+export function finishAttune(s: GameState, c: Creature, events: GameEvent[]) {
   const a = c.attuning;
   if (!a) return;
   c.attuning = undefined;
@@ -1468,7 +1350,7 @@ export function joinCombat(s: GameState, c: Creature, events: GameEvent[]) {
 }
 
 /** Quem rola iniciativa sem chi, inspiração ou superioridade recupera um pouco (características de nível alto). */
-function rallyAtInitiative(s: GameState, c: Creature) {
+export function rallyAtInitiative(s: GameState, c: Creature) {
   const back = (res: string, n: number, name: string) => {
     if (leftOf(c, res) || !c.used?.[res]) return;
     c.used[res] -= n;
@@ -1489,10 +1371,37 @@ function exhaustionUpkeep(s: GameState, events: GameEvent[]) {
   }
 }
 
-/** Pedido forjado: número quebrado, casa que não é inteira ou nome de método ("constructor") no lugar de um id. */
-const forged = (i: Intent) => Object.entries(i).some(([k, v]) => k !== 'text' && [v].flat().some((x) => (typeof x === 'string' && x in {}) || (typeof x === 'number' && !Number.isFinite(x))))
+// Um jogador pode mandar qualquer coisa pela rede: o tipo de cada campo dos pedidos, e o que não pode faltar.
+const TEXT_FIELDS = new Set(['id', 'target', 'itemUid', 'container', 'slot', 'spell', 'power', 'option', 'auto', 'act', 'piece', 'special', 'kind', 'text', 'expr', 'label', 'creature', 'check', 'save', 'extra', 'maneuver', 'empower', 'templateId', 'sceneId', 'itemId', 'name']);
+const NUMBER_FIELDS = new Set(['x', 'y', 'level', 'smite', 'amount', 'delta', 'qty']);
+const LIST_FIELDS = new Set(['targets', 'meta', 'ids']);
+/** Campos em que nulo é uma escolha: apagar a luz, tirar o dono da peça. */
+const NULLABLE = new Set(['source', 'ownerKey']);
+const NEEDS: Partial<Record<Intent['t'], string[]>> = {
+  move: ['id', 'x', 'y'], leap: ['id', 'x', 'y', 'kind'], attack: ['id', 'target'], steal: ['id', 'target', 'itemUid'], openContainer: ['id', 'container'],
+  takeFromContainer: ['id', 'container', 'itemUid'], equip: ['id', 'itemUid'], attune: ['id', 'itemUid'], unattune: ['id', 'itemUid'], unequip: ['id', 'slot'],
+  useItem: ['id', 'itemUid'], dropItem: ['id', 'itemUid'], cast: ['id', 'spell'], power: ['id', 'power'], auto: ['id', 'auto'], act: ['id', 'act'],
+  promote: ['id', 'target', 'piece'], unpromote: ['id', 'target'], light: ['id', 'source'], chat: ['text'], roll: ['expr'],
+};
+
+/** O campo `k` com o valor `v` não serve: tipo errado, número quebrado ou nome de método ("constructor") no lugar de um id. */
+function badField(k: string, v: unknown): boolean {
+  if (v === undefined) return false;
+  if (v === null) return !NULLABLE.has(k);
+  if (TEXT_FIELDS.has(k) && typeof v !== 'string') return true;
+  if (NUMBER_FIELDS.has(k) && typeof v !== 'number') return true;
+  if (LIST_FIELDS.has(k) && !(Array.isArray(v) && v.every((x) => typeof x === 'string'))) return true;
+  return k !== 'text' && [v].flat().some((x) => (typeof x === 'string' && x in {}) || (typeof x === 'number' && !Number.isFinite(x)));
+}
+
+/** Pedido forjado: campo faltando ou que não serve, casa que não é inteira, espaço do corpo que não existe. */
+const forged = (i: Intent) => typeof i?.t !== 'string' || Object.entries(i).some(([k, v]) => badField(/* no ataque, `power` é o golpe poderoso: sim ou não */ i.t === 'attack' && k === 'power' ? 'heavy' : k, v))
+  || !!NEEDS[i.t]?.some((k) => (i as unknown as Record<string, unknown>)[k] === undefined)
   || ('cell' in i && !!i.cell && !(Number.isInteger(i.cell.x) && Number.isInteger(i.cell.y)))
   || ('slot' in i && !!i.slot && !(i.slot in SLOT_LABEL));
+
+/** Anota a hostilidade da ação em andamento (o ataque com arma fica em `ataque.ts`). */
+export const markStruck = (by: string, ids: string[]) => { struck = { by, ids }; };
 
 export function applyIntent(s: GameState, intent: Intent, ctx: Ctx, onUpkeepChange?: () => void): Result {
   if (forged(intent)) return { ok: false, error: 'Pedido inválido.', events: [] };
@@ -1678,7 +1587,7 @@ function castSpell(s: GameState, intent: Extract<Intent, { t: 'cast' }>, ctx: Ct
   const field = kind === 'attack' && sp.attack === 'ranged' ? rangedField(s, c) : null;
   const lanes = victims.map((v) => field?.(v) ?? 'clear');
   if (lanes.includes('blocked')) return fail('Sem linha de visão livre até o alvo.');
-  if (!spellFriendly(sp) && (kind === 'attack' || kind === 'save' || kind === 'auto')) struck = { by: c.id, ids: victims.filter((v) => v.id !== c.id).map((v) => v.id) };
+  if (!spellFriendly(sp) && (kind === 'attack' || kind === 'save' || kind === 'auto')) markStruck(c.id, victims.filter((v) => v.id !== c.id).map((v) => v.id));
   // gasta a ação/ação bônus e o espaço
   if (cb && cost === 1) {
     cb.actionUsed = true;
@@ -2251,7 +2160,11 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     return { ok: true, events };
   }
 
+  if (forDm(intent)) return applyDm(s, intent);
+
   switch (intent.t) {
+    case 'attack': return applyAttack(s, intent, ctx);
+
     // ------------------------------------------------------------ movimento
     case 'move': {
       const c = s.creatures[intent.id];
@@ -2347,373 +2260,6 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
         c.x = end.x; c.y = end.y;
       }
       if (walk.length > 1) events.push({ k: 'move', id: c.id, path: walk });
-      return { ok: true, events };
-    }
-
-    // ------------------------------------------------------------ ataque
-    case 'attack': {
-      const a = s.creatures[intent.id], t = s.creatures[intent.target];
-      if (!a || !t || !owns(s, ctx, a.id)) return fail('Ataque inválido.');
-      if (a.id === t.id) return fail('Você não pode atacar a si mesmo.');
-      if (a.sceneId !== t.sceneId) return fail(`${t.name} não está neste lugar.`);
-      if (t.dead) return fail(`${t.name} já está morto.`);
-      if (away(t) || away(a)) return fail(`${away(a) ? a.name : t.name} não está neste plano agora.`);
-      const mist = a.effects?.find((e) => e.harmless);
-      if (mist) return fail(`${a.name} não consegue atacar: ${mist.name}.`);
-      if (a.conditions.includes('inconsciente')) return fail(`${a.name} está inconsciente.`);
-      if (!canAct(a)) return fail(`${a.name} não pode agir agora.`);
-      const offhand = intent.weapon === 'off' && !intent.extra;
-      const reaction = !!ctx.internal && !!intent.reaction;
-      const cb = !reaction && s.combat && isTurnOf(s, a.id) ? s.combat : null;
-      const enlisted = !reaction && !!s.combat && !cb && s.combat.order.some(o => o.creatureId === a.id);
-      const extra = intent.extra ? extraAttacks(a, cb).find((e) => e.id === intent.extra) : undefined;
-      if (intent.extra && !extra) return fail('Esse ataque extra não está disponível agora.');
-      const free = !!ctx.internal && !!intent.free;
-      const key: AttackKey = extra?.key ?? intent.weapon ?? 'main';
-      if (!ctx.internal && !extra && !['main', 'off', 'fist'].includes(String(key)) && !attackOptions(a).some((o) => o.key === key)) return fail(`${a.name} não tem esse ataque.`);
-      const ready = !offhand || offhandReady(a);
-      // ataque bônus do Mestre de Armas Grandes (depois de um crítico ou de derrubar alguém)
-      const cleave = !!intent.cleave && !offhand;
-      const cost = free ? 0 : extra ? (extra.cost === 'free' ? 3 : cb!.bonusUsed ? -4 : 2) : cleave ? cleaveTurn(!!cb,!!cb?.cleave,!!cb?.bonusUsed)
-        : core?.attack_turn
-        ? core.attack_turn(enlisted,!!cb,offhand,ready,!!cb?.lightAttack,!!cb?.bonusUsed,!!cb?.actionUsed,cb?.attacksLeft ?? 0)
-        : legacyAttackCost(enlisted,cb,offhand,ready);
-      switch (cost) {
-        case -1: return fail(ctx.isDm ? `Não é a vez de ${a.name}.` : 'Não é o seu turno.');
-        case -2: return fail(dualWielder(a) ? 'Para atacar com a outra mão, empunhe uma arma corpo a corpo em cada mão.' : 'Para atacar com a outra mão, empunhe duas armas leves de corpo a corpo.');
-        case -3: return fail('Primeiro ataque com a arma da mão direita (ação de Ataque).');
-        case -4: return fail('Você já usou sua ação bônus neste turno.');
-        case -5: return fail(`${ctx.isDm ? a.name : 'Você'} já usou a ação neste turno.`);
-        case -6: return fail('O ataque bônus do Mestre de Armas Grandes vem depois de um crítico ou de derrubar alguém com arma corpo a corpo.');
-      }
-      const scare = a.effects?.find((e) => e.noAttack === t.id);
-      if (scare) return fail(`${a.name} está intimidado (${scare.name}) e não consegue atacar ${t.name} agora.`);
-      const info = attackInfo(a, key);
-      const lane = info.ranged ? rangedField(s, a)(t) : 'clear';
-      if (lane === 'blocked') return fail('Sem linha de visão livre até o alvo.');
-      // Toque da Morte banido na mesa: o golpe desarmado volta ao normal
-      if (a.darkGift === 'touch_of_death' && s.rules.banTouchOfDeath !== false && info.name === 'Toque Mortal') { info.name = 'Desarmado'; info.extra = undefined; }
-      const dd = dist(a.x, a.y, t.x, t.y);
-      // Sombra Viva: Golpe Sombrio aumenta o alcance corpo a corpo em 3 m
-      const living = a.darkGift === 'living_shadow';
-      // à distância: só até o alcance da ficha e só em quem se vê (regra da mesa)
-      if (info.ranged) { const no = distantRefusal(a, t.x, t.y, info.range, true, t.name); if (no) return fail(no); }
-      // Ataque Estendido: 1,5 m a mais de alcance
-      const reach = info.range + Number(intent.maneuver === 'lunge' && !info.ranged && leftOf(a, 'superiority') > 0 && maneuversOf(a).some((m) => m.id === 'lunge'));
-      const range = core?.attack_range
-        ? core.attack_range(dd,reach,info.ranged,living,a.used?.shadow ?? 0,a.prof)
-        : dd <= reach ? 0 : !info.ranged && living && dd <= reach+2 && (a.used?.shadow ?? 0) < a.prof ? 1 : -1;
-      if (range < 0) return fail(`${t.name} está fora de alcance (${fmtM(dd)}).`);
-      const shadow = range === 1;
-      if (!reaction) struck = { by: a.id, ids: [t.id] };
-      const wpnInst = typeof key === 'number' || key === 'bite' || key === 'fist' || a.stat?.attacks.length ? undefined : key === 'off' ? a.equipment.offHand : a.equipment.mainHand;
-      const wpn = item(wpnInst);
-      // sem sintonização, a arma mágica é só uma arma comum
-      const wpnMagic = magicActive(a, wpnInst);
-      // Destruição Divina: o espaço escolhido só é gasto se o golpe acertar
-      const paladin = classLevel(a, 'paladin');
-      const meleeWeapon = !info.ranged && wpn?.type === 'weapon';
-      let smitePay = 0;
-      if (intent.smite) {
-        if (paladin < 2) return fail('Destruição Divina é do paladino a partir do 2º nível.');
-        if (!meleeWeapon) return fail('Destruição Divina só vale para ataque corpo a corpo com arma.');
-        const sc = a.spellcasting, i = intent.smite - 1;
-        smitePay = !sc ? -1 : core?.spell_slot
-          ? core.spell_slot(1,intent.smite,0,sc.slots[i] ?? 0,sc.used[i] ?? 0,sc.pactSlots?.[i] ?? 0,sc.pactUsed?.[i] ?? 0)
-          : (sc.slots[i] ?? 0) > (sc.used[i] ?? 0) ? 2 : (sc.pactSlots?.[i] ?? 0) > (sc.pactUsed?.[i] ?? 0) ? 3 : -1;
-        if (smitePay < 0) return fail(`Sem espaço de magia de ${intent.smite}º nível para a Destruição Divina.`);
-      }
-      // Mestre de Armas Grandes: −5 no acerto, +10 no dano (arma corpo a corpo pesada)
-      const gwm = feat(a, 'great_weapon_master');
-      const bow = info.ranged && wpn?.type === 'weapon' && !!wpn.props?.includes('ranged');
-      const power = powerAttack(bow ? feat(a, 'sharpshooter') : gwm, bow || (meleeWeapon && !!wpn?.props?.includes('heavy')), !!intent.power);
-      if (intent.power && !power) return fail(bow ? 'O tiro certeiro (−5/+10) é do talento Atirador Aguçado.' : gwm ? 'O golpe poderoso (−5/+10) precisa de arma corpo a corpo pesada.' : 'O golpe poderoso (−5/+10) é do talento Mestre de Armas Grandes.');
-      // munição: arcos e bestas dos personagens gastam um tiro do maço
-      let ammo = false;
-      if (wpn && ammoLeft(a, wpn.id) !== null) {
-        if (ammoLeft(a, wpn.id)! <= 0) return fail(`${a.name} está sem ${ITEMS[AMMO[wpn.id]].name.replace(/ \(\d+\)/, '').toLowerCase()} para ${wpn.name}.`);
-        ammo = true;
-      }
-      const strength = !info.ranged && !a.stat?.attacks.length && (key === 'fist' || !wpn?.props?.includes('finesse')) && !(martialDie(classLevel(a, 'monk')) && mod(abilityScore(a, 'dex')) > mod(abilityScore(a, 'str')));
-      const mine = !!cb && !reaction;
-      const once = (k: string) => { if (!mine) return !reaction && !s.combat; const did = (cb!.did ??= {}); if (did[k]) return false; did[k] = 1; return true; };
-      // Ataque Descuidado: decidido antes do primeiro ataque do turno
-      if (intent.reckless) {
-        if (lv(a, 'barbarian') < 2) return fail('Ataque Descuidado é do bárbaro a partir do 2º nível.');
-        if (!effect(a, 'reckless')) {
-          if (cb && (cb.attacksMade ?? 0) > 0) return fail('Ataque Descuidado se decide no primeiro ataque do turno.');
-          addEffect(a, { spell: 'reckless', name: 'Ataque Descuidado', by: a.id, strikes: 'reckless', open: true, cond: 'descuidado', ttlStart: true });
-        }
-      }
-      if (extra?.id === 'horde' && (!cb?.lastTarget || cb.lastTarget === t.id || !s.creatures[cb.lastTarget] || dist(s.creatures[cb.lastTarget].x, s.creatures[cb.lastTarget].y, t.x, t.y) > 1)) return fail('Destruidor de Hordas pega outra criatura ao lado do primeiro alvo.');
-      if (cleave && !meleeWeapon) return fail('O ataque bônus do Mestre de Armas Grandes é com arma corpo a corpo.');
-      const silver = ammo && shoot(a, wpn!.id, t);
-      if (power) { info.toHit -= 5; info.dmgMod += 10; }
-      // Aura de Ódio (Quebrador de Juramento 7º+): o paladino e mortos-vivos/corruptores perto dele somam o Car dele
-      // ao dano corpo a corpo; várias auras não se somam, vale a maior
-      let hate = 0, hateBy = '';
-      if (!info.ranged) {
-        const kin = isUndead(a) || isFiend(a);
-        for (const p of Object.values(s.creatures)) {
-          if (p.sceneId !== a.sceneId) continue;
-          const lv = classLevels(p).find((k) => k.id === 'paladin' && k.sub === 'oathbreaker')?.level ?? 0;
-          if (!lv || !hateAura(lv, dist(p.x, p.y, a.x, a.y), p.id === a.id || kin, canAct(p))) continue;
-          const m = mod(abilityScore(p, 'cha'));
-          if (m > hate) { hate = m; hateBy = p.name; }
-        }
-        if (hate > 0) info.dmgMod += hate;
-      }
-      // Fúria: dano a mais nos golpes corpo a corpo de Força
-      const rage = strength ? rageDamage(a) : 0;
-      info.dmgMod += rage + (extra?.bonusDamage ?? 0);
-      const nearFoe = Object.values(s.creatures).some((o) => o.id !== a.id && o.id !== t.id && o.sceneId === t.sceneId && !!o.hostile !== !!t.hostile && canAct(o) && dist(o.x, o.y, t.x, t.y) <= 1);
-      // Bispo (especial): vantagem no primeiro ataque de cada turno
-      const firstAttack = !reaction && (!s.combat || !isTurnOf(s, a.id) || !(s.combat.attacksMade ?? 0));
-      const champion = a.stat ? 0 : classLevels(a).find((k) => k.id === 'fighter' && k.sub === 'champion')?.level ?? 0;
-      const { r, bl, adv, total, ac, crit, hit, extraMod, advTxt, sec, caTxt } = rollAttack(s, a, t, info.toHit, events, {
-        ranged: info.ranged, lane, heavy: loadOf(a, s.rules.encumbrance ?? 'basic') === 'heavy', from: critFrom(champion),
-        bite: key === 'bite', first: firstAttack, weapon: true, bulky: !!wpn?.props?.includes('heavy'), strength, reaction,
-      });
-      const fury = effect(a, 'rage');
-      if (fury) fury.fed = true;
-      if (mine && !info.ranged) (cb!.did ??= {})[`hit:${t.id}`] = 1;
-      if (s.combat && isTurnOf(s, a.id) && !reaction) s.combat.attacksMade = (s.combat.attacksMade ?? 0) + 1;
-      if (shadow) { (a.used ??= {}).shadow = (a.used.shadow ?? 0) + 1; log(s, 'combat', `☽ Golpe Sombrio: a sombra de ${a.name} alcança ${t.name} (3 m a mais; ${a.prof - a.used.shadow} uso(s) até o descanso longo).`); }
-      if (cb) {
-        if (cleave) cb.cleave = false;
-        if (cost === 2) cb.bonusUsed = true;
-        if (extra) {
-          const did = (cb.did ??= {});
-          if (extra.res) useUp(a, extra.res);
-          if (extra.id === 'flurry') did.strikes--;
-          else if (extra.id === 'quiver2') did.quiver = 2;
-          else did[extra.id] = 1;
-        } else if (cost === 1) {
-          (cb.did ??= {}).attack = 1;
-          cb.lastTarget ??= t.id;
-          // Ataque Extra: a ação de Ataque dá mais de um golpe
-          // (uma só com arma de recarga, a menos que seja Especialista em Besta, ou sob Lentidão)
-          const loading = !!wpn?.props?.includes('loading') && !a.feats?.includes('crossbow_expert');
-          const perAction = cb.actionUsed ? 0 : loading || a.conditions.includes('lento') ? 1 : attacksPerAction(a);
-          cb.attacksLeft = core?.remaining_attacks
-            ? core.remaining_attacks(cb.actionUsed,cb.attacksLeft ?? 0,perAction)
-            : cb.actionUsed ? Math.max(0,(cb.attacksLeft ?? 0)-1) : perAction-1;
-          cb.actionUsed = true;
-          const w = item(a.equipment.mainHand);
-          if (!a.stat?.attacks.length && twfWeapon(a, w)) cb.lightAttack = true;
-        }
-      }
-      a.facing = Math.atan2(t.x - a.x, t.y - a.y);
-      const attackAt = events.length;
-      events.push({ k: 'attack', id: a.id, target: t.id });
-      const hitTxt = power ? `${fmtMod(info.toHit + 5)} −5 golpe poderoso` : fmtMod(info.toHit);
-      events.push({
-        k: 'dice', to: 'all', who: a.name, id: a.id, label: `${extra ? extra.name : reaction ? 'Ataque de oportunidade' : offhand ? 'Ataque da outra mão' : 'Ataque'} (${info.name}) contra ${t.name}`, value: total, detail: `d20 ${r.value} ${hitTxt} vs ${caTxt}${advTxt}`, tone: hit ? 'good' : 'bad', acHidden: sec > 0 || undefined, acBreak: sec === 2 || undefined,
-        faces: d20Faces(r), mod: info.toHit + bl.v + extraMod + (power ? 5 : 0), vs: sec === 1 ? undefined : ac, vsLabel: 'CA', outcome: crit ? 'crit' : r.value === 1 ? 'fumble' : hit ? 'hit' : 'miss',
-        post: power ? [{ label: 'golpe poderoso', amount: -5 }] : undefined,
-      });
-      // arma arremessada: acerto = fica com o alvo; erro = perdida; a mão saca outra igual do inventário
-      const thrownNote = key === 'thrown' ? throwWeapon(a, t, hit) : '';
-      if (!hit) {
-        log(s, 'combat', `${a.name} ataca ${t.name} com ${info.name}: ${r.value} ${hitTxt} = ${total} vs ${caTxt} — ${r.value === 1 ? 'FALHA CRÍTICA' : 'errou'}.${advTxt}`);
-        if (thrownNote) log(s, 'combat', thrownNote);
-        events.push({ k: 'miss', id: t.id });
-        afterMiss(s, a, t, !info.ranged, events);
-        return { ok: true, events };
-      }
-      let dmgTotal: number, dmgText: string;
-      const faces: DieFace[] = [];
-      // a segunda arma não soma o atributo ao dano (a não ser negativo ou com o estilo Combate com Duas Armas)
-      if (offhand && info.dmgMod > 0 && !a.styles?.includes('Combate com Duas Armas')) info.dmgMod = 0;
-      // o bônus fixo aparece separado: atributo, +10 do golpe poderoso e a Aura de Ódio
-      const extraFlat = (power ? 10 : 0) + hate + rage + (extra?.bonusDamage ?? 0);
-      const modTxt = info.dmgMod && extraFlat ? `${fmtMod(info.dmgMod - extraFlat)}${power ? ' +10 golpe poderoso' : ''}${hate > 0 ? ` +${hate} Aura de Ódio` : ''}${rage ? ` +${rage} Fúria` : ''}${extra?.bonusDamage ? ` +${extra.bonusDamage} ${extra.name}` : ''}` : fmtMod(info.dmgMod);
-      // crítico: todos os dados do golpe (arma, extras, Destruição Divina) seguem a mesma regra
-      const cm = critMode(s, crit);
-      // Combate com Armas Grandes: arma corpo a corpo nas duas mãos (também a versátil) rola de novo 1 e 2
-      const gwf = meleeWeapon && !offhand && !!a.styles?.includes('Combate com Armas Grandes') && (!!wpn?.props?.includes('twoHanded') || twoHanded(a, key));
-      const swing = () => (gwf ? rerollLow(roll(info.damage, cm), info.damage + (crit ? ' (crítico)' : '')) : roll(info.damage, cm));
-      let rr = swing();
-      // Atacante Bestial: uma vez por turno, o melhor de duas rolagens da arma
-      if (meleeWeapon && feat(a, 'savage_attacker') && once('savage')) { const other = swing(); if (other.total > rr.total) rr = other; }
-      dmgTotal = rr.total + info.dmgMod;
-      dmgText = `${rr.text} ${modTxt}`;
-      faces.push(...rr.dice);
-      const addDice = (expr: string, name: string) => {
-        const x = roll(expr.replace('-', ''), cm), sign = expr.startsWith('-') ? -1 : 1;
-        dmgTotal += sign * x.total;
-        dmgText += ` ${sign < 0 ? '−' : '+'} ${x.text} (${name})`;
-        if (sign > 0) faces.push(...x.dice);
-      };
-      // Crítico Brutal e Ataques Selvagens: mais dados da arma no crítico (sem dobrar de novo)
-      const brutal = crit && meleeWeapon ? classTable('brutal', lv(a, 'barbarian')) + Number(a.raceId === 'half_orc') : 0;
-      if (brutal) {
-        const x = roll(`${brutal}d${info.damage.match(/d(\d+)/)?.[1] ?? 4}`);
-        dmgTotal += x.total;
-        dmgText += ` + ${x.text} (crítico brutal)`;
-        faces.push(...x.dice);
-      }
-      if (lv(a, 'ranger', 'hunter') >= 3 && wpn && a.traits?.includes('Assassino de Colossos') && t.hp < t.maxHp && once('colossus')) addDice('1d8', 'Assassino de Colossos');
-      if (wpn) for (const e of a.effects ?? []) if (e.weaponDie) addDice(e.weaponDie, e.name);
-      // arma mágica: dano extra (Espada Solar contra mortos-vivos, Fêmur contra ínferos e mortos-vivos)
-      const xd = wpnMagic ? wpn?.extraDamage : undefined;
-      if (xd && (!xd.vs || isUndead(t) || (xd.vs === 'undeadFiend' && isFiend(t)))) {
-        const rr = roll(xd.dice, cm);
-        dmgTotal += rr.total;
-        dmgText += ` + ${rr.text} ${xd.type}`;
-        faces.push(...rr.dice);
-      }
-      // Bispo e Rainha: dano extra no primeiro acerto de cada turno
-      const fh = (a.effects ?? []).find((e) => e.firstHit);
-      const ownTurn = !!s.combat && isTurnOf(s, a.id) && !reaction;
-      if (fh && (!s.combat || (ownTurn && !s.combat.firstHitDone))) {
-        const rr = roll(fh.firstHit!, cm);
-        dmgTotal += rr.total;
-        dmgText += ` + ${rr.text} (${fh.name})`;
-        faces.push(...rr.dice);
-        if (ownTurn) s.combat!.firstHitDone = true;
-      }
-      // Ataque Furtivo: uma vez por turno, com acuidade ou à distância
-      const rogue = a.stat ? 0 : classLevel(a, 'rogue');
-      const sneak = sneakDice(rogue, wpn?.type === 'weapon' && !!(wpn.props?.includes('finesse') || wpn.props?.includes('ranged')),
-        adv === 'adv' ? 1 : adv === 'dis' ? -1 : 0, nearFoe, !!s.combat?.sneak?.includes(a.id));
-      if (sneak) {
-        const rr = roll(`${sneak}d6`, cm);
-        dmgTotal += rr.total;
-        dmgText += ` + ${rr.text} (Ataque Furtivo)`;
-        faces.push(...rr.dice);
-        if (s.combat) (s.combat.sneak ??= []).push(a.id);
-      }
-      // Raio do Enfraquecimento: metade do dano das armas que usam Força
-      if (a.conditions.includes('enfraquecido') && !info.ranged && !wpn?.props?.includes('finesse')) { dmgTotal = Math.floor(dmgTotal / 2); dmgText += ', metade por enfraquecido'; }
-      // magias que somam dano ao ataque (Bruxaria, Marca do Caçador, Favor Divino, destruições)
-      const riders = ridersFor(a, t, true, info.ranged);
-      // Flecha Relampejante: o relâmpago toma o lugar do dano da arma
-      if (riders.some((e) => e.spell === 'lightning_arrow')) { dmgTotal = 0; dmgText += ', trocado pelo relâmpago'; }
-      dmgTotal = Math.max(0, dmgTotal);
-      let rolled = dmgTotal;
-      const notes: string[] = [];
-      // golpe mágico: arma mágica (sintonizada), encantada por magia, ou punho de monge de 6º nível
-      const magical = !a.stat && ((wpnMagic && !!(wpn?.rarity || wpn?.bonus)) || (wpn?.type === 'weapon' && weaponBoost(a) > 0)
-        || !!a.effects?.some((e) => e.spell === 'shillelagh') || a.conditions.includes('garras') || (wpn?.type !== 'weapon' && classLevel(a, 'monk') >= 6) || !!effect(a, 'sacred'));
-      const adjust = (amount: number, type: string, magic = true) => adjustDamage(t, amount, type, magic, !!wpn?.silvered || silver, { by: a });
-      let defNote: string;
-      [dmgTotal, defNote] = adjust(dmgTotal, info.damageType, magical);
-      if (defNote) notes.push(`${why(defNote)} (${info.damageType})`);
-      let dmgLine = `${dmgTotal} de dano ${info.damageType}${defNote} [${dmgText}]`;
-      // Destruição Divina (espaço gasto agora) e Aprimorada: dano radiante à parte
-      const holy = smiteDice(paladin, smitePay > 0 ? intent.smite! : 0, isUndead(t) || isFiend(t), meleeWeapon);
-      if (holy > 0) {
-        const sc = a.spellcasting!, i = (intent.smite ?? 1) - 1;
-        if (smitePay === 2) sc.used[i] = (sc.used[i] ?? 0) + 1;
-        if (smitePay === 3) { const u = sc.pactUsed ??= []; u[i] = (u[i] ?? 0) + 1; }
-        const rr = gwf ? rerollLow(roll(`${holy}d8`, cm), `${holy}d8${crit ? ' (crítico)' : ''}`) : roll(`${holy}d8`, cm);
-        faces.push(...rr.dice);
-        const [amt, note] = adjust(rr.total, 'radiante');
-        if (note) notes.push(`${why(note)} (radiante)`);
-        rolled += rr.total;
-        dmgTotal += amt;
-        // a animação vem logo depois do golpe na lista: a tela acende a lâmina antes do balanço
-        if (smitePay > 0) events.splice(attackAt + 1, 0, { k: 'smite', id: a.id, dark: classLevels(a).some((k) => k.id === 'paladin' && k.sub === 'oathbreaker') });
-        const name = smitePay > 0 ? `Destruição Divina ${intent.smite}º${paladin >= 11 ? ' + Aprimorada' : ''}` : 'Destruição Divina Aprimorada';
-        dmgLine += ` + ${amt} radiante${note} [${rr.text}, ${name}]`;
-      }
-      for (const e of riders) {
-        const R = RIDERS[e.spell], d = riderDamage(e.spell, e.lvl ?? SPELL[e.spell].level);
-        d.type ||= info.damageType; // Marca do Caçador: o tipo da arma
-        // Golpe Constritor só fere depois; Saraivada de Espinhos explode à parte
-        if ((R.burn && R.cond) || e.spell === 'hail_of_thorns') continue;
-        const rr = roll(d.dice, cm), [amt, note] = adjust(rr.total, d.type);
-        faces.push(...rr.dice);
-        if (note) notes.push(`${why(note)} (${d.type})`);
-        rolled += rr.total;
-        dmgTotal += amt;
-        dmgLine += ` + ${amt} ${d.type}${note} [${rr.text}, ${e.name}]`;
-      }
-      // Golpe Divino, Sorvedor de Vida, dado de manobra: dano à parte, com o próprio tipo
-      const hits = onHitExtras(s, a, { melee: !info.ranged, weapon: !!wpn, type: info.damageType, once, maneuver: intent.maneuver });
-      if (hits.error) log(s, 'combat', hits.error);
-      for (const x of hits.dice) {
-        const rr = roll(x.expr, x.flat ? false : cm), [amt, note] = adjust(rr.total, x.type);
-        faces.push(...rr.dice);
-        if (note) notes.push(`${why(note)} (${x.type})`);
-        rolled += rr.total;
-        dmgTotal += amt;
-        dmgLine += ` + ${amt} ${x.type}${note} [${rr.text}, ${x.name}]`;
-      }
-      // dano extra do bloco ("+2d6 de fogo") é rolado junto; outros efeitos ficam para o mestre
-      let extraText = info.extra;
-      const ex = info.extra?.match(/^\+\s*(\d+d\d+(?:[+-]\d+)?)\s+de\s+([a-zà-úç]+)\s*(.*)$/i);
-      // "CD 11 Con reduz à metade", "CD 12 Con ou amaldiçoado": o alvo rola o teste e o resultado vai para o registro
-      const sv = info.extra?.match(/CD\s*(\d+)\s+(For|Des|Con|Int|Sab|Car)\b/i);
-      const save = sv ? (() => {
-        const r = rollSave(s, t, SAVE_ABILITY[sv[2].toLowerCase()], +sv[1], events, '', false, { by: a, type: ex?.[2].toLowerCase(), cond: info.extra?.match(/envenenad|amedrontad|enfeitiçad|paralisad/i)?.[0].replace(/d$/, 'do').toLowerCase(), single: true });
-        return { ok: r.ok, text: `teste de ${sv[2]} ${r.text} vs CD ${sv[1]}: ${r.ok ? 'passou' : 'falhou'}` };
-      })() : null;
-      if (ex) {
-        const rr = roll(ex[1], cm);
-        faces.push(...rr.dice);
-        let raw = Math.max(0, rr.total), saveNote = '';
-        if (save) {
-          const half = /metade/i.test(ex[3]), onlyFail = /s[óo] se falhar/i.test(ex[3]);
-          if (save.ok && half) raw = Math.floor(raw / 2);
-          if (save.ok && onlyFail) raw = 0;
-          saveNote = ` (${save.text}${save.ok && half ? ', metade' : save.ok && onlyFail ? ', nada' : ''})`;
-        }
-        const [amt, note] = adjust(raw, ex[2].toLowerCase());
-        rolled += Math.max(0, rr.total);
-        if (raw !== Math.max(0, rr.total)) notes.push(`passou no teste: ${raw === 0 ? 'nada' : 'metade'} (${ex[2].toLowerCase()})`);
-        if (note) notes.push(`${why(note)} (${ex[2].toLowerCase()})`);
-        dmgTotal += amt;
-        dmgLine += ` + ${amt} de ${ex[2].toLowerCase()}${note} [${rr.text}]${saveNote}`;
-        extraText = trimEffect(ex[3]);
-      } else if (save && extraText) {
-        extraText += ` (${save.text})`;
-      }
-      log(s, 'combat', `${a.name} ${crit ? 'CRITA' : 'acerta'} ${t.name} com ${info.name} (${r.value} ${hitTxt} = ${total} vs ${caTxt}) — ${dmgLine}.${extraText ? ` Efeito: ${extraText}.` : ''}${advTxt}`);
-      if (thrownNote) log(s, 'combat', thrownNote);
-      events.push({ k: 'dice', to: 'all', who: a.name, id: a.id, label: `${crit ? 'Dano CRÍTICO' : 'Dano'} em ${t.name}`, value: rolled, detail: dmgLine, tone: 'bad', faces, mod: rolled - faceSum(faces) - topSum(faces, cm), top: topSum(faces, cm) || undefined,
-        applied: dmgTotal !== rolled ? [{ who: t.name, amount: dmgTotal, why: notes.join('; ') }] : undefined });
-      const flesh = t.hp;
-      damage(s, t, dmgTotal, events, crit, { by: a, melee: !info.ranged, weapon: true, attack: true, type: info.damageType });
-      landRiders(s, a, t, riders, events);
-      if (power) log(s, 'combat', `⚔ ${bow ? 'Tiro certeiro (Atirador Aguçado)' : 'Golpe poderoso (Mestre de Armas Grandes)'}: −5 no acerto, +10 no dano.`);
-      if (hate > 0) log(s, 'combat', `☠ Aura de Ódio de ${hateBy}: +${hate} no dano (já somado).`);
-      // Mestre de Armas Grandes: crítico ou derrubar alguém libera um ataque como ação bônus
-      if (cb && cleaveBonus(gwm, meleeWeapon, true, crit, t.hp <= 0, cb.bonusUsed) && !cb.cleave) {
-        cb.cleave = true;
-        log(s, 'combat', `⚔ Mestre de Armas Grandes: ${crit ? 'o crítico' : `derrubar ${t.name}`} dá a ${a.name} um ataque com arma como ação bônus.`);
-        events.push({ k: 'toast', to: addressOf(a), text: 'Ataque bônus liberado (Mestre de Armas Grandes)', tone: 'good' });
-      }
-      // Mordida Vampírica: fortalecimento (PV ou bônus na próxima jogada), usos = proficiência
-      if (intent.weapon === 'bite' && intent.empower && !isUndead(t) && !isConstruct(t) && (a.used?.bite ?? 0) < a.prof) {
-        (a.used ??= {}).bite = (a.used.bite ?? 0) + 1;
-        if (intent.empower === 'heal') {
-          const before = a.hp;
-          a.hp = Math.min(a.maxHp, a.hp + dmgTotal);
-          log(s, 'combat', `🦷 ${a.name} se alimenta e recupera ${a.hp - before} PV (${a.prof - a.used.bite} fortalecimento(s) até o descanso longo).`);
-        } else {
-          addEffect(a, { spell: 'bite_boost', name: 'Fortalecimento', by: a.id, nextBonus: dmgTotal });
-          log(s, 'combat', `🦷 ${a.name} se fortalece: +${dmgTotal} na próxima jogada de ataque ou teste (${a.prof - a.used.bite} fortalecimento(s) até o descanso longo).`);
-        }
-      }
-      // Lança Sanguinária: derrubar alguém dá PV temporários
-      if (wpnMagic && wpn?.killTempHp && !info.ranged && t.hp <= 0) {
-        const rr = roll(wpn.killTempHp);
-        giveTemp(a, rr.total);
-        log(s, 'combat', `${wpn.name}: ${a.name} ganha ${rr.total} PV temporários (${rr.text}).`);
-      }
-      // Forma do Pavor: uma vez por turno, quem é atingido testa Sabedoria ou fica amedrontado
-      const dread = a.effects?.find((e) => e.dread);
-      const turnKey = s.combat ? `${s.combat.round}:${s.combat.turn}` : `${Date.now()}`;
-      if (dread && t.hp > 0 && dread.usedTurn !== turnKey) {
-        dread.usedTurn = turnKey;
-        const dc = a.spellcasting?.dc ?? 8 + a.prof + mod(abilityScore(a, 'cha'));
-        const b = saveBonus(t, 'wis') - stressPen(s, t), rr = d20(), tot = rr.value + b;
-        if (tot < dc) addEffect(t, { spell: 'dread_fear', name: 'Forma do Pavor', by: a.id, cond: 'amedrontado', ttlEnds: 2 });
-        log(s, 'combat', `💀 Forma do Pavor: ${t.name} testa Sabedoria ${rr.value}${fmtMod(b)} = ${tot} vs CD ${dc} — ${tot < dc ? 'fica amedrontado até o fim do próximo turno de ' + a.name : 'resiste'}.`);
-      }
-      afterHit(s, a, t, { melee: !info.ranged, weapon: !!wpn, dealt: flesh - t.hp, crit, reaction, extra: extra?.id, intent, note: extraText }, events);
       return { ok: true, events };
     }
 
@@ -3319,232 +2865,6 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       return { ok: true, events };
     }
 
-    // ------------------------------------------------------------ mestre
-    case 'dm.setCanMove':
-      s.canMove[intent.id] = intent.allowed;
-      if (s.creatures[intent.id]) events.push({ k: 'toast', to: addressOf(s.creatures[intent.id]), text: intent.allowed ? 'O mestre liberou seu movimento.' : 'O mestre travou seu movimento.', tone: 'info' });
-      return { ok: true, events };
-
-    case 'dm.setCanMoveAll':
-      // personagens dos jogadores e o que eles comandam (familiares, companheiros)
-      for (const c of Object.values(s.creatures)) if (c.kind === 'pc' || c.ownerKey) s.canMove[c.id] = intent.allowed;
-      events.push({ k: 'toast', to: 'all', text: intent.allowed ? 'Movimento liberado para todos.' : 'Movimento travado.', tone: 'info' });
-      return { ok: true, events };
-
-    case 'dm.startCombat':
-      startCombat(s, intent.ids, events);
-      return { ok: true, events };
-
-    case 'dm.addToCombat': {
-      const c = s.creatures[intent.id];
-      if (!s.combat || !c) return fail('Sem combate.');
-      if (s.combat.order.some((o) => o.creatureId === c.id)) return fail('Já está no combate.');
-      joinCombat(s, c, events);
-      return { ok: true, events };
-    }
-
-    case 'dm.nextTurn':
-      nextTurn(s, events);
-      return { ok: true, events };
-
-    case 'dm.endCombat':
-      s.combat = null;
-      log(s, 'combat', 'Fim do combate.');
-      events.push({ k: 'toast', to: 'all', text: 'Fim do combate', tone: 'info' });
-      return { ok: true, events };
-
-    case 'dm.spawn': {
-      const sceneId = intent.sceneId ?? s.activeSceneId;
-      const c = intent.monster ? monsterToCreature(intent.monster, sceneId, intent.x, intent.y) : creatureFromTemplate(intent.templateId, sceneId, intent.x, intent.y);
-      s.creatures[c.id] = c;
-      log(s, 'dm', `${c.name} (${c.className}) apareceu.`, { to: 'dm' });
-      return { ok: true, events };
-    }
-
-    case 'dm.updateCreature': {
-      const c = s.creatures[intent.id];
-      if (!c) return fail('?');
-      Object.assign(c, intent.patch);
-      return { ok: true, events };
-    }
-
-    case 'dm.removeCreature': {
-      const c = s.creatures[intent.id];
-      if (!c) return { ok: true, events };
-      leaveCombat(s, intent.id, events);
-      if (c.concentration) endConcentration(s, c, 'saiu da mesa');
-      delete s.creatures[intent.id];
-      delete s.canMove[intent.id];
-      // personagem de jogador: o jogador continua na sala e pode voltar pela ficha
-      if (c.ownerKey) log(s, 'system', `O mestre retirou ${c.name} da mesa.`);
-      return { ok: true, events };
-    }
-
-    case 'dm.giveItem': {
-      const c = s.creatures[intent.id];
-      if (!c || !ITEMS[intent.itemId]) return fail('?');
-      const coin = coinsToPurse(ITEMS[intent.itemId], intent.qty ?? 1, c.gold);
-      if (coin) {
-        if (coin.error) return fail(coin.error);
-        c.gold = coin.purse!;
-        log(s, 'system', `${c.name} recebeu ${coin.got}.`);
-        return { ok: true, events };
-      }
-      const q = intent.qty ?? 1;
-      if (!Number.isInteger(q) || q < 1 || q > 99) return fail('Quantidade inválida (1 a 99).');
-      const stack = STACKABLE.includes(ITEMS[intent.itemId].type);
-      for (let k = 0; k < (stack ? 1 : q); k++) addToInventory(c, inst(intent.itemId, stack ? q : 1));
-      log(s, 'system', `${c.name} recebeu ${q > 1 ? `${q} × ` : ''}${ITEMS[intent.itemId].name}.`);
-      return { ok: true, events };
-    }
-
-    case 'dm.paint': {
-      const sc = s.scenes[s.activeSceneId];
-      const arr = sc.tiles.split('');
-      for (const { x, y } of intent.cells) if (x >= 0 && y >= 0 && x < sc.w && y < sc.h) arr[y * sc.w + x] = intent.tile;
-      sc.tiles = arr.join('');
-      return { ok: true, events };
-    }
-
-    case 'dm.placeProp': {
-      const sc = s.scenes[s.activeSceneId];
-      sc.props = sc.props.filter((p) => !(p.x === intent.x && p.y === intent.y));
-      sc.props.push({ id: newUid('p'), kind: intent.kind, x: intent.x, y: intent.y, rot: Math.random() * Math.PI * 2, scale: 0.85 + Math.random() * 0.3 });
-      return { ok: true, events };
-    }
-
-    case 'dm.removeAt': {
-      const sc = s.scenes[s.activeSceneId];
-      sc.props = sc.props.filter((p) => !(p.x === intent.x && p.y === intent.y));
-      for (const b of Object.values(s.containers)) if (b.sceneId === sc.id && b.x === intent.x && b.y === intent.y) delete s.containers[b.id];
-      return { ok: true, events };
-    }
-
-    case 'dm.placeChest': {
-      const id = newUid('b');
-      const loot = ['potion_heal', 'ruby', 'coin_purse', 'ration', 'silver_ring', 'dagger', 'stew', 'map_scrap'];
-      const items: ItemInstance[] = [];
-      for (let i = 0; i < 2 + rnd(3); i++) items.push(inst(loot[rnd(loot.length) - 1]));
-      s.containers[id] = { id, name: 'Baú', kind: 'chest', sceneId: s.activeSceneId, x: intent.x, y: intent.y, rot: 0, items, gold: rnd(30), open: false };
-      return { ok: true, events };
-    }
-
-    case 'dm.addItemToContainer': {
-      const b = s.containers[intent.container];
-      if (!b || !ITEMS[intent.itemId]) return fail('?');
-      const coin = coinsToPurse(ITEMS[intent.itemId], intent.qty ?? 1, b.gold);
-      if (coin) {
-        if (coin.error) return fail(coin.error);
-        b.gold = coin.purse!;
-        return { ok: true, events };
-      }
-      const q = intent.qty ?? 1;
-      if (!Number.isInteger(q) || q < 1 || q > 99) return fail('Quantidade inválida (1 a 99).');
-      const stack = STACKABLE.includes(ITEMS[intent.itemId].type);
-      for (let k = 0; k < (stack ? 1 : q); k++) b.items.push(inst(intent.itemId, stack ? q : 1));
-      return { ok: true, events };
-    }
-
-    case 'dm.setScene': {
-      const sc = s.scenes[intent.sceneId];
-      if (!sc) return fail('?');
-      s.activeSceneId = sc.id;
-      s.combat = null;
-      if (intent.movePlayers) {
-        const pcs = Object.values(s.creatures).filter((c) => c.kind === 'pc');
-        const spots = [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1], [-1, -1], [2, 0], [0, 2]];
-        pcs.forEach((c, i) => {
-          const [dx, dy] = spots[i % spots.length];
-          c.sceneId = sc.id; c.x = sc.spawn.x + dx; c.y = sc.spawn.y + dy;
-        });
-      }
-      log(s, 'system', `Cena: ${sc.name}`);
-      events.push({ k: 'toast', to: 'all', text: sc.name, tone: 'info' });
-      return { ok: true, events };
-    }
-
-    case 'dm.newScene': {
-      if (!['dungeon', 'day', 'night', 'dusk'].includes(intent.ambient)) return fail('Configuração de cenário inválida.');
-      if (typeof intent.base !== 'string' || intent.base.length !== 1 || !' gdswb#'.includes(intent.base)) return fail('Terreno inválido.');
-      const id = newUid('s');
-      const w = Math.min(80, Math.max(8, intent.w)), h = Math.min(80, Math.max(8, intent.h));
-      s.scenes[id] = { id, name: intent.name, w, h, tiles: intent.base.repeat(w * h), props: [], ambient: intent.ambient, weather: 'clear', spawn: { x: Math.floor(w / 2), y: Math.floor(h / 2) } };
-      s.activeSceneId = id;
-      s.combat = null;
-      return { ok: true, events };
-    }
-
-    case 'dm.setWeather':
-      s.scenes[s.activeSceneId].weather = intent.weather;
-      return { ok: true, events };
-
-    // ------------------------------------------------------------ horror gótico
-    case 'dm.stress': {
-      const names: string[] = [];
-      for (const id of intent.ids) {
-        const c = s.creatures[id];
-        if (!c) continue;
-        c.stress = Math.max(0, (c.stress ?? 0) + intent.delta);
-        names.push(`${c.name} (${c.stress})`);
-      }
-      if (!names.length) return fail('Ninguém selecionado.');
-      log(s, 'system', `${intent.delta > 0 ? '😰 Estresse sobe' : '😌 Estresse desce'}: ${names.join(', ')}.`);
-      return { ok: true, events };
-    }
-    case 'dm.exhaustion': {
-      const names: string[] = [];
-      for (const id of intent.ids) {
-        const c = s.creatures[id];
-        if (!c) continue;
-        c.exhaustion = Math.max(0, Math.min(6, (c.exhaustion ?? 0) + intent.delta));
-        names.push(`${c.name} (${c.exhaustion})`);
-      }
-      if (!names.length) return fail('Ninguém selecionado.');
-      log(s, 'system', `Exaustão: ${names.join(', ')}.`);
-      return { ok: true, events };
-    }
-    case 'dm.fear': {
-      const dc = intent.dc ?? 15;
-      const res: string[] = [];
-      for (const id of intent.ids) {
-        const c = s.creatures[id];
-        if (!c || c.dead) continue;
-        if (c.effects?.some((e) => e.dread)) { res.push(`${c.name} é imune`); continue; }
-        const b = saveBonus(c, 'wis') - stressPen(s, c), r = d20(), tot = r.value + b;
-        if (tot < dc) addEffect(c, { spell: 'fear', name: 'Medo', by: c.id, cond: 'amedrontado', ttlOwnEnds: 1 });
-        res.push(`${c.name} ${r.value}${fmtMod(b)} = ${tot} ${tot < dc ? '(amedrontado)' : '(resiste)'}`);
-        events.push({ k: 'dice', to: addressOf(c) === 'dm' ? 'dm' : 'all', who: c.name, id: c.id, label: `Medo (Sabedoria CD ${dc})`, value: tot, detail: `d20 ${r.value} ${fmtMod(b)}`, faces: d20Faces(r), mod: b, vs: dc, vsLabel: 'CD', tone: tot < dc ? 'bad' : 'good' });
-        if (r.value === 1) giftNat1(s, c, events);
-      }
-      if (!res.length) return fail('Ninguém selecionado.');
-      log(s, 'combat', `😱 Teste de Medo (Sabedoria CD ${dc}; falhou = amedrontado até o fim do próximo turno): ${res.join('; ')}.`);
-      return { ok: true, events };
-    }
-    case 'dm.mist': {
-      const names: string[] = [];
-      for (const id of intent.ids) {
-        const c = s.creatures[id];
-        if (!c) continue;
-        c.inMist = intent.on;
-        names.push(c.name);
-      }
-      if (!names.length) return fail('Ninguém selecionado.');
-      log(s, 'system', intent.on ? `🌫 Na névoa: ${names.join(', ')}. No começo de cada turno, Constituição CD 20 ou exaustão.` : `🌫 Fora da névoa: ${names.join(', ')}.`);
-      return { ok: true, events };
-    }
-    case 'dm.curse': {
-      const c = s.creatures[intent.id];
-      if (!c) return fail('Criatura não encontrada.');
-      if (intent.curse) {
-        (c.curses ??= []).push(intent.curse);
-        log(s, 'secret', `[mestre] Maldição em ${c.name}: ${intent.curse.name} — ${intent.curse.burden}.`, { to: 'dm' });
-        log(s, 'combat', `☠ ${c.name} foi amaldiçoado: ${intent.curse.name}.`);
-      } else if (intent.remove !== undefined && c.curses?.[intent.remove]) {
-        const [gone] = c.curses.splice(intent.remove, 1);
-        log(s, 'combat', `✧ A maldição ${gone.name} deixa ${c.name}.`);
-      }
-      return { ok: true, events };
-    }
     case 'carryAspect': {
       const c = s.creatures[intent.id];
       if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
@@ -3553,13 +2873,6 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       log(s, 'system', `${c.name} ${intent.on ? 'escolheu o Urso no Aspecto da Besta: capacidade de carga dobrada' : 'não usa o Aspecto do Urso'}.`);
       return { ok: true, events };
     }
-    case 'dm.tarokka': {
-      const cards = tarokkaReading();
-      log(s, 'secret', `[mestre] 🂠 Leitura das cartas: ${cards.map((x) => `${x.pos}: ${x.card}`).join(' · ')}.`, { to: 'dm' });
-      events.push({ k: 'toast', to: 'dm', text: 'Leitura das cartas no registro (só o mestre vê).', tone: 'info' });
-      return { ok: true, events };
-    }
-
     case 'light': {
       const c = s.creatures[intent.id];
       if (!c || !owns(s, ctx, c.id)) return fail('Criatura inválida.');
@@ -3579,75 +2892,6 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       return { ok: true, events };
     }
 
-    case 'dm.setMoonlight':
-      s.scenes[s.activeSceneId].moonlight = intent.on;
-      log(s, 'system', intent.on ? 'Lua cheia: a noite fica em penumbra.' : 'A lua se esconde: a noite volta à escuridão.');
-      return { ok: true, events };
-
-    case 'dm.setAmbient':
-      s.scenes[s.activeSceneId].ambient = intent.ambient;
-      return { ok: true, events };
-
-    case 'dm.setRules':
-      s.rules = intent.rules;
-      log(s, 'system', 'O mestre atualizou as regras da casa.');
-      return { ok: true, events };
-
-    case 'dm.resolveDecision': {
-      const d = s.decisions.find((x) => x.id === intent.id);
-      s.decisions = s.decisions.filter((x) => x.id !== intent.id);
-      if (!d) return { ok: true, events };
-      if (intent.action === 'combat') {
-        const v = s.creatures[d.victimId];
-        if (v) v.hostile = true;
-        events.push({ k: 'combatPrompt', to: 'dm', ids: [d.thiefId, d.victimId] });
-      } else log(s, 'secret', `[mestre] ${s.creatures[d.victimId]?.name ?? '?'} deixou passar.`, { to: 'dm' });
-      return { ok: true, events };
-    }
-
-    case 'dm.heal': {
-      const c = s.creatures[intent.id];
-      if (!c) return fail('?');
-      if (intent.amount < 0) {
-        if (c.dead) return fail('Já está morto.');
-        if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: ${intent.amount} PV (${Math.max(0, c.hp + intent.amount)}/${c.maxHp}).`);
-        else log(s, 'secret', `${c.name}: ${intent.amount} PV (${Math.max(0, c.hp + intent.amount)}/${c.maxHp}).`, { to: 'dm' });
-        damage(s, c, -intent.amount, events, false); // aplica morte/inconsciência como num golpe
-        return { ok: true, events };
-      }
-      const before = c.hp;
-      c.hp = Math.min(c.maxHp, c.hp + intent.amount);
-      if (c.hp > before) events.push({ k: 'heal', id: c.id, amount: c.hp - before });
-      if (c.hp > 0) { c.conditions = c.conditions.filter((x) => x !== 'inconsciente' && x !== 'morto'); c.dead = false; delete c.deathSaves; }
-      if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`);
-      else log(s, 'secret', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`, { to: 'dm' });
-      return { ok: true, events };
-    }
-
-    case 'dm.rest': {
-      const names: string[] = [];
-      for (const id of intent.ids) {
-        const c = s.creatures[id];
-        if (!c || c.dead) continue;
-        names.push(c.name);
-        // exaustão: um nível a menos por descanso longo (a da névoa não sai enquanto estiver nela)
-        if (intent.kind === 'long' && c.exhaustion && !c.inMist) c.exhaustion--;
-        rest(s, c, intent.kind === 'long', { endConcentration, finishAttune }, events);
-      }
-      if (!names.length) return fail('Ninguém para descansar.');
-      log(s, 'system', intent.kind === 'long'
-        ? `🌙 Descanso longo: ${names.join(', ')} recuperam todos os PV, espaços de magia e habilidades.`
-        : `☕ Descanso curto: ${names.join(', ')} recuperam o fôlego, os usos de descanso curto e gastam dados de vida.`);
-      events.push({ k: 'toast', to: 'all', text: intent.kind === 'long' ? 'Descanso longo' : 'Descanso curto', tone: 'good' });
-      return { ok: true, events };
-    }
-
-    case 'dm.assign': {
-      const c = s.creatures[intent.id];
-      if (!c) return fail('?');
-      c.ownerKey = intent.ownerKey ?? undefined;
-      return { ok: true, events };
-    }
   }
   return fail('Ação desconhecida.');
 }

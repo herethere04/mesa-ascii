@@ -3,6 +3,10 @@ import { skillExtra } from '../rust/powers';
 import type { Abilities, Creature, ItemInstance, Look, Skill, Slot } from './types';
 import { inst, newUid } from './items';
 import { rnd } from './dice';
+import { mod, SKILL_ABILITY } from './atributos';
+import { BUILTIN_MONSTER } from './dnd/bestiario';
+import { avgHp, monsterToCreature } from './dnd/monstros';
+import { BAROVIA, type CharacterVisualId } from './visuals';
 
 // Modelos de NPC (aldeões, monstros, chefes) e classes de personagem.
 
@@ -69,8 +73,6 @@ export const CLASSES: ClassDef[] = [
   { id: 'barbarian', name: 'Bárbaro', hitDie: 12, abilities: A(16, 14, 16, 8, 12, 10), skills: ['athletics', 'intimidation', 'survival'], equip: { mainHand: 'greataxe', legs: 'trousers', feet: 'boots' }, pack: [['handaxe', 2], ['ration', 4], ['ale', 1]], look: {}, desc: 'Fúria primal. Sem armadura (CA 10 + Des + Con).' },
 ];
 
-export const CLASS_BY_ID = Object.fromEntries(CLASSES.map((c) => [c.id, c]));
-
 // ---------------- nomes aleatórios ----------------
 
 const FIRST = ['Aldric', 'Bren', 'Cassia', 'Doran', 'Elara', 'Fenna', 'Garrick', 'Hilda', 'Ivo', 'Jora', 'Kael', 'Lysa', 'Marek', 'Nessa', 'Orin', 'Petra', 'Quill', 'Rurik', 'Selene', 'Tobin', 'Ulla', 'Varn', 'Wren', 'Yorick', 'Zara', 'Otto', 'Mirela', 'Tadeu', 'Iolanda', 'Bento'];
@@ -83,13 +85,7 @@ const HAIRS = ['#1a1310', '#3b2a1e', '#6b4a2b', '#b08850', '#d8c8a8', '#8a2a1a',
 
 // ---------------- derivados (modificadores, CA etc.) ----------------
 
-export const mod = (score: number) => Math.floor((score - 10) / 2);
-
-export const SKILL_ABILITY: Record<Skill, keyof Abilities> = {
-  acrobatics: 'dex', animal: 'wis', arcana: 'int', athletics: 'str', deception: 'cha', history: 'int',
-  insight: 'wis', intimidation: 'cha', investigation: 'int', medicine: 'wis', nature: 'int', perception: 'wis',
-  performance: 'cha', persuasion: 'cha', religion: 'int', sleight: 'dex', stealth: 'dex', survival: 'wis',
-};
+export { mod, SKILL_ABILITY };
 
 export const SKILL_LABEL: Record<Skill, string> = {
   acrobatics: 'Acrobacia', animal: 'Lidar c/ Animais', arcana: 'Arcanismo', athletics: 'Atletismo', deception: 'Enganação',
@@ -102,67 +98,55 @@ export const ABILITY_LABEL: Record<keyof Abilities, string> = { str: 'FOR', dex:
 
 // ---------------- construção ----------------
 
-function rollHp(expr: string): number {
-  // média arredondada para baixo, como no bestiário
-  const m = expr.match(/(\d+)d(\d+)([+-]\d+)?/);
-  if (!m) return 4;
-  const n = +m[1], d = +m[2], k = m[3] ? +m[3] : 0;
-  return Math.max(1, Math.floor(n * (d + 1) / 2) + k);
-}
-
-import { BAROVIA, type CharacterVisualId } from './visuals';
 
 /**
- * O que cada figura de Baróvia leva no lugar das armas do modelo de regras. `hand`: o que vai na mão
- * (`null` = nada); `bag`: o que fica no inventário e aparece quando alguém equipa. As armas naturais
- * mantêm o dado de dano do modelo de regras.
+ * O que cada figura de Baróvia tem além do bloco do bestiário. As mãos começam livres: as armas do bloco vão
+ * para o inventário e aparecem na mão quando alguém equipa. `hand`: o que já começa na mão; `bag`: itens a mais
+ * (no lugar das armas do bloco). O ataque usa sempre os números do bloco.
  */
-const GEAR: Partial<Record<CharacterVisualId, { hand?: string | null; bag?: string[] }>> = {
-  'barovia-Armadura': { hand: null, bag: ['espada_sombria', 'escudo_sombrio'] },
-  'barovia-Esqueleto': { hand: null, bag: ['espada_enferrujada', 'escudo_quebrado'] },
-  'barovia-Milivoj': { hand: null, bag: ['pa_coveiro', 'spear', 'shield'] },
-  'barovia-Henrik': { hand: null, bag: ['spear', 'shield'] },
-  'barovia-Izek': { hand: 'golpe_natural', bag: ['spear', 'shield'] },
-  'barovia-Strahd': { hand: 'garras_brutais', bag: ['ember_blade', 'steel_shield'] },
+const GEAR: Partial<Record<CharacterVisualId, { hand?: string; bag?: string[] }>> = {
+  'barovia-Armadura': { bag: ['espada_sombria', 'escudo_sombrio'] },
+  'barovia-Esqueleto': { bag: ['espada_enferrujada', 'escudo_quebrado'] },
+  'barovia-Milivoj': { bag: ['pa_coveiro'] },
+  'barovia-Strahd': { bag: ['ember_blade', 'steel_shield'] },
   'barovia-Bluto': { bag: ['remo', 'rede_pesca'] },
   'barovia-Druida': { hand: 'quarterstaff' },
-  'barovia-Carnical': { hand: 'claws' },
-  'barovia-Zumbi': { hand: 'claws' },
-  'barovia-Espantalho': { hand: 'claws' },
-  'barovia-Caveira-Flamejante': { hand: 'golpe_natural' },
-  'barovia-Espectro': { hand: 'golpe_natural' },
-  'barovia-Sombra': { hand: 'golpe_natural' },
-  'barovia-Cria-de-Vampiro': { hand: 'garras_brutais' },
-  'barovia-Gargula': { hand: 'garras_brutais' },
-  'barovia-Lobisomem': { hand: 'garras_brutais' },
-  'barovia-Praga-de-Gavinha': { hand: 'garras_brutais' },
+  'barovia-Cultista': { hand: 'scimitar' },
 };
+
+/** Miniatura de Baróvia com a ficha do bestiário. */
+function baroviaFigure(figure: typeof BAROVIA[number], sceneId: string, x: number, y: number): Creature {
+  const npc = monsterToCreature(BUILTIN_MONSTER[figure.base], sceneId, x, y);
+  npc.look.model = figure.id;
+  npc.look.scale = figure.scale;
+  npc.stat!.look = { ...npc.look }; // editar o bloco da peça não troca a miniatura
+  npc.name = figure.label;
+  npc.templateId = figure.id;
+  if ('hostile' in figure) npc.hostile = figure.hostile;
+  const { hand, bag } = GEAR[figure.id] ?? {};
+  for (const slot of ['mainHand', 'offHand'] as const) {
+    const held = npc.equipment[slot];
+    // garras e presas são do corpo: ficam
+    if (!held || ITEMS[held.itemId]?.look?.shape === 'none') continue;
+    delete npc.equipment[slot];
+    if (!hand && !bag) npc.inventory.push(held);
+  }
+  if (hand) npc.equipment.mainHand = inst(hand);
+  for (const id of bag ?? []) npc.inventory.push(inst(id));
+  return npc;
+}
 
 export function creatureFromTemplate(tid: string, sceneId: string, x: number, y: number): Creature {
   if (tid === 'random') return randomNpc(sceneId, x, y);
   const figure = BAROVIA.find(entry => entry.id === tid);
-  if (figure) {
-    const npc = creatureFromTemplate(figure.base, sceneId, x, y);
-    npc.look.model = figure.id;
-    npc.look.scale = figure.scale;
-    npc.name = figure.label;
-    npc.templateId = tid;
-    const gear = GEAR[figure.id];
-    if (gear?.hand !== undefined) {
-      delete npc.equipment.mainHand;
-      delete npc.equipment.offHand;
-      if (gear.hand) npc.equipment.mainHand = inst(gear.hand);
-    }
-    for (const id of gear?.bag ?? []) npc.inventory.push(inst(id));
-    return npc;
-  }
+  if (figure) return baroviaFigure(figure, sceneId, x, y);
   const t = TEMPLATE_BY_ID[tid];
   if (!t) throw new Error('modelo desconhecido ' + tid);
   const equipment: Creature['equipment'] = {};
   for (const [slot, id] of Object.entries(t.equip)) if (id) equipment[slot as Slot] = inst(id);
   const inventory: ItemInstance[] = [];
   for (const [id, chance, qty] of t.pockets) if (rnd(100) <= chance) inventory.push(inst(id, qty));
-  const hp = rollHp(t.hp);
+  const hp = avgHp(t.hp);
   const name = t.names ? pick(t.names) : `${randomName()}`;
   return {
     id: newUid('c'),
@@ -202,7 +186,7 @@ export function randomNpc(sceneId: string, x: number, y: number): Creature {
 }
 
 export function createPc(name: string, classId: string, ownerKey: string, sceneId: string, x: number, y: number): Creature {
-  const cl = CLASS_BY_ID[classId] ?? CLASSES[0];
+  const cl = CLASSES.find((c) => c.id === classId) ?? CLASSES[0];
   const equipment: Creature['equipment'] = {};
   for (const [slot, id] of Object.entries(cl.equip)) if (id) equipment[slot as Slot] = inst(id);
   const hp = cl.hitDie + mod(cl.abilities.con) + (cl.hitDie / 2 + 1 + mod(cl.abilities.con)) * 2; // nível 3
@@ -267,7 +251,8 @@ export function skillBonus(c: Creature, s: Skill): number {
 
 export function saveBonus(c: Creature, a: keyof Abilities): number {
   return mod(abilityScore(c, a)) + (c.saves?.includes(a) ? c.prof : 0) + activeWorn(c).reduce((n, d) => n + (d.saveBonus ?? 0), 0)
-    // shortcut: a tendência não vai para a mesa; o mestre tira a estatueta de quem não for bom
+    // shortcut: a tendência não vai para a mesa; o mestre tira a estatueta de quem não for bom.
+    // Rever quando a peça na mesa guardar a tendência (hoje ela só existe na ficha)
     + +c.inventory.some((i) => i.itemId === 'saint_statuette');
 }
 

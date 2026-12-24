@@ -27,7 +27,7 @@ export function makeLocalTransport(room: string, isHost: boolean): Promise<Trans
     if (from === id) return;
     if (to && to !== id) return;
     if (!isHost && from !== 'host') return;
-    if (msg.type === '__bye') { leaveCb(from); return; }
+    if (msg?.type === '__bye') { leaveCb(from); return; }
     msgCb(msg, from);
   };
   const bye = () => ch.postMessage({ from: id, msg: { type: '__bye' } });

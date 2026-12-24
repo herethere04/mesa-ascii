@@ -6,6 +6,7 @@ import * as THREE from 'three';
 // fixo de luzes copia, a cada quadro, as que mais importam para o que a câmera mostra.
 
 // shortcut: no máximo 12 luzes pontuais por vez; acima disso ficam as mais próximas do foco.
+// Rever se uma cena com mais de 12 tochas ou velas à vista mostrar luz acendendo e apagando ao mover a câmera.
 export const LIGHT_SLOTS = 12;
 
 export class LightPool {

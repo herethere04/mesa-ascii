@@ -13,7 +13,8 @@ import { SPELL } from '../game/dnd/dados';
 import { createPortal } from 'react-dom';
 import { armorClass, creatureFromTemplate, mod } from '../game/templates';
 import { ITEMS, item } from '../game/items';
-import { listMonsters } from '../net/bestiary';
+import { findMonster, listMonsters } from '../net/bestiary';
+import { BUILTIN_MONSTER } from '../game/dnd/bestiario';
 import { crLabel } from '../game/dnd/monstros';
 import { Bestiario } from './bestiario/Bestiario';
 import { dist } from '../game/grid';
@@ -681,33 +682,43 @@ export function Decisions() {
 }
 
 /** Lista compacta do bestiário na ferramenta de criaturas, com busca e atalho para o bestiário completo. */
+/** Losango da lista: chefe, hostil ou neutro. */
+const moodMark = (boss: boolean | undefined, hostile: boolean) => (
+  <i className={`np-mark ${boss ? 'boss' : hostile ? 'foe' : 'calm'}`} title={boss ? 'chefe' : hostile ? 'hostil' : 'neutro'} />
+);
+
 function NpcPicker({ current }: { current: string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [rev, bump] = useState(0);
   const [filter, setFilter] = useState('');
+  const figure = BAROVIA.find((m) => m.id === current);
+  // abre a gaveta de quem está escolhido; depois quem manda é o clique
+  const [first] = useState(figure ? 'barovia' : 'bestiario');
+  useEffect(() => { preloadNpcModel(figure?.id); }, [figure]);
   const list = useMemo(() => listMonsters()
     .map((e) => e.def)
     .filter((m) => !q || m.name.toLowerCase().includes(q.toLowerCase()) || m.type.toLowerCase().includes(q.toLowerCase()) || !!m.tags?.some((t) => t.includes(q.toLowerCase())))
     .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name, 'pt-BR')), [q, rev]);
   return (
     <div className="tlist">
-      <details className="npc-group">
+      <div className="hint">clique no mapa para colocar: <b>{current === 'random' ? 'NPC aleatório' : figure?.label ?? findMonster(current)?.name ?? '—'}</b></div>
+      <details className="npc-group" open={first === 'barovia'}>
         <summary>Baróvia 3D</summary>
         <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="buscar em Baróvia" />
         <div className="tlist-scroll">
-        {BAROVIA.filter(m => (m.label + ' ' + m.id).toLowerCase().includes(filter.trim().toLowerCase())).map(m => (
-          <button key={m.id} className={current === m.id ? 'on' : ''}
-            onClick={() => {
-              preloadNpcModel(m.id);
-              ui.set({ npcTemplate: m.id, tool: 'npc' });
-            }}>
-            <i className="np-mark calm" />{m.label}
-          </button>
-        ))}
+        {BAROVIA.filter(m => (m.label + ' ' + m.id).toLowerCase().includes(filter.trim().toLowerCase())).map(m => {
+          const def = BUILTIN_MONSTER[m.base], hostile = 'hostile' in m ? m.hostile : def.hostile !== false;
+          return (
+            <button key={m.id} className={`${current === m.id ? 'on' : ''} ${hostile ? 'hostile' : ''}`} title={`Ficha: ${def.name}`}
+              onClick={() => ui.set({ npcTemplate: m.id, tool: 'npc' })}>
+              {moodMark(def.boss, hostile)}{m.label} <span className="dim">ND {crLabel(def.cr)}</span>
+            </button>
+          );
+        })}
         </div>
       </details>
-      <details className="npc-group">
+      <details className="npc-group" open={first === 'bestiario'}>
         <summary>Bestiário</summary>
       <button className="on" onClick={() => setOpen(true)}>Abrir bestiário (ver / criar / editar)</button>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="buscar criatura" />
@@ -715,7 +726,7 @@ function NpcPicker({ current }: { current: string }) {
       <div className="tlist-scroll">
         {list.map((m) => (
           <button key={m.id} className={`${current === m.id ? 'on' : ''} ${m.hostile === false ? '' : 'hostile'}`} onClick={() => ui.set({ npcTemplate: m.id })}>
-            <i className={`np-mark ${m.boss ? 'boss' : m.hostile === false ? 'calm' : 'foe'}`} title={m.boss ? 'chefe' : m.hostile === false ? 'neutro' : 'hostil'} />{m.name} <span className="dim">ND {crLabel(m.cr)}</span>
+            {moodMark(m.boss, m.hostile !== false)}{m.name} <span className="dim">ND {crLabel(m.cr)}</span>
           </button>
         ))}
       </div>
@@ -732,6 +743,9 @@ function NpcPicker({ current }: { current: string }) {
 }
 
 // ------------------------------------------------------------------ menu de contexto
+
+/** Ícones redondos do HUD (`src/assets/hud/redondo_*.webp`). */
+type Redondo = 'ataque' | 'fechar' | 'inventario' | 'magias';
 
 export function ContextMenu() {
   const g = useGame();
@@ -760,23 +774,23 @@ export function ContextMenu() {
   const sel = selectedId ? g.creatures[selectedId] : null;
   const actor = sel && controllable(g, sel.id) ? sel : null;
   const close = () => ui.set({ contextMenu: null });
-  const items: [string, () => void, string?][] = [];
+  const items: [string, () => void, string?, (Redondo | 'ficha')?][] = [];
   if (t && actor && t.id !== actor.id) {
     const d = dist(actor.x, actor.y, t.x, t.y);
     if (!t.dead) {
       // ataques e magias ficam só em Ações; aqui só o furto
-      items.push([`Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id })]);
-    } else if (g.rules.corpsesLootable) items.push(['Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id })]);
+      items.push([`Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id }), '', 'inventario']);
+    } else if (g.rules.corpsesLootable) items.push(['Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id }), '', 'inventario']);
   }
-  if (box && actor) items.push([`Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id })]);
-  if (t && (isDm || controllable(g, t.id))) items.push(['Ver ficha', () => ui.set({ panel: 'sheet', sheetId: t.id })]);
+  if (box && actor) items.push([`Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id }), '', 'inventario']);
+  if (t && (isDm || controllable(g, t.id))) items.push(['Ver ficha', () => ui.set({ panel: 'sheet', sheetId: t.id }), '', 'ficha']);
   if (t && isDm) {
-    if (!t.dead && sel?.id !== t.id) items.push(['Selecionar / controlar', () => ui.set({ selectedId: t.id })]);
-    if (g.combat && !g.combat.order.some((o) => o.creatureId === t.id) && !t.dead) items.push(['Colocar no combate', () => send({ t: 'dm.addToCombat', id: t.id })]);
-    items.push([t.hostile ? 'Tornar neutro' : 'Tornar hostil', () => send({ t: 'dm.updateCreature', id: t.id, patch: { hostile: !t.hostile } })]);
-    items.push(['Remover criatura', () => { if (confirm(`Remover ${t.name}?`)) send({ t: 'dm.removeCreature', id: t.id }); }, 'danger']);
+    if (!t.dead && sel?.id !== t.id) items.push(['Selecionar / controlar', () => ui.set({ selectedId: t.id }), '', 'magias']);
+    if (g.combat && !g.combat.order.some((o) => o.creatureId === t.id) && !t.dead) items.push(['Colocar no combate', () => send({ t: 'dm.addToCombat', id: t.id }), '', 'ataque']);
+    items.push([t.hostile ? 'Tornar neutro' : 'Tornar hostil', () => send({ t: 'dm.updateCreature', id: t.id, patch: { hostile: !t.hostile } }), '', 'ataque']);
+    items.push(['Remover criatura', () => { if (confirm(`Remover ${t.name}?`)) send({ t: 'dm.removeCreature', id: t.id }); }, 'danger', 'fechar']);
   }
-  if (isDm && box) items.push(['Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger']);
+  if (isDm && box) items.push(['Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger', 'fechar']);
   if (!items.length) {
     if (!actor) items.push(['Selecione um personagem seu primeiro.', () => {}]);
     else return null;
@@ -796,7 +810,7 @@ export function ContextMenu() {
           </>}
         </div>
       )}
-      {items.map(([label, fn, cls], i) => <button key={i} className={cls ?? ''} onClick={() => { fn(); close(); }}>{label}</button>)}
+      {items.map(([label, fn, cls, art], i) => <button key={i} className={cls ?? ''} onClick={() => { fn(); close(); }}><i className="ctx-ic">{art === 'ficha' ? <Glifo id="ficha" /> : art && <img src={HUD_ART(`redondo_${art}`)} alt="" draggable={false} />}</i>{label}</button>)}
     </div>
   );
 }

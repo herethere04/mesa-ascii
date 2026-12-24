@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Mesa de RPG por turnos, P2P, com visual ASCII",
+  "description": "Mesa de RPG (D&D 5e) por turnos, P2P, em 3D no navegador",
   "scripts": {
     "predev": "node scripts/build-rust.mjs --optional",
     "dev": "vite",

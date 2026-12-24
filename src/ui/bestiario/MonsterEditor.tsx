@@ -181,12 +181,12 @@ export function MonsterEditor({ initial, onSave, onCancel }: { initial: MonsterD
                   {BODIES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
                 </select>
               </Field>
-              <Field label="Visual pronto (opcional)"><CharacterVisualSelect value={m.look.model} onChange={(model) => patch({ look: { ...m.look, model } })} /></Field>
+              <Field label="Visual pronto (opcional)"><CharacterVisualSelect barovia value={m.look.model} onChange={(model) => patch({ look: { ...m.look, model } })} /></Field>
               {!m.look.model && <>
                 <Field label="Pele / couro"><input type="color" value={m.look.skin} onChange={(e) => patch({ look: { ...m.look, skin: e.target.value } })} /></Field>
                 <Field label="Cabelo / detalhes"><input type="color" value={m.look.hair} onChange={(e) => patch({ look: { ...m.look, hair: e.target.value } })} /></Field>
               </>}
-              <Field label={`Escala ${m.look.scale.toFixed(2)}`}><input type="range" min={0.4} max={3.5} step={0.05} value={m.look.scale} onChange={(e) => patch({ look: { ...m.look, scale: +e.target.value } })} /></Field>
+              <Field label={m.look.model?.startsWith('barovia-') ? 'Escala (a da miniatura)' : `Escala ${m.look.scale.toFixed(2)}`}><input type="range" disabled={m.look.model?.startsWith('barovia-')} min={0.4} max={3.5} step={0.05} value={m.look.scale} onChange={(e) => patch({ look: { ...m.look, scale: +e.target.value } })} /></Field>
             </div>
             <div className="me-grid">
               {EQUIP_SLOTS.map(([slot, label]) => (

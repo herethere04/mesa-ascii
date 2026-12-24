@@ -411,17 +411,9 @@ function batchRigid(pivots: Set<THREE.Object3D>) {
 export function buildCreature(c: Creature): Figure {
   const F = emptyFigure();
   const model = makeCharacterModel(c.look.model);
-  if (model && c.look.model?.startsWith('barovia-')) {
-    if (model.userData.rig) buildBaroviaFigure(c, F, model, model.userData.rig as FigureRig);
-    else {
-      F.body.add(model);
-      F.height = 1.28;
-      F.dispose = () => disposeCharacterModel(model);
-    }
-  } else if (model) buildSkinnedHumanoid(c, F, model);
-  else if (c.look.model?.startsWith('barovia-')) {
-    F.height = 1.28;
-  }
+  if (model?.userData.rig) buildBaroviaFigure(c, F, model, model.userData.rig as FigureRig);
+  else if (model) buildSkinnedHumanoid(c, F, model);
+  // enquanto o GLB não chega (ou se falhar), vale o corpo procedural da ficha
   else if (c.look.body === 'spider') buildSpider(c, F);
   else if (c.look.body === 'wolf') buildWolf(c, F);
   else buildHumanoid(c, F);
@@ -502,7 +494,7 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
 
 const BEASTS = ['lobo', 'corvo', 'rato', 'gargula', 'caveira', 'espectro'];
 
-/** Figuras de Baróvia: ossos e pesos vêm do arquivo ao lado do modelo (`figureRig.ts`). */
+/** Figuras de Baróvia: ossos e pesos vêm no próprio GLB (`figureRig.ts`). */
 function buildBaroviaFigure(c: Creature, F: Figure, model: THREE.Group, rig: FigureRig) {
   F.body.add(model);
   F.height = 1.28;

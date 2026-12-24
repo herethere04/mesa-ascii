@@ -100,6 +100,8 @@ interface Core {
   carried_kg(gold: number, equipped: number): number;
   capacity(str: number, factor: number): void;
   load(kg: number, max: number, heavy: number, light: number, variant: boolean): number;
+  class_level(level: number, used: number): number;
+  base_score(score: number): number;
   speed(base: number, bonus: number, stuck: boolean, exhaustion: number, slow: boolean, load: number): number;
   spell_profile(): number;
   spell_area(shape: number, size: number, fromSelf: boolean, x: number, y: number, tx: number, ty: number): void;

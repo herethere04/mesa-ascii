@@ -36,3 +36,7 @@ rust/target/
 gpu/target/
 src/rust/mesa_core.wasm
 tests/webgpu/
+
+# restos de cópia entre PCs
+/.transfer-helper/
+/painel_cyril.png

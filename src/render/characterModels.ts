@@ -1,12 +1,13 @@
 import { loadGlb } from './loadGlb';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTER_VISUALS, type CharacterVisualId } from '../game/visuals';
 import { MAT } from './glyphs';
 import { adopt } from './materials';
-import { loadProp, rigFigure } from './figureRig';
+import { loadProp, readyFigure } from './figureRig';
 import guitarUrl from '../assets/weapons/guitarra-solar.glb.gz?url';
 import shieldUrl from '../assets/weapons/escudo-solar.glb.gz?url';
 import staffUrl from '../assets/weapons/cajado-solar.glb.gz?url';
@@ -14,7 +15,6 @@ import swordUrl from '../assets/weapons/espada-colossal.glb.gz?url';
 
 const files = import.meta.glob('../assets/characters/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const baroviaFiles = import.meta.glob('../assets/barovia/*.glb.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
-const rigFiles = import.meta.glob('../assets/barovia/rig/*.rig.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
 const propFiles = import.meta.glob('../assets/barovia/itens/*.prop.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
 /** Malha dos itens com modelo próprio; `null` enquanto carrega. */
 const itemProps = new Map<string, THREE.BufferGeometry | null>();
@@ -101,6 +101,8 @@ export function makeColossalSword() {
   return grip;
 }
 
+const gltf = () => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+
 /** Texturas de 4096 px numa figura de 3 cm só gastam memória de vídeo (90 MB cada): ficam em `max`. */
 async function shrinkTextures(root: THREE.Object3D, max = 2048) {
   if (typeof ImageBitmap === 'undefined') return; // testes no Node e navegadores antigos
@@ -126,7 +128,7 @@ async function shrinkTextures(root: THREE.Object3D, max = 2048) {
 
 export function loadCharacterModels(onModelSettled?: () => void) {
   if (!loading) {
-    const loader = new GLTFLoader();
+    const loader = gltf();
     const swordJob = loadGlb(loader, swordUrl).then(({ scene }) => {
       scene.traverse(prepareMetal);
       sword = scene;
@@ -204,9 +206,7 @@ function solarRig(source: THREE.Object3D, id: string) {
   return root;
 }
 
-/** Textura das figuras de Baróvia: são dezenas na mesa, e cada uma vai para a cena e para os retratos. */
-const NPC_TEXTURE = 1024;
-/** Figuras abertas ao mesmo tempo: cada uma ocupa mais de 100 MB até a textura encolher. */
+/** Figuras abertas ao mesmo tempo. */
 const NPC_LANES = 2;
 const waiting: (() => Promise<void>)[] = [];
 const failures = new Map<string, number>();
@@ -236,11 +236,9 @@ export function preloadNpcModel(id?: CharacterVisualId) {
   requested.add(id);
   waiting.push(async () => {
     try {
-      const [url, rig] = await Promise.all([
-        baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`](), rigFiles[`../assets/barovia/rig/${id.slice(8)}.rig.gz`]()]);
-      const { scene } = await loadGlb(new GLTFLoader(), url);
-      await shrinkTextures(scene, NPC_TEXTURE);
-      models.set(id, await rigFigure(scene, rig));
+      const file = baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`];
+      if (!file) throw new Error('arquivo GLB ausente');
+      models.set(id, readyFigure((await loadGlb(gltf(), await file())).scene));
     } catch (error) {
       console.warn('Falha ao carregar miniatura', id, error);
       retryLater(id, () => requested.delete(id));
@@ -302,7 +300,8 @@ export function makeCharacterModel(id?: CharacterVisualId) {
     if (adopted.map) adopted.map.anisotropy = 4;
     object.material = tintGlow(adopted);
     object.castShadow = object.receiveShadow = true;
-    object.frustumCulled = false;
+    // com ossos, a caixa da malha não acompanha a pose: só sai da tela quem tem a esfera medida em `readyFigure`
+    object.frustumCulled = !(object instanceof THREE.SkinnedMesh) || !!object.boundingSphere;
   });
   if (id === '02-bardo-solar' && guitar) {
     const instrument = guitar.clone(true);

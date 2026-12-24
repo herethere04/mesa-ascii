@@ -117,6 +117,7 @@ export async function checkCampaign(engine, instance, demo) {
   assert.equal(engine.planUpdate({t:'move'},{...game,combat:{}}),0);
   console.log(intents.length+' atualizações, registro cheio, duplicatas e lacunas OK. JSON em bytes:',sum,'de',full);
   await checkRoom(engine,demo);
+  await checkHostile(engine,demo);
   await checkPlayer(engine,demo);
 }
 
@@ -127,6 +128,37 @@ function waitFor(client, type, matches = () => true) {
       if(m.type===type && matches(m)){ clearTimeout(timeout); resolve(m); }
     });
   });
+}
+
+/** Pacotes quebrados de um navegador qualquer: a mesa do mestre fica como estava e quem joga direito segue jogando. */
+async function checkHostile(e,demo) {
+  const room=crypto.randomUUID(), game=structuredClone(demo);
+  await e.hostGame(game,room,false);
+  const bad=await e.makeLocalTransport(room,false), good=await e.makeLocalTransport(room,false);
+  try {
+    let waiting=waitFor(good,'welcome');
+    good.send({type:'hello',name:'Certo',classId:'fighter',playerKey:'certo',delta:1});
+    await waiting;
+    const players=Object.keys(game.players).length, pieces=Object.keys(game.creatures).length;
+    for (const m of [null,undefined,7,'oi',[],{},{type:7},{type:'constructor'},{type:'intent'},{type:'intent',intent:null},{type:'intent',intent:{}},{type:'intent',intent:{t:7}}]) bad.send(m);
+    for (const playerKey of ['__proto__','constructor','toString','dm','all']) bad.send({type:'hello',name:'Falso',classId:'fighter',playerKey});
+    for (const intent of [null,7,{t:'chat',text:123},{t:'chat'},{t:'cast',id:'x',targets:123},{t:'move',id:{},x:[],y:null}]) good.send({type:'intent',intent});
+    // depois de um pedido recusado a mesa vai inteira
+    waiting=waitFor(good,'state',m=>m.state.log.at(-1).text==='ainda aqui');
+    good.send({type:'intent',intent:{t:'chat',text:'ainda aqui'}});
+    await waiting;
+    assert.equal(Object.keys(game.players).length,players);
+    assert.equal(Object.keys(game.creatures).length,pieces);
+    // ficha absurda: entra com os limites do jogo
+    waiting=waitFor(bad,'welcome');
+    bad.send({type:'hello',name:{},charName:[],classId:'constructor',playerKey:'torto',sheet:{version:2,name:7,classes:[{classId:'wizard',level:1e6}],base:{str:1e9,int:[]},look:{photo:'https://exemplo.test/x.png'}}});
+    await waiting;
+    const pc=Object.values(game.creatures).find(c=>c.ownerKey?.startsWith('torto'));
+    assert.equal(pc.level,20);
+    assert.ok(pc.abilities.str<=22&&Number.isFinite(pc.maxHp));
+    assert.equal(pc.look.photo,undefined);
+  } finally { bad.close(); good.close(); e.leaveGame(); }
+  console.log('Pacotes quebrados e ficha absurda não derrubam a mesa do mestre OK');
 }
 
 async function checkRoom(e,demo) {

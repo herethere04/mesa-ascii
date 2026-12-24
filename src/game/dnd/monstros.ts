@@ -1,6 +1,7 @@
 import type { Abilities, Ability, Creature, ItemInstance, Look, Skill, Slot } from '../types';
 import { inst, ITEMS, newUid } from '../items';
 import { rnd } from '../dice';
+import { mod, SKILL_ABILITY } from '../atributos';
 import { statCasting } from './bloco';
 
 // Bestiário: formato do bloco de estatísticas de uma criatura, tabelas do Guia do Mestre
@@ -155,7 +156,7 @@ export const crLabel = (cr: number) => crRow(cr).label;
 export const crProf = (cr: number) => crRow(cr).prof;
 export const crXp = (cr: number) => crRow(cr).xp;
 
-export const mod = (v: number) => Math.floor((v - 10) / 2);
+export { mod };
 export const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 export const feetToM = (ft: number) => `${(ft * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`;
 
@@ -233,15 +234,9 @@ export function saveBonusOf(m: MonsterDef, a: Ability) {
   return mod(m.abilities[a]) + (m.saves?.includes(a) ? crProf(m.cr) : 0);
 }
 
-const SKILL_ABIL: Record<Skill, Ability> = {
-  acrobatics: 'dex', animal: 'wis', arcana: 'int', athletics: 'str', deception: 'cha', history: 'int',
-  insight: 'wis', intimidation: 'cha', investigation: 'int', medicine: 'wis', nature: 'int', perception: 'wis',
-  performance: 'cha', persuasion: 'cha', religion: 'int', sleight: 'dex', stealth: 'dex', survival: 'wis',
-};
-
 export function skillBonusOf(m: MonsterDef, k: Skill) {
   const p = crProf(m.cr);
-  return mod(m.abilities[SKILL_ABIL[k]]) + (m.expertise?.includes(k) ? 2 * p : m.skills?.includes(k) ? p : 0);
+  return mod(m.abilities[SKILL_ABILITY[k]]) + (m.expertise?.includes(k) ? 2 * p : m.skills?.includes(k) ? p : 0);
 }
 
 export const passiveOf = (m: MonsterDef) => 10 + skillBonusOf(m, 'perception');

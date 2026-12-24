@@ -31,6 +31,36 @@ pub extern "C" fn load(kg: f64, max: f64, heavy: f64, light: f64, variant: bool)
     }
 }
 
+/// Nível que uma classe da ficha pode ter, dados os níveis já gastos nas outras (o total vai até 20); 0 = não cabe.
+#[no_mangle]
+pub extern "C" fn class_level(level: f64, used: f64) -> f64 {
+    if used >= 20. {
+        return 0.;
+    }
+    let level = if level.is_finite() { level.floor() } else { 1. };
+    level.max(1.).min(20. - used)
+}
+/// Atributo da ficha antes dos bônus: de 1 a 20; 10 quando não é número.
+#[no_mangle]
+pub extern "C" fn base_score(score: f64) -> f64 {
+    if score.is_finite() {
+        score.floor().clamp(1., 20.)
+    } else {
+        10.
+    }
+}
+
+#[test]
+fn sheet_limits() {
+    assert_eq!(class_level(10_000., 0.), 20.);
+    assert_eq!(class_level(5., 18.), 2.);
+    assert_eq!(class_level(3., 20.), 0.);
+    assert_eq!(class_level(f64::NAN, 0.), 1.);
+    assert_eq!(class_level(-4., 0.), 1.);
+    assert_eq!(base_score(999.), 20.);
+    assert_eq!(base_score(f64::INFINITY), 10.);
+}
+
 // As posições são emitidas na ordem usada no seletor da mesa.
 const HORSE: [(i32, i32); 8] = [
     (1, 2),

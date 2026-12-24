@@ -5,7 +5,7 @@
 ## O que é
 Uma mesa de RPG para jogar D&D com os amigos pelo navegador, em **3D** com clima **dark fantasy**
 (começou como arte ASCII sobre 3D; o ASCII foi abandonado em 2026-12-10). Há miniaturas
-procedurais e cinco visuais opcionais do TripoSG em GLB. Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
+procedurais, seis visuais em GLB para os jogadores e 41 miniaturas de Baróvia para o mestre, todas com esqueleto e animação. Por turnos: o **mestre** controla a cena, os NPCs e quem pode se
 mexer; os **jogadores** controlam seus personagens. Sem servidor: conexão P2P.
 
 ## Onde jogar
@@ -284,9 +284,25 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 - **Figuras de Baróvia leves** — 60 mil triângulos e textura de 1024 px por figura: a mesa precisa aguentar dezenas delas, e de perto não se nota diferença.
+- **Um GLB por miniatura de Baróvia** — malha leve, esqueleto e dados do corpo (`extras.rig`) no mesmo arquivo, com Meshopt e WebP de 1024 px. Os originais (353 MB) ficam só no histórico do git, no commit `93299ab`.
+- **Ficha das miniaturas de Baróvia vem do bestiário** — `base` em `visuals.ts` aponta para um bloco de `BUILTIN_MONSTER`; nada de ficha à parte para manter.
+- **Tudo o que chega de outro navegador é suspeito** — a ficha passa por `limpar.ts`, o pedido por `forged` e o anfitrião nunca cai por causa de um pacote. Foto só embutida: um endereço faria cada jogador buscar a imagem fora da mesa.
 - **Saída do Rust com tamanho próprio usa `reply()`** — quem grava na área de troca sem o JS ter reservado antes não pode supor o tamanho: um estouro derruba o núcleo inteiro.
 
 ## Diário
+
+### 2026-12-24: correções do relatório técnico
+- Miniaturas de Baróvia: de 353 MB para 20 MB, sem diferença visível (o site inteiro caiu de 415 para 86 MB). Abrem todas em 1 s no teste, antes 8 s.
+  Enquanto o arquivo baixa, ou se falhar, aparece o corpo procedural da ficha. Quem está fora da tela não é mais desenhado.
+- Cada miniatura usa a ficha certa do bestiário (Strahd vampiro, Lobisomem, Bruxa da Noite, Izek veterano...). Peças já colocadas em
+  mesas salvas mantêm a ficha antiga: para trocar, remova e coloque de novo.
+- Segurança da sala: ficha, pedido ou pacote quebrado não derruba mais a mesa do mestre. Nível de 1 a 20 e atributos de 1 a 20 (limites no Rust),
+  foto só embutida e pequena, chaves como `constructor` e `__proto__` recusadas.
+- Mestre: a lista de criaturas abre na gaveta de quem está escolhido, mostra o nome, o ND e a atitude, e já baixa a miniatura. O editor do bestiário
+  oferece as 41 miniaturas. Menu de contexto com os ícones redondos.
+- Código: `engine.ts` dividido (`ataque.ts`: ataque com arma; `dmActions.ts`: pedidos do mestre), sem mudar regra; contas de atributo repetidas foram
+  para `atributos.ts`.
+- Testes novos (`tests/entrada.mjs`): 41 miniaturas, 576 fichas, 1.242 pedidos e 24 saves; pacotes quebrados na sala em `partida.mjs`.
 
 ### 2026-12-24: a mesa ainda travava (causa verdadeira)
 - Causa: `beast_pose` (animação dos bichos de Baróvia) gravava 37 números na área de troca do Rust sem conferir o tamanho. Corvo, caveira
@@ -308,7 +324,7 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ### 2026-12-24: figuras de Baróvia com movimento e mãos livres
 - As 41 figuras ganharam esqueleto e as animações padrão (parado, andar, atacar, conjurar, levar golpe, morrer). O esqueleto e
-  os pesos ficam em `src/assets/barovia/rig/*.rig.gz`; `src/render/figureRig.ts` monta a malha. Os GLB originais não mudaram.
+  os pesos ficavam em `src/assets/barovia/rig/*.rig.gz` (depois passaram para dentro de cada GLB).
 - Lobos, corvo, rato, gárgula, caveira e espectro têm movimento próprio, calculado no Rust (`rust/src/beast.rs`).
 - Saíram das mãos e viraram itens com a malha e o ícone deles: espada e escudo (Armadura e Esqueleto), pá (Milivoj), remo e rede
   (Bluto). Começam na bolsa; ao equipar, aparecem na mão. Malhas em `src/assets/barovia/itens/`.
@@ -330,6 +346,11 @@ transmite o novo `GameState` → todos re-renderizam.
 - Cantos das molduras: rubi em losango com garras de bronze (a primeira versão era um recorte quadrado e destoava).
 - Iniciativa: a lista rola e "Próximo turno" fica sempre à vista, mesmo em 1280×640.
 - Ajuda (`?`) virou tabela. Menu do botão direito não pula mais para o canto ao abrir duas vezes no mesmo ponto.
+
+### 2026-12-24: 41 miniaturas de Baróvia
+- Personagens e monstros de Baróvia no seletor do mestre, com escala própria de cada um, aplicada também às cenas salvas.
+- Todos os GLB do projeto guardados com gzip (sem perda) e abertos no navegador; os de Baróvia só são baixados quando usados.
+- As listas de criaturas (Baróvia e Bestiário) abrem e fecham, e a miniatura aparece assim que termina de baixar.
 
 ### 2026-12-23: magias, poderes e itens com efeito de verdade
 - Das 361 magias, 313 mudam a mesa e 48 ficam com a narração do mestre (adivinhação, ilusão livre, viagem...). `tests/magias.mjs`
@@ -1119,7 +1140,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
-- [ ] Comprimir as miniaturas pesadas (`src/assets/characters`, 60 MB: elfa-solar 25, bardo-solar 20, lord-black-sabaath 12): é o que mais demora no primeiro carregamento.
+- [ ] Passar as seis miniaturas dos jogadores (`src/assets/characters`, 35 MB com gzip) pelo mesmo caminho das de Baróvia (Meshopt e WebP).
+- [ ] Continuar a divisão de `engine.ts`: magias (`castSpell`) e inventário são os próximos blocos grandes.
 - [ ] Janela de roubo lista os itens de qualquer alvo a qualquer distância: decidir se limita ao alcance da mão.
 - [ ] Só em texto: Explorador de Cavernas, Mente Afiada, Poliglota, Combatente Montado, Conjurador de Ritual, Sorrateiro,
       Livro de Segredos Antigos, Moldar o Rio Corrente, chi extra para subir o nível da magia, Agenda Simbiótica, Mudança Involuntária,
@@ -1130,7 +1152,6 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Modo streaming: testar com jogadores na cena e decidir se esconde também o painel do mestre.
 - [ ] Conferir num PC real se o glossário de itens ainda trava.
 - [ ] Controlar Mortos-Vivos: se o paladino morrer, o morto-vivo volta para o mestre, mas continua do lado dos jogadores até o descanso longo.
-- [ ] Usar os ícones redondos (`redondo_*.webp`) no menu de contexto ou na barra do mestre.
 - [ ] Conferir em partida real o raio padrão da visão clara (18 m) e o quanto escurece fora dele.
 - [ ] Flanqueamento de criaturas grandes (hoje conta só as casas vizinhas da posição da criatura).
 - [ ] Completar regras, persistência e sessão em Rust e validar todas as ações e magias em partidas reais.

@@ -6,6 +6,8 @@ import type { ClassChoice, ClassDefFull, RaceDef, SpellcastingDef, Subclass, Sub
 import { BACKGROUND, DND_CLASS, FEAT, RACE, SPELL } from './dados';
 import { BG_FEATURES, DARK_GIFT } from './ravenloft';
 import { rnd } from '../dice';
+import { mod } from '../atributos';
+import { cleanSheet } from './limpar';
 import { characterVisual } from '../visuals';
 import { choiceGrants, extraChoices, SUB_PROFS } from './escolhas';
 
@@ -102,7 +104,7 @@ export interface CharacterSheet {
   createdAt: number;
 }
 
-export const mod = (v: number) => Math.floor((v - 10) / 2);
+export { mod };
 export const profBonus = (level: number) => 2 + Math.floor((Math.max(1, level) - 1) / 4);
 export const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -136,7 +138,8 @@ export function migrateSheet(raw: any): CharacterSheet | undefined {
     delete raw.subclass;
   }
   if (raw.version !== 2 || !Array.isArray(raw.classes) || !raw.classes.length) return undefined;
-  return syncSheet({ asis: {}, arcanum: [], choices: {}, cantrips: {}, spells: {}, ...raw } as CharacterSheet);
+  const sheet = cleanSheet(raw);
+  return sheet && syncSheet(sheet);
 }
 
 /** Recalcula os campos espelho (classe inicial, nível total). */
