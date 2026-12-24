@@ -1,3 +1,4 @@
+import { preloadNpcModel } from '../render/characterModels';
 import { BAROVIA } from '../game/visuals';
 import { HpFill, TempHp } from './HpFill';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -679,31 +680,41 @@ function NpcPicker({ current }: { current: string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [rev, bump] = useState(0);
+  const [filter, setFilter] = useState('');
   const list = useMemo(() => listMonsters()
     .map((e) => e.def)
     .filter((m) => !q || m.name.toLowerCase().includes(q.toLowerCase()) || m.type.toLowerCase().includes(q.toLowerCase()) || !!m.tags?.some((t) => t.includes(q.toLowerCase())))
     .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name, 'pt-BR')), [q, rev]);
   return (
     <div className="tlist">
+      <details className="npc-group">
+        <summary>Baróvia 3D</summary>
+        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="buscar em Baróvia" />
+        <div className="tlist-scroll">
+        {BAROVIA.filter(m => (m.label + ' ' + m.id).toLowerCase().includes(filter.trim().toLowerCase())).map(m => (
+          <button key={m.id} className={current === m.id ? 'on' : ''}
+            onClick={() => {
+              preloadNpcModel(m.id);
+              ui.set({ npcTemplate: m.id, tool: 'npc' });
+            }}>
+            <i className="np-mark calm" />{m.label}
+          </button>
+        ))}
+        </div>
+      </details>
+      <details className="npc-group">
+        <summary>Bestiário</summary>
       <button className="on" onClick={() => setOpen(true)}>Abrir bestiário (ver / criar / editar)</button>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="buscar criatura" />
       <button className={current === 'random' ? 'on' : ''} onClick={() => ui.set({ npcTemplate: 'random' })}><i className="np-mark rnd" />NPC aleatório</button>
       <div className="tlist-scroll">
-        <strong>Baróvia · 3D</strong>
-        {BAROVIA.filter(m => (m.label + ' ' + m.id).toLowerCase().includes(q.trim().toLowerCase())).map(m => (
-          <button key={m.id} className={current === m.id ? 'on' : ''}
-            onClick={() => ui.set({ npcTemplate: m.id, tool: 'npc' })}>
-            <i className="np-mark calm" />{m.label}
-          </button>
-        ))}
-        <strong>Bestiário</strong>
         {list.map((m) => (
           <button key={m.id} className={`${current === m.id ? 'on' : ''} ${m.hostile === false ? '' : 'hostile'}`} onClick={() => ui.set({ npcTemplate: m.id })}>
             <i className={`np-mark ${m.boss ? 'boss' : m.hostile === false ? 'calm' : 'foe'}`} title={m.boss ? 'chefe' : m.hostile === false ? 'neutro' : 'hostil'} />{m.name} <span className="dim">ND {crLabel(m.cr)}</span>
           </button>
         ))}
       </div>
-      <div className="hint">clique no mapa para colocar</div>
+      </details>
       {open && createPortal(
         <div className="overlay">
           <Bestiario onClose={() => { setOpen(false); bump((n) => n + 1); }} pickLabel="escolher para pôr no mapa"

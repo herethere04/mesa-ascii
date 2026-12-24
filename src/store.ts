@@ -95,7 +95,7 @@ export const ui = createStore<UiState>({
   tool: 'select',
   paintTile: 'g',
   propKind: 'cypress',
-  npcTemplate: 'bandit',
+  npcTemplate: 'barovia-Aldea',
   brush: 1,
   panel: 'none',
   sheetId: null,

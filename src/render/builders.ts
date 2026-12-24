@@ -404,6 +404,9 @@ export function buildCreature(c: Creature): Figure {
     F.height = 1.28;
     F.dispose = () => disposeCharacterModel(model);
   } else if (model) buildSkinnedHumanoid(c, F, model);
+  else if (c.look.model?.startsWith('barovia-')) {
+    F.height = 1.28;
+  }
   else if (c.look.body === 'spider') buildSpider(c, F);
   else if (c.look.body === 'wolf') buildWolf(c, F);
   else buildHumanoid(c, F);

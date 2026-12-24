@@ -1447,3 +1447,8 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
   background: #120d09; box-shadow: 0 0 0 1px #000, 0 0 18px rgba(230, 150, 60, 0.25), 0 4px 12px rgba(0, 0, 0, 0.8); overflow: hidden; }
 .sd-bigic .w3-img { width: 100%; height: 100%; object-fit: contain; }
 div.sd-desc { margin: 0 0 8px; line-height: 1.45; }
+
+.npc-group { border: 1px solid #635643; border-radius: 5px; }
+.npc-group summary { cursor: pointer; padding: 8px; font-weight: bold; }
+.npc-group[open] { display: flex; flex-direction: column; gap: 3px; padding: 0 4px 4px; }
+.npc-group input { width: 100%; box-sizing: border-box; }

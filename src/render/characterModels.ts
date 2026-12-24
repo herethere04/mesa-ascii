@@ -202,7 +202,7 @@ function solarRig(source: THREE.Object3D, id: string) {
   return root;
 }
 
-export function makeCharacterModel(id?: CharacterVisualId) {
+export function preloadNpcModel(id?: CharacterVisualId) {
   if (id?.startsWith('barovia-') && !requested.has(id)) {
     requested.add(id);
     const getUrl = baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`];
@@ -219,6 +219,10 @@ export function makeCharacterModel(id?: CharacterVisualId) {
       console.warn('Falha ao carregar miniatura', id, error);
     });
   }
+}
+
+export function makeCharacterModel(id?: CharacterVisualId) {
+  preloadNpcModel(id);
   const source = id ? models.get(id) : undefined;
   if (!source) return null;
   const instance = clone(source);

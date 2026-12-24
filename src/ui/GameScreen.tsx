@@ -138,7 +138,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     let warmT = 0;
     const warm = () => {
       if (!shown) return;
-      stopModels(); clearTimeout(warmT);
+      clearTimeout(warmT);
       warmT = window.setTimeout(() => {
         const gg = app.get().game;
         if (gg) warmPortraits(Object.values(gg.creatures).filter((c) => c.sceneId === gg.activeSceneId && !c.dead));
