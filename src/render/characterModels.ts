@@ -12,7 +12,7 @@ import staffUrl from '../assets/weapons/cajado-solar.glb.gz?url';
 import swordUrl from '../assets/weapons/espada-colossal.glb.gz?url';
 
 const files = import.meta.glob('../assets/characters/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-const baroviaFiles = import.meta.glob('../assets/barovia/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const baroviaFiles = import.meta.glob('../assets/barovia/*.glb.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
 const requested = new Set<CharacterVisualId>();
 const models = new Map<CharacterVisualId, THREE.Group>();
 const listeners = new Set<() => void>();
@@ -205,8 +205,8 @@ function solarRig(source: THREE.Object3D, id: string) {
 export function makeCharacterModel(id?: CharacterVisualId) {
   if (id?.startsWith('barovia-') && !requested.has(id)) {
     requested.add(id);
-    const url = baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`];
-    void loadGlb(new GLTFLoader(), url).then(({ scene }) => {
+    const getUrl = baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`];
+    void getUrl().then(url => loadGlb(new GLTFLoader(), url)).then(({ scene }) => {
       scene.scale.setScalar(.64);
       scene.traverse(o => {
         if (o instanceof THREE.Mesh) o.geometry.userData.shared = true;
