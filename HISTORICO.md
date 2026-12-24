@@ -283,8 +283,21 @@ transmite o novo `GameState` → todos re-renderizam.
 
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
+- **Figuras de Baróvia leves** — 60 mil triângulos e textura de 1024 px por figura: a mesa precisa aguentar dezenas delas, e de perto não se nota diferença.
 
 ## Diário
+
+### 2026-12-24: mesa travando e carregamento sem fim
+- Causa: cada figura de Baróvia usava textura de 4096 px e até 620 mil triângulos, enviadas duas vezes à placa de vídeo (cena e
+  retratos). Com 16 na mesa: 6,1 milhões de triângulos e 3,9 GB no processo de vídeo. A partida salva trazia as mesmas figuras, e
+  a reabertura travava igual.
+- Malha leve de 60 mil triângulos por figura dentro do `rig.gz` (formato `RIG2`: vértices do GLB que ficam e o índice) e textura de
+  1024 px ao abrir. As mesmas 16: 960 mil triângulos e 1,1 GB (a mesa vazia usa 0,8). Os GLB originais não mudaram.
+- Figuras abrem duas por vez; arquivo que falha espera antes de ser pedido de novo.
+- Se o navegador derrubar o contexto de vídeo, a mesa é refeita sozinha, sem perder a partida (na terceira queda em 2 min, avisa).
+  Um quadro com erro não prende mais a tela de carregamento.
+- Strahd: os remendos lisos entre braço e casaco agora têm o tecido preto da capa, e a gola perdeu o rosto e o cabelo que vinham
+  pintados na textura original (forro vermelho da própria capa).
 
 ### 2026-12-24: figuras de Baróvia com movimento e mãos livres
 - As 41 figuras ganharam esqueleto e as animações padrão (parado, andar, atacar, conjurar, levar golpe, morrer). O esqueleto e

@@ -101,8 +101,8 @@ export function makeColossalSword() {
   return grip;
 }
 
-/** Texturas de 4096 px numa figura de 3 cm só gastam memória de vídeo (90 MB cada): ficam em 2048. */
-async function shrinkTextures(root: THREE.Object3D) {
+/** Texturas de 4096 px numa figura de 3 cm só gastam memória de vídeo (90 MB cada): ficam em `max`. */
+async function shrinkTextures(root: THREE.Object3D, max = 2048) {
   if (typeof ImageBitmap === 'undefined') return; // testes no Node e navegadores antigos
   const done = new Set<THREE.Texture>();
   const jobs: Promise<void>[] = [];
@@ -111,11 +111,11 @@ async function shrinkTextures(root: THREE.Object3D) {
     for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
       for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap]) {
         const big = t?.image;
-        if (!t || done.has(t) || !(big instanceof ImageBitmap) || big.width <= 2048) continue;
+        if (!t || done.has(t) || !(big instanceof ImageBitmap) || big.width <= max) continue;
         done.add(t);
-        const { width, height } = big, k = 2048 / width;
+        const { width, height } = big, k = max / width;
         jobs.push(createImageBitmap(big, {
-          resizeWidth: 2048, resizeHeight: Math.round(height * k), resizeQuality: 'high',
+          resizeWidth: max, resizeHeight: Math.round(height * k), resizeQuality: 'high',
           premultiplyAlpha: 'none', colorSpaceConversion: 'none',
         }).then((small) => { big.close(); t.image = small; t.needsUpdate = true; }));
       }
@@ -154,10 +154,7 @@ export function loadCharacterModels(onModelSettled?: () => void) {
       } finally {
         onModelSettled?.();
       }
-    })]).then(() => {
-      revision++;
-      listeners.forEach((listener) => listener());
-    });
+    })]).then(changed);
   }
   return loading;
 }
@@ -207,20 +204,51 @@ function solarRig(source: THREE.Object3D, id: string) {
   return root;
 }
 
-export function preloadNpcModel(id?: CharacterVisualId) {
-  if (id?.startsWith('barovia-') && !requested.has(id)) {
-    requested.add(id);
-    const getUrl = baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`];
-    const getRig = rigFiles[`../assets/barovia/rig/${id.slice(8)}.rig.gz`];
-    void Promise.all([getUrl().then(url => loadGlb(new GLTFLoader(), url)), getRig()]).then(async ([{ scene }, rig]) => {
-      models.set(id, await rigFigure(scene, rig));
-      revision++;
-      listeners.forEach(listener => listener());
-    }).catch(error => {
-      requested.delete(id);
-      console.warn('Falha ao carregar miniatura', id, error);
-    });
+/** Textura das figuras de Baróvia: são dezenas na mesa, e cada uma vai para a cena e para os retratos. */
+const NPC_TEXTURE = 1024;
+/** Figuras abertas ao mesmo tempo: cada uma ocupa mais de 100 MB até a textura encolher. */
+const NPC_LANES = 2;
+const waiting: (() => Promise<void>)[] = [];
+const failures = new Map<string, number>();
+let lanes = 0;
+
+function nextNpc() {
+  while (lanes < NPC_LANES && waiting.length) {
+    lanes++;
+    void waiting.shift()!().finally(() => { lanes--; nextNpc(); });
   }
+}
+
+function changed() {
+  revision++;
+  listeners.forEach(listener => listener());
+}
+
+/** Arquivo que falhou volta a ser pedido depois de um tempo (2 s, 4 s… até 30 s), não a cada mudança na mesa. */
+function retryLater(key: string, forget: () => void) {
+  const n = (failures.get(key) ?? 0) + 1;
+  failures.set(key, n);
+  setTimeout(() => { forget(); listeners.forEach(listener => listener()); }, Math.min(30000, 1000 * 2 ** n));
+}
+
+export function preloadNpcModel(id?: CharacterVisualId) {
+  if (!id?.startsWith('barovia-') || requested.has(id)) return;
+  requested.add(id);
+  waiting.push(async () => {
+    try {
+      const [url, rig] = await Promise.all([
+        baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`](), rigFiles[`../assets/barovia/rig/${id.slice(8)}.rig.gz`]()]);
+      const { scene } = await loadGlb(new GLTFLoader(), url);
+      await shrinkTextures(scene, NPC_TEXTURE);
+      models.set(id, await rigFigure(scene, rig));
+    } catch (error) {
+      console.warn('Falha ao carregar miniatura', id, error);
+      retryLater(id, () => requested.delete(id));
+      return;
+    }
+    changed();
+  });
+  nextNpc();
 }
 
 /** O brilho próprio das figuras segue a cor da textura (senão lava tudo de cinza). */
@@ -252,11 +280,10 @@ export function makeItemProp(name?: string) {
     itemProps.set(name, null);
     void propFiles[`../assets/barovia/itens/${name}.prop.gz`]().then(loadProp).then((loaded) => {
       itemProps.set(name, loaded);
-      revision++;
-      listeners.forEach(listener => listener());
-    }).catch(error => {
-      itemProps.delete(name);
+      changed();
+    }, error => {
       console.warn('Falha ao carregar item', name, error);
+      retryLater(name, () => itemProps.delete(name));
     });
   }
   return null;

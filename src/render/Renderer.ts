@@ -141,8 +141,11 @@ let shared: Renderer | null = null;
  * depois só muda de tela (solte com `detach` ao sair). Assim nada é compilado duas vezes.
  */
 export function takeRenderer(container: HTMLElement): Renderer {
-  if (shared && !shared.isDisposed) shared.attach(container);
-  else shared = new Renderer(container);
+  if (shared && !shared.isDisposed && !shared.lost) shared.attach(container);
+  else {
+    if (shared && !shared.isDisposed) shared.dispose();
+    shared = new Renderer(container);
+  }
   return shared;
 }
 
@@ -223,6 +226,10 @@ export class Renderer {
   frames = 0;
   /** Segura (true) ou libera os quadros: enquanto a cena está coberta, desenhar só atrasa o carregamento. */
   hold(on: boolean) { this.held = on; }
+  /** O navegador derrubou o contexto de vídeo (memória cheia, driver reiniciado): esta tela não desenha mais. */
+  lost = false;
+  onLost: () => void = () => {};
+  private frameError = '';
   private frameWaiters: (() => void)[] = [];
   /** Aba oculta continua coberta até voltar a desenhar. */
   afterFrame(cb: () => void) { this.frameWaiters.push(cb); }
@@ -293,6 +300,7 @@ export class Renderer {
     this.gl.shadowMap.autoUpdate = false; // ver `frame`
     this.scene.environment = reflectionSky();
     this.canvas = this.gl.domElement;
+    this.canvas.addEventListener('webglcontextlost', () => { this.lost = true; if (!this.disposed) this.onLost(); }, { signal: this.inputEvents.signal });
     container.appendChild(this.canvas);
 
     this.labelLayer = document.createElement('div');
@@ -345,7 +353,7 @@ export class Renderer {
     this.bindInput();
     this.resize();
     this.observer.observe(container);
-    this.gl.setAnimationLoop((now) => this.frame(now));
+    this.gl.setAnimationLoop((now) => this.tick(now));
   }
 
   // ------------------------------------------------------------------ troca de tela
@@ -368,7 +376,7 @@ export class Renderer {
     this.attached = true;
     this.lastFrame = 0;
     this.resize();
-    this.gl.setAnimationLoop((now) => this.frame(now));
+    this.gl.setAnimationLoop((now) => this.tick(now));
   }
 
   /** Solta a tela atual: para de desenhar e esquece a partida; continua vivo para a próxima tela. */
@@ -384,6 +392,7 @@ export class Renderer {
     this.held = false;
     this.frameWaiters.length = 0;
     this.onPointer = () => {};
+    this.onLost = () => {};
     this.leftPans = () => true;
     this.onTilesMoved = () => {};
     this.followId = null;
@@ -1252,7 +1261,7 @@ export class Renderer {
       try {
         syncRelief();
         if (!this.toured) await this.openShowroom();
-        do { this.warmAgain = false; await this.warmPass(); } while (this.warmAgain && !this.disposed);
+        do { this.warmAgain = false; await this.warmPass(); } while (this.warmAgain && !this.disposed && !this.lost);
         this.toured = true;
       } catch (e) {
         console.warn('preparo dos shaders falhou (compila no primeiro quadro)', e);
@@ -1299,7 +1308,7 @@ export class Renderer {
 
   private async warmPass() {
     const gl = this.gl;
-    const stale = () => this.warmAgain || this.disposed;
+    const stale = () => this.warmAgain || this.disposed || this.lost;
     // um objeto por combinação de material e tipo de objeto (o programa depende dos dois)
     const list: THREE.Object3D[] = [];
     const keys = new Set<string>();
@@ -1430,6 +1439,25 @@ export class Renderer {
       for (const [l, m] of lights) l.layers.mask = m;
       gl.setRenderTarget(prev);
     }
+  }
+
+  /** Um quadro que falha não pode prender a tela de carregamento nem calar os próximos. */
+  private tick(now: number) {
+    if (this.lost) return;
+    try {
+      this.frame(now);
+    } catch (e) {
+      const text = String(e);
+      if (text !== this.frameError) { this.frameError = text; console.error('quadro interrompido', e); }
+      this.releaseWaiters();
+    }
+  }
+
+  private releaseWaiters() {
+    if (!this.frameWaiters.length) return;
+    const w = this.frameWaiters;
+    this.frameWaiters = [];
+    setTimeout(() => w.forEach((f) => f()), 0);
   }
 
   private frame(now: number) {
@@ -1584,7 +1612,7 @@ export class Renderer {
     // programas que só apareceram em quadros (objetos novos durante o jogo): presos também
     const progs = this.gl.info.programs;
     if (progs && progs.length !== this.programCount) { this.programCount = progs.length; this.pin(); }
-    if (this.frameWaiters.length) { const w = this.frameWaiters; this.frameWaiters = []; setTimeout(() => w.forEach((f) => f()), 0); }
+    this.releaseWaiters();
   }
 
   dispose() {

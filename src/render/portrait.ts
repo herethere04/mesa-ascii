@@ -39,11 +39,17 @@ function renderer(w: number, h: number) {
     gl.toneMappingExposure = 1.0;
     gl.outputColorSpace = THREE.SRGBColorSpace;
     gl.setClearColor(0x000000, 0);
+    // contexto derrubado pelo navegador: a próxima foto cria outro
+    const mine = gl;
+    gl.domElement.addEventListener('webglcontextlost', () => { if (gl === mine) gl = null; });
   }
   gl.setPixelRatio(1);
   gl.setSize(w, h, false);
   return gl;
 }
+
+/** A imagem desenhada, ou null se o contexto caiu (guardar a foto em branco deixaria o HUD sem retrato). */
+const photo = (r: THREE.WebGLRenderer) => (r.getContext().isContextLost() ? null : r.domElement.toDataURL('image/png'));
 
 /** As luzes do modelo viram uma só: a mesma quantidade em toda foto, para não recompilar os shaders. */
 function oneLight(lights: THREE.PointLight[] = [], k = 1) {
@@ -116,13 +122,13 @@ export function portrait(c: Creature, w = 320, h = 440): string | null {
   cam.lookAt(center.x, center.y, center.z);
 
   r.render(scene, cam);
-  const url = r.domElement.toDataURL('image/png');
+  const url = photo(r);
   scene.remove(fig.root);
   freeGeometry(fig.root);
   // o material da última figura fica vivo: sem ele o programa some e a próxima foto compila de novo
   dropLast?.();
   dropLast = fig.dispose;
-  remember(key, url);
+  if (url) remember(key, url);
   return url;
 }
 
@@ -163,10 +169,10 @@ function thumb(key: string, build: () => { obj: THREE.Object3D; lights?: THREE.P
   r.toneMappingExposure = 1.5;
   r.render(scene, cam);
   r.toneMappingExposure = 1.0;
-  const url = r.domElement.toDataURL('image/png');
+  const url = photo(r);
   scene.remove(obj);
   freeGeometry(obj);
-  if (cacheIt) remember(key, url);
+  if (cacheIt && url) remember(key, url);
   return url;
 }
 

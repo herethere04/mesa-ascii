@@ -33,19 +33,37 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     let stop: (() => void) | null = null;
     // espera o véu chegar à tela: montar a cena segura a página por um instante
     let renderer: Renderer | undefined;
+    // o navegador derruba o contexto de vídeo quando falta memória ou o driver reinicia: a mesa é refeita
+    // num contexto novo, sem perder a partida; se cair de novo logo em seguida, avisa
+    const falls: number[] = [];
+    function recover() {
+      if (dead) return;
+      falls.push(performance.now());
+      stop?.();
+      stop = null;
+      setReady(false);
+      if (falls.length > 2 && falls[falls.length - 1] - falls[falls.length - 3] < 120000) {
+        setVeil({ on: true, failed: true, text: 'A placa de vídeo parou de responder. Feche outros programas e abas e recarregue a página.' });
+        return;
+      }
+      setVeil({ on: true, text: 'A placa de vídeo reiniciou. Refazendo a mesa…' });
+      setTimeout(run, 1000);
+    }
     async function prepare(container: HTMLElement) {
       if (dead) return;
       const images = preloadImages();
-      renderer = takeRenderer(container);
-      renderer.hold(true);
-      await Promise.all([renderer.assetsReady, images]);
-      if (!dead) stop = start(renderer);
+      const r = renderer = takeRenderer(container);
+      r.hold(true);
+      r.onLost = recover;
+      await Promise.all([r.assetsReady, images]);
+      if (!dead && !r.lost) stop = start(r);
     }
-    afterPaint(() => void prepare(el).catch(e => {
+    const run = () => void prepare(el).catch(e => {
       if (dead) return;
       console.error(e);
       setVeil({ on: true, failed: true, text: 'Falha ao preparar a mesa. Recarregue a página.' });
-    }));
+    });
+    afterPaint(run);
     return () => { dead = true; if (stop) stop(); else renderer?.detach(); };
   }, []);
 

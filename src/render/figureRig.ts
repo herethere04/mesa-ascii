@@ -3,8 +3,9 @@ import { fetchGzip } from './loadGlb';
 
 // Esqueleto e itens das figuras de Baróvia. Os GLB vieram como estátua (uma malha só, sem ossos) e
 // pesam 354 MB: em vez de regravá-los, cada figura tem um arquivo pequeno ao lado (`barovia/rig`)
-// com as articulações, os pesos por vértice e, em quem segurava arma, os triângulos retirados e as
-// mãos refeitas. Os objetos retirados viraram itens com malha própria (`barovia/itens`).
+// com as articulações, a malha leve (60 mil triângulos dos até 615 mil do original: quais vértices do
+// GLB ficam, os pesos deles e o índice) e, em quem segurava arma, as mãos refeitas. Os objetos
+// retirados viraram itens com malha própria (`barovia/itens`).
 
 /** Altura do modelo original (2) para a altura das miniaturas (1,28). */
 export const FIGURE_SCALE = 0.64;
@@ -25,10 +26,10 @@ export interface FigureRig {
   rest?: Record<string, number[]>;
   /** nome, pai (-1 = raiz), posição. */
   bones: [string, number, [number, number, number]][];
+  /** Vértices, quantos deles não vêm do GLB (mãos refeitas) e tamanho do índice. */
   nv: number;
-  nt?: number;
-  na?: number;
-  nat?: number;
+  ne: number;
+  ni: number;
 }
 
 async function unpack(url: string, magic: string) {
@@ -42,51 +43,40 @@ async function unpack(url: string, magic: string) {
   return { bytes, head, take };
 }
 
-/** Troca a malha parada do GLB por uma malha com ossos (e sem o equipamento retirado). */
+/** Troca a malha parada do GLB pela malha leve com ossos (e sem o equipamento retirado). */
 export async function rigFigure(scene: THREE.Group, url: string) {
-  const { bytes, head, take } = await unpack(url, 'RIG1');
+  const { bytes, head, take } = await unpack(url, 'RIG2');
   const rig = head as FigureRig;
   let source: THREE.Mesh | undefined;
   scene.traverse((o) => { if (!source && o instanceof THREE.Mesh) source = o; });
   if (!source) throw new Error('GLB sem malha');
-  const nv = rig.nv, old = source.geometry, base = old.getAttribute('position').count;
-  const joints = new Uint8Array(bytes, take(nv * 4), nv * 4), weights = new Uint8Array(bytes, take(nv * 4), nv * 4);
+  const { nv, ne, ni } = rig, nb = nv - ne, old = source.geometry;
+  // no arquivo, os números vão em planos (todos os primeiros bytes, depois os segundos…): comprime melhor
+  const planes = (n: number) => {
+    const from = new Uint8Array(bytes, take(n * 4), n * 4), to = new Uint8Array(n * 4);
+    for (let k = 0; k < 4; k++) for (let i = 0; i < n; i++) to[i * 4 + k] = from[k * n + i];
+    return to;
+  };
+  const joints = planes(nv), weights = planes(nv);
+  // vértices do GLB que ficam: distância até o anterior; índice: diferença com sinal no bit baixo
+  const from = new Uint32Array(planes(nb).buffer), index = new Uint32Array(planes(ni).buffer);
+  for (let i = 1; i < nb; i++) from[i] += from[i - 1];
+  for (let i = 0, last = 0; i < ni; i++) index[i] = last += index[i] & 1 ? -((index[i] + 1) / 2) : index[i] / 2;
   const geometry = new THREE.BufferGeometry();
-  const grow = (name: string, n: number) => {
-    const from = old.getAttribute(name), to = new Float32Array(nv * n);
-    for (let i = 0; i < base; i++) for (let k = 0; k < n; k++) to[i * n + k] = from.getComponent(i, k);
+  const pick = (name: string, n: number, extra: ArrayLike<number>, k = 1) => {
+    const all = old.getAttribute(name), to = new Float32Array(nv * n);
+    for (let i = 0; i < nb; i++) for (let c = 0; c < n; c++) to[i * n + c] = all.getComponent(from[i], c);
+    for (let i = 0; i < extra.length; i++) to[nb * n + i] = extra[i] * k;
     geometry.setAttribute(name, new THREE.BufferAttribute(to, n));
     return to;
   };
-  const position = grow('position', 3), normal = grow('normal', 3), uv = grow('uv', 2);
-  let index = Uint32Array.from(old.index!.array);
-  if (rig.nt) {
-    const keep = new Uint8Array(bytes, take(Math.ceil(rig.nt / 8)), Math.ceil(rig.nt / 8));
-    const extra = nv - base;
-    position.set(new Float32Array(bytes, take(extra * 12), extra * 3), base * 3);
-    const n8 = new Int8Array(bytes, take(extra * 3), extra * 3);
-    for (let i = 0; i < n8.length; i++) normal[base * 3 + i] = n8[i] / 127;
-    uv.set(new Float32Array(bytes, take(extra * 8), extra * 2), base * 2);
-    const added = new Uint32Array(bytes, take(rig.nat! * 12), rig.nat! * 3);
-    const next = new Uint32Array(rig.nt * 3 + added.length);
-    let n = 0;
-    for (let t = 0; t < rig.nt; t++) {
-      if (!(keep[t >> 3] & (1 << (t & 7)))) continue;
-      for (let k = 0; k < 3; k++) next[n++] = index[t * 3 + k];
-    }
-    next.set(added, n);
-    index = next.slice(0, n + added.length);
-  }
+  const position = pick('position', 3, new Float32Array(bytes, take(ne * 12), ne * 3));
+  pick('normal', 3, new Int8Array(bytes, take(ne * 3), ne * 3), 1 / 127);
+  pick('uv', 2, new Float32Array(bytes, take(ne * 8), ne * 2));
   for (let i = 0; i < position.length; i++) position[i] *= FIGURE_SCALE;
-  geometry.setIndex(new THREE.BufferAttribute(index, 1));
-  // no arquivo, primeiro todos os pesos nº 1, depois os nº 2… (comprime melhor)
-  const interleave = (a: Uint8Array) => {
-    const out = new Uint8Array(nv * 4);
-    for (let k = 0; k < 4; k++) for (let i = 0; i < nv; i++) out[i * 4 + k] = a[k * nv + i];
-    return out;
-  };
-  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(interleave(joints), 4));
-  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(interleave(weights), 4, true));
+  geometry.setIndex(new THREE.BufferAttribute(nv > 65535 ? index : Uint16Array.from(index), 1));
+  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4));
+  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4, true));
   geometry.userData.shared = true;
   old.dispose();
 
