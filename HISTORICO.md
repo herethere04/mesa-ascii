@@ -297,7 +297,8 @@ transmite o novo `GameState` → todos re-renderizam.
   dado de dano da arma anterior. Exceções: Izek passou de 1d6 para 1d8 e Strahd de 1d8+1d6 para 1d12; os dois perdem o +2 do escudo
   enquanto ele estiver na bolsa.
 - `loadGlb.ts`: os `.gz` não abriam no `npm run dev` (o Vite já entrega descompactado); agora valem os dois casos.
-- Roupas coladas aos braços foram separadas; em Aldeão, Aldeã, Bluto e Cultista ainda se veem remendos de perto com o braço erguido.
+- Roupas coladas aos braços foram separadas. Aldeão, Aldeã, Bluto e Cultista tiveram o corte refeito: parede lisa entre braço e roupa,
+  com o tecido da própria peça no lugar dos remendos lisos e dos borrões de mão que a textura original trazia no pano.
 
 ### 2026-12-24: visual "Ferro e Rubi" em toda a interface
 - O dono escolheu entre três propostas (Ferro e Rubi, Grimório, Névoa). A interface inteira segue agora a moldura do HUD:
