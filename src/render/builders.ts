@@ -1,3 +1,4 @@
+import { BAROVIA } from '../game/visuals';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Container, Creature, ItemDef, LookMaterial, Prop, Slot } from '../game/types';
@@ -412,7 +413,9 @@ export function buildCreature(c: Creature): Figure {
   else buildHumanoid(c, F);
 
   F.dead = !!c.dead;
-  F.root.scale.setScalar(c.look.scale);
+  // As fichas de origem incluem chefes gigantes. Corrige também as cenas já salvas.
+  const scale = BAROVIA.find(m => m.id === c.look.model)?.scale ?? c.look.scale;
+  F.root.scale.setScalar(scale);
   if (c.dead) {
     F.body.rotation.x = -Math.PI / 2;
     F.body.position.y = 0.12;
@@ -433,7 +436,7 @@ export function buildCreature(c: Creature): Figure {
   });
   if (!model) batchFigure(F);
   if (!F.dead) holdColossalSword(F, false);
-  F.height *= c.look.scale;
+  F.height *= scale;
   return F;
 }
 

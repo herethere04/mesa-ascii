@@ -118,6 +118,7 @@ export function creatureFromTemplate(tid: string, sceneId: string, x: number, y:
   if (figure) {
     const npc = creatureFromTemplate(figure.base, sceneId, x, y);
     npc.look.model = figure.id;
+    npc.look.scale = figure.scale;
     npc.name = figure.label;
     npc.templateId = tid;
     return npc;
