@@ -16,6 +16,10 @@ import swordUrl from '../assets/weapons/espada-colossal.glb.gz?url';
 const files = import.meta.glob('../assets/characters/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const baroviaFiles = import.meta.glob('../assets/barovia/*.glb.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
 const propFiles = import.meta.glob('../assets/barovia/itens/*.prop.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
+/** Itens de mão feitos no Tripo e no Blender: basta existir `armas3d/<id do item>.glb` (pedido em `modelos3d/`). */
+const itemFiles = import.meta.glob(['../assets/armas3d/*.glb', '../assets/armas3d/*.glb.gz'], { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
+const itemUrl = (id: string) => itemFiles[`../assets/armas3d/${id}.glb`] ?? itemFiles[`../assets/armas3d/${id}.glb.gz`];
+const itemModels = new Map<string, THREE.Group | null>();
 /** Malha dos itens com modelo próprio; `null` enquanto carrega. */
 const itemProps = new Map<string, THREE.BufferGeometry | null>();
 const requested = new Set<CharacterVisualId>();
@@ -259,6 +263,38 @@ function tintGlow(material: THREE.MeshStandardMaterial) {
   };
   material.customProgramCacheKey = () => 'miniatura-colorida';
   return material;
+}
+
+/** Arma +1 usa o modelo da comum enquanto não tiver um só dela. */
+const itemModelId = (id: string) => (itemUrl(id) ? id : id.replace(/_plus\d$/, ''));
+/** Existe arquivo para este item (carregado ou não). */
+export const hasItemFile = (id?: string) => !!id && !!itemUrl(itemModelId(id));
+export const hasItemModel = (id?: string) => !!id && !!itemModels.get(itemModelId(id));
+
+/** Modelo do item (origem no punho, ponta em +y, frente em +z). Pede o arquivo na primeira vez e devolve `null` até chegar. */
+export function makeItemModel(itemId?: string) {
+  if (!itemId) return null;
+  const id = itemModelId(itemId), file = itemUrl(id), source = itemModels.get(id);
+  if (!file) return null;
+  if (source) {
+    const g = new THREE.Group();
+    g.add(own(source));
+    g.traverse((o) => { if (o instanceof THREE.Mesh) tintGlow(o.material as THREE.MeshStandardMaterial); });
+    return g;
+  }
+  if (source === undefined) {
+    itemModels.set(id, null);
+    void file().then((url) => loadGlb(gltf(), url)).then(async ({ scene }) => {
+      await shrinkTextures(scene, 1024);
+      scene.traverse(prepareMetal);
+      itemModels.set(id, scene);
+      changed();
+    }).catch((error) => {
+      console.warn('Falha ao carregar modelo do item', id, error);
+      retryLater('item:' + id, () => itemModels.delete(id));
+    });
+  }
+  return null;
 }
 
 export const hasItemProp = (name?: string) => !!name && !!itemProps.get(name);

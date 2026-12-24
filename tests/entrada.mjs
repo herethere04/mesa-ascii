@@ -52,6 +52,72 @@ export async function checkInput(engine, instance, compare, arena) {
   assert.ok(bytes < 25e6, `miniaturas com ${(bytes / 1e6).toFixed(1)} MB`);
   console.log(`As 41 miniaturas de Baróvia têm arquivo (${(bytes / 1e6).toFixed(1)} MB), esqueleto e a ficha do bestiário OK`);
 
+  // ---------------------------------------------------------------- arma trocada no meio do combate
+  compare(() => {
+    const { s, a, t } = arena(), dmCtx = { isDm: true, playerKey: 'dm' }, out = [];
+    delete s.creatures[a.id];
+    const v = creatureFromTemplate('barovia-Strahd', a.sceneId, a.x, a.y);
+    v.id = a.id; v.facing = 0; v.name = 'Strahd';
+    s.creatures[v.id] = v;
+    t.hp = t.maxHp = 500;
+    t.x = a.x + 1; t.y = a.y;
+    const names = () => engine.attackOptions(v).map((o) => o.info.name);
+    const act = (intent) => { const r = applyIntent(s, { id: v.id, ...intent }, dmCtx); assert.ok(r.ok, `${intent.t}: ${r.error}`); return r; };
+    act({ t: 'dm.startCombat', ids: [v.id, t.id] });
+    while (s.combat.order[s.combat.turn].creatureId !== v.id) act({ t: 'dm.nextTurn' });
+    out.push(names());
+    assert.deepEqual(names(), ['Golpe Desarmado', 'Mordida']);
+    act({ t: 'equip', itemUid: v.inventory.find((i) => i.itemId === 'ember_blade').uid });
+    assert.deepEqual(names(), [ITEMS.ember_blade.name, 'Golpe Desarmado', 'Mordida'], 'a arma equipada entra na hora');
+    const info = engine.attackInfo(v, 'main');
+    assert.equal(info.toHit, 4 + v.prof);
+    assert.equal(info.damageType, ITEMS.ember_blade.damageType);
+    const from = s.log.length;
+    act({ t: 'attack', target: t.id, weapon: 'main' });
+    assert.ok(s.log.slice(from).some((l) => l.text.includes(ITEMS.ember_blade.name)), 'o golpe sai com a arma nova');
+    act({ t: 'attack', target: t.id, weapon: 1 }); // o segundo dos Ataques Múltiplos continua sendo do bloco
+    // arco na mão: ataca de longe, mas reage com as garras
+    v.inventory.push({ uid: 'arco', itemId: 'longbow', qty: 1 });
+    act({ t: 'equip', itemUid: 'arco' });
+    assert.equal(engine.attackOptions(v)[0].info.ranged, true);
+    assert.equal(engine.meleeKey(v), 0);
+    act({ t: 'unequip', slot: 'mainHand' });
+    assert.deepEqual(names(), ['Golpe Desarmado', 'Mordida']);
+    // a arma que o bloco já descreve não aparece duas vezes
+    for (const id of Object.keys(BUILTIN_MONSTER)) {
+      const c = engine.monsterToCreature(BUILTIN_MONSTER[id], a.sceneId, 1, 1);
+      if (c.stat.attacks.length) assert.equal(engine.attackOptions(c).length, c.stat.attacks.length, id);
+    }
+    return { out, info };
+  }, 'arma equipada em combate');
+  console.log('Arma equipada no meio do combate vira ataque na hora, também nas criaturas do bestiário OK');
+
+  // ---------------------------------------------------------------- escudo e magia na CA do bestiário
+  compare(() => {
+    const { s, a } = arena(), dmCtx = { isDm: true, playerKey: 'dm' }, ac = engine.armorClass;
+    const put = (c) => { c.id = a.id; s.creatures[a.id] = c; return c; };
+    const act = (intent) => { const r = applyIntent(s, { id: a.id, ...intent }, dmCtx); assert.ok(r.ok, `${intent.t}: ${r.error}`); };
+    const seen = (c) => { c.acKnown = true; return ac(engine.visibleStateFor(s, 'p9').creatures[a.id]); };
+    const strahd = put(creatureFromTemplate('barovia-Strahd', a.sceneId, a.x, a.y));
+    const list = [ac(strahd)];
+    act({ t: 'equip', itemUid: strahd.inventory.find((i) => i.itemId === 'steel_shield').uid });
+    list.push(ac(strahd), seen(strahd));
+    strahd.effects = [{ uid: 'e', spell: 'shield_of_faith', name: 'Escudo da Fé', by: a.id, ac: 2 }];
+    list.push(ac(strahd));
+    strahd.effects = [];
+    act({ t: 'unequip', slot: 'offHand' });
+    list.push(ac(strahd));
+    assert.deepEqual(list, [16, 18, 18, 20, 16], 'Strahd com e sem escudo');
+    // a CA da ficha do Guarda já conta o escudo dele: nem o mestre nem o jogador somam de novo
+    const guard = put(engine.monsterToCreature(BUILTIN_MONSTER.guard, a.sceneId, a.x, a.y));
+    assert.deepEqual([ac(guard), seen(guard)], [16, 16]);
+    act({ t: 'unequip', slot: 'offHand' });
+    assert.deepEqual([ac(guard), seen(guard)], [14, 14], 'Guarda sem o escudo');
+    for (const m of Object.values(BUILTIN_MONSTER)) assert.equal(ac(engine.monsterToCreature(m, a.sceneId, 1, 1)), m.ac, m.id);
+    return list;
+  }, 'escudo no bestiário');
+  console.log('Escudo e magias mudam a CA das criaturas do bestiário, sem contar duas vezes o da ficha OK');
+
   // ---------------------------------------------------------------- fichas
   const dm = { isDm: true, playerKey: 'dm' };
   const good = migrateSheet({ ...blankSheet(), createdAt: 1 });

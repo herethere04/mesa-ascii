@@ -1,3 +1,4 @@
+import { core } from '../rust/core';
 import { effect, lv } from './poderes';
 import { skillExtra } from '../rust/powers';
 import type { Abilities, Creature, ItemInstance, Look, Skill, Slot } from './types';
@@ -214,13 +215,15 @@ export function createPc(name: string, classId: string, ownerKey: string, sceneI
 }
 
 export function armorClass(c: Creature): number {
-  // itens mágicos (anel e capa de proteção) somam também na CA fixa do bestiário
-  const worn = activeWorn(c);
-  const magicAc = worn.reduce((n, d) => n + (d.acBonus ?? 0), 0);
-  if (c.fixedAc) return c.fixedAc + magicAc;
+  // itens mágicos (anel e capa de proteção), magias e o escudo na mão somam também na CA da ficha do bestiário
+  const extra = activeWorn(c).reduce((n, d) => n + (d.acBonus ?? 0), 0) + (c.effects ?? []).reduce((n, e) => n + (e.ac ?? 0), 0);
+  const held = c.equipment.offHand, shield = shieldAc(held?.itemId, !!held && magicActive(c, held));
+  if (c.fixedAc) {
+    const own = c.stat?.equip?.offHand, listed = shieldAc(own, true), same = !!own && own === held?.itemId, form = !!c.form;
+    return extra + (core?.sheet_ac ? core.sheet_ac(c.fixedAc, listed, shield, same, form) : same || form ? c.fixedAc : c.fixedAc - listed + shield);
+  }
   const dex = mod(abilityScore(c, 'dex'));
   const chest = c.equipment.chest;
-  const off = c.equipment.offHand;
   let ac = 10 + dex;
   const a = chest ? ITEMS_ARMOR(chest.itemId) : undefined;
   if (a && a.kind !== 'shield') ac = a.base + (a.dexMax === null ? dex : Math.min(dex, a.dexMax + +(a.kind === 'medium' && !!c.feats?.includes('medium_armor_master')))) + (magicActive(c, chest) ? ITEMS[chest!.itemId]?.bonus ?? 0 : 0);
@@ -228,15 +231,19 @@ export function armorClass(c: Creature): number {
   else if (c.unarmored) ac = 10 + dex + mod(abilityScore(c, c.unarmored));
   else if (c.className === 'Bárbaro') ac = 10 + dex + mod(abilityScore(c, 'con'));
   if (c.naturalAc && (!a || c.naturalAc > ac)) ac = c.naturalAc;
-  const s = off ? ITEMS_ARMOR(off.itemId) : undefined;
-  if (s && s.kind === 'shield') ac += s.base + (magicActive(c, off) ? ITEMS[off!.itemId]?.bonus ?? 0 : 0);
+  ac += shield;
   // Estilo de Luta Defesa: +1 vestindo armadura; magias como Escudo da Fé
   if (a && a.kind !== 'shield' && c.styles?.includes('Defesa')) ac += 1;
   // talento Ambidestro: +1 com uma arma corpo a corpo em cada mão
   const melee = (id?: string) => { const d = id ? ITEMS[id] : undefined; return d?.type === 'weapon' && !d.props?.includes('ranged'); };
-  if (c.feats?.includes('dual_wielder') && melee(c.equipment.mainHand?.itemId) && melee(off?.itemId)) ac += 1;
-  for (const e of c.effects ?? []) ac += e.ac ?? 0;
-  return ac + magicAc;
+  if (c.feats?.includes('dual_wielder') && melee(c.equipment.mainHand?.itemId) && melee(held?.itemId)) ac += 1;
+  return ac + extra;
+}
+
+/** O que o escudo soma na CA (0 quando o item não é escudo); `magic`: o bônus mágico está valendo. */
+function shieldAc(id: string | undefined, magic: boolean): number {
+  const a = id ? ITEMS_ARMOR(id) : undefined;
+  return a?.kind === 'shield' ? a.base + (magic ? ITEMS[id!]?.bonus ?? 0 : 0) : 0;
 }
 
 import { ITEMS } from './items';

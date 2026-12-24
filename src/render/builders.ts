@@ -3,13 +3,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Container, Creature, ItemDef, LookMaterial, Prop, Slot } from '../game/types';
 import { ITEMS } from '../game/items';
+import { LIGHT_SOURCES } from '../game/vision';
 import { MAT } from './glyphs';
 import { glow, lit, wallMaterial, type Pattern } from './materials';
 import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
 import { forestProp, modelPiece, pieceMesh } from './models';
-import { disposeCharacterModel, hasCharacterModel, hasColossalSword, hasItemProp, makeCharacterModel, makeColossalSword, makeItemProp, makeSolarShield, makeSolarStaff } from './characterModels';
+import { disposeCharacterModel, hasCharacterModel, hasColossalSword, hasItemFile, hasItemModel, hasItemProp, makeCharacterModel, makeColossalSword, makeItemModel, makeItemProp, makeSolarShield, makeSolarStaff } from './characterModels';
 import { FIGURE_SCALE, type FigureRig } from './figureRig';
 import { holdColossalSword } from './twoHandGrip';
 
@@ -195,8 +196,11 @@ function facetedBlade(w: number, len: number) {
 }
 
 function weaponMesh(def: ItemDef): THREE.Group | null {
-  const own = makeItemProp(def.look?.prop);
-  if (own) return own;
+  const own = makeItemModel(def.id) ?? makeItemProp(def.look?.prop);
+  if (own) {
+    if (def.look?.material === 'fire') own.userData.fire = true;
+    return own;
+  }
   const shape = def.look?.shape ?? 'sword';
   const fire = def.look?.material === 'fire';
   const blade = lookMaterial(def.look?.material ?? 'steel', def.look?.color ?? '#c8ccd2');
@@ -273,12 +277,20 @@ function weaponMesh(def: ItemDef): THREE.Group | null {
     g.add(mesh(tube([[0, -0.47, -0.02], [0, -0.38, 0.03], [0, -0.2, 0.07], [0, 0, 0.08], [0, 0.2, 0.07], [0, 0.38, 0.03], [0, 0.47, -0.02]], 0.013, 28, 5), wood));
     g.add(mesh(cyl(0.003, 0.003, 0.94, 3), lit({ color: '#cfc8b8', mat: MAT.default }), 0, 0, -0.02));
     g.add(mesh(cyl(0.018, 0.018, 0.1, 8), COMMON.grip(), 0, 0, 0.08));
-  } else return null;
+  } else if (shape === 'crossbow') {
+    // coronha para a frente (+y), arco deitado em x
+    const wood = lookMaterial('wood', def.look?.color ?? '#5a4030'), iron = COMMON.iron();
+    g.add(mesh(cyl(0.017, 0.024, 0.52, 6), wood, 0, 0.08, 0));
+    g.add(mesh(tube([[-0.2, 0.2, 0], [-0.1, 0.28, 0], [0, 0.3, 0], [0.1, 0.28, 0], [0.2, 0.2, 0]], 0.011, 20, 5), iron));
+    g.add(mesh(cyl(0.003, 0.003, 0.4, 3), lit({ color: '#cfc8b8', mat: MAT.default }), 0, 0.2, 0).rotateZ(Math.PI / 2));
+  } else if (shape === 'blowgun') {
+    g.add(mesh(cyl(0.012, 0.012, 0.92, 8), lookMaterial('wood', def.look?.color ?? '#5a4030'), 0, 0.35, 0));
+  } else return null; // funda, rede e chicote só aparecem com modelo próprio
   return g;
 }
 
 function shieldMesh(def: ItemDef): THREE.Group {
-  const own = makeItemProp(def.look?.prop);
+  const own = makeItemModel(def.id) ?? makeItemProp(def.look?.prop);
   if (own) return own;
   const g = new THREE.Group();
   const face = lookMaterial(def.look?.material ?? 'wood', def.look?.color ?? '#5a4030');
@@ -343,10 +355,13 @@ export function freeGeometry(root: THREE.Object3D) {
   root.traverse((o) => { if (o instanceof THREE.Mesh && !o.geometry.userData.shared) o.geometry.dispose(); });
 }
 
+/** Tocha, lanterna, lâmpada ou vela acesa: fica na mão esquerda, se estiver livre. */
+const litItem = (c: Creature) => (c.light && !c.equipment.offHand ? LIGHT_SOURCES[c.light]?.item : undefined);
+
 export function lookKey(c: Creature): string {
   // só o que a figura desenha: trocar anel ou capa não refaz o modelo nem a foto
   const worn: Slot[] = hasCharacterModel(c.look.model) ? ['mainHand', 'offHand'] : ['mainHand', 'offHand', 'chest', 'legs', 'feet', 'hands', 'head', 'neck'];
-  const eq = worn.map((k) => { const id = c.equipment[k]?.itemId ?? ''; return hasItemProp(ITEMS[id]?.look?.prop) ? id + '*' : id; }).join(',');
+  const eq = worn.map((k) => { const id = c.equipment[k]?.itemId ?? ''; return hasItemModel(id) ? id + '**' : hasItemProp(ITEMS[id]?.look?.prop) ? id + '*' : id; }).join(',') + (hasItemFile(litItem(c)) ? `|${litItem(c)}${hasItemModel(litItem(c)) ? '**' : ''}` : '');
   const sword = !!ITEMS[c.equipment.mainHand?.itemId ?? '']?.requiresFreeHands && hasColossalSword();
   return `${c.look.body}|${c.look.skin}|${c.look.hair}|${c.look.scale}|${c.look.model ?? ''}|${hasCharacterModel(c.look.model)}|${eq}|${sword}|${c.dead ? 1 : 0}|${c.boss ? 1 : 0}`;
 }
@@ -577,8 +592,7 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
       // marcas do golpe: empunhadura na origem da arma, ponta no fim da lâmina (+y local)
       const top = new THREE.Box3().setFromObject(w).max.y;
       if (!main.requiresFreeHands) w.position.set(0, -0.03, 0.01);
-      const sh = main.look?.shape;
-      w.rotation.x = sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
+      w.rotation.x = holdTilt(main);
       if (grips) holdAt(w, main, hands[1], grips.palms[1]);
       F.grip = new THREE.Object3D();
       F.tip = new THREE.Object3D();
@@ -628,7 +642,7 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
     const w = weaponMesh(off);
     if (w) {
       w.position.set(0, -0.03, 0.01);
-      w.rotation.x = 1.15;
+      w.rotation.x = holdTilt(off);
       hands[0].add(w);
       if (grips) holdAt(w, off, hands[0], grips.palms[0]);
       if (w.userData.fire) F.fires.push(w);
@@ -640,13 +654,23 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
     sg.rotation.y = solar ? 0.68 : 1.15;
     shieldMount.add(sg);
   }
+  // luz carregada: em pé na mão esquerda (só aparece com modelo próprio; o clarão é do Renderer)
+  const lit = makeItemModel(litItem(c));
+  if (lit) {
+    lit.position.copy(grips ? grips.palms[0] : new THREE.Vector3(0, -0.03, 0.01));
+    lit.rotation.x = 0.35;
+    hands[0].add(lit);
+  }
+}
+
+/** A rede e a funda pendem da mão, arco e cajado ficam de pé e as outras armas apontam para a frente. */
+function holdTilt({ look }: ItemDef) {
+  return look?.hang ? Math.PI : look?.shape === 'bow' || look?.shape === 'staff' ? 0.35 : 1.15;
 }
 
 function holdAt(w: THREE.Object3D, def: ItemDef, hand: THREE.Object3D, palm: THREE.Vector3) {
-  const sh = def.look?.shape;
   w.position.copy(palm);
-  // a rede pende da mão; as outras apontam para a frente
-  w.rotation.x = def.look?.hang ? Math.PI : sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
+  w.rotation.x = holdTilt(def);
   hand.add(w);
 }
 

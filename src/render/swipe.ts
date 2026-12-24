@@ -18,7 +18,7 @@ const POOL = 4;
 /** Códigos de arma do Rust (mesma ordem de `swipe.rs`). */
 const WEAPONS = ['none', 'dagger', 'sword', 'longsword', 'greatsword', 'axe', 'greataxe', 'mace', 'spear', 'staff'];
 /** Código da arma para o Rust; -1 = sem golpe de lâmina (arco e afins). */
-export const weaponCode = (shape?: string) => WEAPONS.indexOf(shape ?? 'none');
+export const weaponCode = (shape = 'none') => WEAPONS.indexOf(shape === 'whip' ? 'sword' : shape); // o chicote corta como espada
 
 const VERT = /* glsl */ `
   out vec2 vUv;
@@ -131,7 +131,7 @@ export class Swipes {
    */
   swing(pos: THREE.Vector3, facing: number, height: number, shape?: string, fire = false, critical = false, side = 0): boolean {
     if (!core?.swipe_start) return false;
-    const kind = Math.max(0, WEAPONS.indexOf(shape ?? 'none'));
+    const kind = Math.max(0, weaponCode(shape));
     numbers(HEADER + VERTS * STRIDE);
     if (!core.swipe_start(facing, height, kind, fire, critical, side, SEG)) return false;
     const b = numbers(HEADER + VERTS * STRIDE);

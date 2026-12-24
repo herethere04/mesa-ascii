@@ -38,6 +38,8 @@ function publicStat(c: Creature, st: MonsterDef): MonsterDef {
     id: st.id, name: st.name, source: st.source, size: st.size, type: st.type, alignment: '',
     ac: c.acKnown ? st.ac : 0, hp: '', speed: st.speed, abilities: hideScores(st.abilities), cr: st.cr,
     senses: st.senses, attacks: [], look: st.look,
+    // com a CA revelada, o escudo da ficha diz se o da mão já está contado nela
+    equip: c.acKnown && st.equip?.offHand ? { offHand: st.equip.offHand } : undefined,
   };
 }
 

@@ -100,6 +100,8 @@ interface Core {
   carried_kg(gold: number, equipped: number): number;
   capacity(str: number, factor: number): void;
   load(kg: number, max: number, heavy: number, light: number, variant: boolean): number;
+  held_attack(weapon: boolean, natural: boolean, form: boolean, listed: boolean): number;
+  sheet_ac(fixed: number, listed: number, held: number, same: boolean, form: boolean): number;
   class_level(level: number, used: number): number;
   base_score(score: number): number;
   speed(base: number, bonus: number, stuck: boolean, exhaustion: number, slow: boolean, load: number): number;

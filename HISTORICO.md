@@ -280,6 +280,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-24 | Interface "Ferro e Rubi": molduras, cores e texturas tiradas da arte do HUD, pele separada em `src/tema.css` | Escolha do dono; o HUD desenhado e o resto da interface pareciam de jogos diferentes. |
 | 2026-12-24 | Fontes Alegreya (OFL) e ícones do game-icons.net (CC BY 3.0) guardados no repositório | Não dependem da internet nem das fontes de cada PC. |
 | 2026-12-17 | Miniaturas GLB selecionáveis como parte da aparência | Conserva os cálculos em Rust e usa o mesmo movimento, equipamento e iluminação das figuras do tabuleiro. |
+| 2026-12-24 | Modelo de item é achado pelo id do arquivo, com ponta em +Y, frente em +Z e origem no punho; as versões +1 usam o da comum | Dá para entregar aos poucos e sem mexer em código. |
+| 2026-12-24 | A CA da ficha do bestiário já inclui o escudo da ficha; trocar o escudo muda só a diferença. Armadura equipada continua sem mudar a CA dela | Não conta duas vezes; a armadura natural ou vestida já está no número da ficha. |
 
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
@@ -290,6 +292,21 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Saída do Rust com tamanho próprio usa `reply()`** — quem grava na área de troca sem o JS ter reservado antes não pode supor o tamanho: um estouro derruba o núcleo inteiro.
 
 ## Diário
+
+### 2026-12-24: arma e escudo trocados em combate e caminho para os modelos 3D dos itens
+- **Arma equipada vira ataque na hora**, também nas criaturas do bestiário: o Strahd equipava uma espada no meio do combate e
+  as Ações só mostravam os golpes da ficha dele. A arma na mão entra em primeiro; os golpes da ficha continuam (`stance.rs`).
+- **Escudo na CA do bestiário**: equipar um escudo no Strahd (e em qualquer criatura da ficha) soma na CA; guardar o escudo que a
+  ficha já conta (Guarda, Goblin, Cavaleiro da Morte) tira os 2 dele (`sheet_ac` em `stance.rs`). Escudo da Fé, Pele de Árvore e
+  outras magias de CA também não valiam para essas criaturas: agora valem.
+- **Modelos dos itens de mão**: um GLB em `src/assets/armas3d/<id>.glb` aparece na mão de quem equipa, sem mexer em código;
+  sem arquivo, vale o desenho antigo. Tocha, lanterna, lâmpada e vela acesas vão na mão esquerda quando tiverem modelo.
+- `modelos3d/`: pedido pronto para o GPT (`PROMPT.md`, `CONTEXTO.md`, 55 itens em `itens.json`). `gerar.py` roda o TripoSG local na
+  qualidade máxima (várias sementes, fica a mais parecida com a imagem); `refinar.py` (Blender) acha a frente pela silhueta, pinta com
+  a própria imagem (o TripoSG só gera a forma), reduz e põe a origem no punho; `conferir.mjs` (`npm run armas3d`) valida. As imagens
+  vão só no `.zip` do dono, limpas da névoa invisível dos originais. `gerar.py` ainda não rodou no TripoSG de verdade.
+- Bestas, alabarda, mangual, chicote e outras 19 armas não tinham formato e apareciam como espada: agora cada uma tem o seu.
+  Funda, rede e chicote ficam de mão vazia até o modelo chegar.
 
 ### 2026-12-24: correções do relatório técnico
 - Miniaturas de Baróvia: de 353 MB para 20 MB, sem diferença visível (o site inteiro caiu de 415 para 86 MB). Abrem todas em 1 s no teste, antes 8 s.
@@ -1186,7 +1203,6 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Luz e visão: guardar o mapa explorado no save, tochas que se apagam com o tempo, árvores e névoa
       como áreas de escuridão leve.
 - [ ] Gerar os ícones dos 18 itens mágicos (`ICONES_FALTANDO.md`).
-- [ ] Diminuir o repositório: apagar ou reescrever o branch `icones-originais` (PNGs de 1024 px, ~650 MB) — pedir antes.
 - [ ] Capa e itens mágicos aparecerem no modelo 3D.
 - [ ] HUD: testar numa tela pequena (notebook) e num combate real (fim do turno, ação gasta, condições).
 - [ ] Conferir o ângulo inicial e a distância da câmera do jogador com os vídeos de referência.
@@ -1199,5 +1215,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.
 - [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).
-- [ ] Modelos do Tripo (GLB): carregador que troque os materiais por `lit()` (para a grade e a névoa),
-      script do Blender (reduzir, centralizar, separar partes por cor) e um objeto de cenário + um monstro.
+- [ ] Modelos dos itens de mão: fazer no Tripo + Blender pelo pedido de `modelos3d/PROMPT.md` (55 itens de uma vez) e pôr em
+      `src/assets/armas3d/`. Falta a imagem da Língua Flamejante. Depois, um objeto de cenário.
+- [ ] Os PNGs originais dos ícones (1024 px ou mais) não têm mais branch: `icones-originais` foi apagado e o último commit é `9a42e98`,
+      que o GitHub pode descartar. Guardar uma cópia fora do repositório.

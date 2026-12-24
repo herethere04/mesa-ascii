@@ -112,6 +112,38 @@ pub extern "C" fn martial_die(monk: f64) -> u32 {
     }
 }
 
+/// A arma na mão de uma criatura do bestiário vira um ataque próprio? Só armas de verdade (garras e presas já
+/// estão no bloco), fora de outra forma, e que o bloco ainda não descreva.
+#[no_mangle]
+pub extern "C" fn held_attack(weapon: bool, natural: bool, form: bool, listed: bool) -> bool {
+    weapon && !natural && !form && !listed
+}
+
+/// CA de uma criatura do bestiário. A da ficha já conta o escudo que a ficha traz (`listed`): trocar, guardar ou
+/// equipar outro muda só a diferença. Com o mesmo escudo, ou em outra forma, vale a da ficha.
+#[no_mangle]
+pub extern "C" fn sheet_ac(fixed: f64, listed: f64, held: f64, same: bool, form: bool) -> f64 {
+    if same || form { fixed } else { fixed - listed + held }
+}
+
+#[test]
+fn shield_changes_the_sheet_ac() {
+    assert_eq!(sheet_ac(16., 0., 2., false, false), 18.); // Strahd pega um escudo
+    assert_eq!(sheet_ac(16., 2., 2., true, false), 16.); // Guarda com o escudo da ficha
+    assert_eq!(sheet_ac(16., 2., 0., false, false), 14.); // guardou o escudo
+    assert_eq!(sheet_ac(16., 2., 4., false, false), 18.); // trocou por um melhor
+    assert_eq!(sheet_ac(13., 0., 2., false, true), 13.); // Forma Selvagem
+}
+
+#[test]
+fn held_weapon_joins_the_stat_block() {
+    assert!(held_attack(true, false, false, false));
+    assert!(!held_attack(false, false, false, false));
+    assert!(!held_attack(true, true, false, false));
+    assert!(!held_attack(true, false, true, false));
+    assert!(!held_attack(true, false, false, true));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

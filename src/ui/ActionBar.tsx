@@ -2,7 +2,7 @@ import { canAct } from '../rust/stance';
 import { channelUses } from '../rust/combat';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { send } from '../net/session';
-import { attackInfo, attackOptions, currentCombatant, offhandReady, speedOf } from '../game/engine';
+import { attackInfo, attackOptions, currentCombatant, fromBlock, offhandReady, speedOf } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { dualWielder, weaponProficient } from '../game/armas';
 import { Ic, ItemIcon, SpellIcon } from './icones';
@@ -139,7 +139,7 @@ const PROP_TXT: Record<string, string> = {
 /** Ícone grande de um ataque: a imagem da arma na mão; ataques do bloco de estatísticas ficam com ⚔. */
 function weaponIcon(c: Creature, key: AttackKey): ReactNode {
   const it = key === 'main' ? c.equipment.mainHand : key === 'off' ? c.equipment.offHand : null;
-  const d = it && !c.stat?.attacks.length ? ITEMS[it.itemId] : undefined;
+  const d = it && !fromBlock(c, key) ? ITEMS[it.itemId] : undefined;
   return d ? <div className="sd-bigic"><ItemIcon d={d} /></div> : <span className="sp-ic glyph huge"><Glifo id="combate" /></span>;
 }
 
@@ -491,9 +491,9 @@ export function ActionBar({ g, c, isDm, ctrl, renderer }: { g: GameState; c: Cre
     const ranged = step.kind === 'attack' ? attackInfo(c, step.weapon).ranged : k === 'attack' && sp?.attack === 'ranged';
     const check = ranged ? rangedField(g, c) : null;
     // paladino de 2º nível ou mais, golpe corpo a corpo com arma e algum espaço livre
-    const smiteWeapon = step.kind === 'attack' && !ranged && !c.stat?.attacks.length
+    const smiteWeapon = step.kind === 'attack' && !ranged && !fromBlock(c, step.weapon)
       && ITEMS[(step.weapon === 'off' ? c.equipment.offHand : c.equipment.mainHand)?.itemId ?? '']?.type === 'weapon';
-    const held = step.kind === 'attack' && !c.stat?.attacks.length ? ITEMS[(step.weapon === 'off' ? c.equipment.offHand : c.equipment.mainHand)?.itemId ?? ''] : undefined;
+    const held = step.kind === 'attack' && !fromBlock(c, step.weapon) ? ITEMS[(step.weapon === 'off' ? c.equipment.offHand : c.equipment.mainHand)?.itemId ?? ''] : undefined;
     const powerOk = ranged ? step.kind === 'attack' && feat(c, 'sharpshooter') && !!held?.props?.includes('ranged')
       : smiteWeapon && feat(c, 'great_weapon_master') && !!held?.props?.includes('heavy');
     // o que dá para somar a este golpe
@@ -663,7 +663,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer }: { g: GameState; c: Cre
         {menu === 'spells' && (() => {
           // Destruição Divina (paladino 2º+): também aqui, junto das magias; leva à mira do golpe com o espaço escolhido
           const w = item(c.equipment.mainHand);
-          if (classLevel(c, 'paladin') < 2 || c.stat?.attacks.length || w?.type !== 'weapon' || w.props?.includes('ranged')) return null;
+          if (classLevel(c, 'paladin') < 2 || fromBlock(c, 'main') || w?.type !== 'weapon' || w.props?.includes('ranged')) return null;
           const lvls = [...new Set(slotChoices(c, 1).filter((o) => o.left > 0).map((o) => o.level))].sort((x, y) => x - y);
           const info = attackInfo(c, 'main');
           const go = (l: number) => setStep({ kind: 'attack', weapon: 'main', label: info.name, range: info.range, longRange: info.longRange, smite: l });

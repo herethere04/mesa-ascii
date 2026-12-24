@@ -40,3 +40,11 @@ tests/webgpu/
 # restos de cópia entre PCs
 /.transfer-helper/
 /painel_cyril.png
+
+# modelos dos itens: imagens de referência, saída do Tripo e provas (só o GLB final entra, em src/assets/armas3d)
+/modelos3d/imagens/
+/modelos3d/tripo/
+/modelos3d/pronto/
+/modelos3d/previas/
+/modelos3d/geracao.json
+__pycache__/

@@ -13,6 +13,7 @@
     "build:rust": "node scripts/build-rust.mjs",
     "bench:rust": "npm run build:rust && node tests/bench.mjs",
     "test:rust": "node tests/rust.mjs",
+    "armas3d": "node modelos3d/conferir.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit"

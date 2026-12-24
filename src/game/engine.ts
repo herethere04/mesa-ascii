@@ -424,12 +424,27 @@ export const isTurnOf = (s: GameState, id: string) => !!s.combat && currentComba
 /** Para quem mandar mensagens privadas de uma criatura (dono ou mestre). */
 export const addressOf = (c: Creature) => (c.ownerKey ? c.ownerKey : 'dm');
 
-/** Ataques disponíveis: os do bloco de estatísticas (bestiário) ou a arma empunhada. */
+/**
+ * Arma usada por este ataque. Criatura do bestiário ataca pelo bloco, a não ser que segure uma arma que o bloco não
+ * traz (equipada no inventário, até no meio do combate): essa entra com os números dela e os atributos da criatura.
+ */
+export function heldWeapon(c: Creature, key: AttackKey): ItemInstance | null | undefined {
+  if (typeof key === 'number' || key === 'bite' || key === 'fist') return undefined;
+  const slot = key === 'off' ? 'offHand' : 'mainHand', it = c.equipment[slot], d = item(it);
+  if (!c.stat?.attacks.length) return it;
+  const weapon = d?.type === 'weapon', natural = d?.look?.shape === 'none', name = d?.name.toLowerCase() ?? '';
+  const listed = c.stat.equip?.[slot] === it?.itemId || c.stat.attacks.some((a) => a.name.toLowerCase().startsWith(name));
+  return (core?.held_attack ? core.held_attack(weapon, natural, !!c.form, listed) : weapon && !natural && !c.form && !listed) ? it : undefined;
+}
+/** O ataque sai do bloco de estatísticas (e não da arma na mão)? */
+export const fromBlock = (c: Creature, key: AttackKey) => !!c.stat?.attacks.length && !heldWeapon(c, key);
+
+/** Ataques disponíveis: a arma empunhada e, nas criaturas do bestiário, os do bloco de estatísticas. */
 export function attackOptions(c: Creature): { key: AttackKey; info: ReturnType<typeof attackInfo> }[] {
-  if (c.stat?.attacks.length) return c.stat.attacks.map((_, i) => ({ key: i, info: attackInfo(c, i) }));
-  const out: { key: AttackKey; info: ReturnType<typeof attackInfo> }[] = [{ key: 'main', info: attackInfo(c, 'main') }];
+  const out: { key: AttackKey; info: ReturnType<typeof attackInfo> }[] = fromBlock(c, 'main') ? [] : [{ key: 'main', info: attackInfo(c, 'main') }];
   // arma de arremesso na mão direita (adaga, machadinha, lança): também dá para jogar
-  if (item(c.equipment.mainHand)?.props?.includes('thrown')) out.push({ key: 'thrown', info: attackInfo(c, 'thrown') });
+  if (out.length && item(c.equipment.mainHand)?.props?.includes('thrown')) out.push({ key: 'thrown', info: attackInfo(c, 'thrown') });
+  if (c.stat?.attacks.length) return [...out, ...c.stat.attacks.map((_, i) => ({ key: i, info: attackInfo(c, i) }))];
   // monge armado também pode golpear desarmado
   if (classLevel(c, 'monk') && c.equipment.mainHand) out.push({ key: 'fist', info: attackInfo(c, 'fist') });
   if (c.raceId === 'dhampir') out.push({ key: 'bite', info: attackInfo(c, 'bite') });
@@ -437,8 +452,8 @@ export function attackOptions(c: Creature): { key: AttackKey; info: ReturnType<t
 }
 
 export function attackInfo(c: Creature, hand: AttackKey = 'main') {
-  // criatura do bestiário: usa os números do bloco de estatísticas
-  const sa = c.stat?.attacks.length ? c.stat.attacks[typeof hand === 'number' ? hand : 0] ?? c.stat.attacks[0] : undefined;
+  // criatura do bestiário: usa os números do bloco de estatísticas, menos com uma arma que ele não traz
+  const sa = c.stat && fromBlock(c, hand) ? c.stat.attacks[typeof hand === 'number' ? hand : 0] ?? c.stat.attacks[0] : undefined;
   if (sa) {
     const { dice, bonus } = splitDamage(sa.damage);
     const ranged = sa.kind === 'ranged';
@@ -1156,11 +1171,14 @@ export function ridersFor(a: Creature, t: Creature, weapon: boolean, ranged: boo
 
 /** Com que ataque corpo a corpo a criatura reage (null se só ataca à distância). */
 export function meleeKey(o: Creature): 'main' | number | null {
-  if (o.stat?.attacks.length) {
+  if (o.stat && fromBlock(o, 'main')) {
     const i = o.stat.attacks.findIndex((a) => a.kind !== 'ranged');
     return i >= 0 ? i : null;
   }
-  return item(o.equipment.mainHand)?.props?.includes('ranged') ? null : 'main';
+  if (!item(o.equipment.mainHand)?.props?.includes('ranged')) return 'main';
+  // com arco ou besta na mão, a criatura do bestiário ainda reage com as garras
+  const i = o.stat?.attacks.findIndex((a) => a.kind !== 'ranged') ?? -1;
+  return i >= 0 ? i : null;
 }
 
 /**

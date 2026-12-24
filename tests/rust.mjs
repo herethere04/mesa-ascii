@@ -2,6 +2,7 @@ import { tidy } from './ids.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { engine, instance } from './runtime.mjs';
+import { checkAll, ITEMS3D } from '../modelos3d/conferir.mjs';
 
 const { connect, newDemoCampaign, reachable, pathTo, lightGrid, visionGrid, rangedField, applyIntent } = engine;
 const dm = { isDm: true, playerKey: 'dm' };
@@ -816,4 +817,16 @@ console.log('Elfa solar com cajado separado e escudo compartilhado OK');
   const missing = required.filter((name) => typeof instance.exports[name] !== 'function');
   assert.deepEqual(missing, [], 'faltam no .wasm: ' + missing.join(', '));
   console.log('Núcleo Rust exporta as', required.length, 'funções obrigatórias da ponte OK');
+}
+
+{
+  // Modelos dos itens de mão: a lista do pedido bate com o catálogo e todo GLB entregue serve.
+  const { ITEMS } = engine;
+  for (const x of ITEMS3D) assert.equal(ITEMS[x.id]?.name, x.nome, 'modelos3d/itens.json: ' + x.id);
+  const { lines, errors, missing } = checkAll();
+  assert.deepEqual(errors, [], 'modelos em src/assets/armas3d');
+  // toda arma diz o formato: sem ele, besta e alabarda apareceriam como espada na mão
+  const bare = Object.values(ITEMS).filter((d) => d.type === 'weapon' && !d.look?.shape).map((d) => d.id);
+  assert.deepEqual(bare, [], 'armas sem look.shape');
+  console.log('Modelos dos itens de mão:', lines.length, 'prontos e', missing.length, 'faltando; catálogo com formato em todas as armas OK');
 }

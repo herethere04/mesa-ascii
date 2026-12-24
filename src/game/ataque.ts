@@ -10,7 +10,7 @@ import { d20, fmtMod, rnd, roll } from './dice';
 import { SPELL } from './dnd/dados';
 import {
   AB_NAME, addEffect, addressOf, addToInventory, adjustDamage, attackInfo, attackOptions, critMode, type Ctx, d20Faces, damage, type DieFace,
-  distantRefusal, dropEffect, faceSum, fmtM, type GameEvent, giveTemp, isConstruct, isFiend, isTurnOf, isUndead, log, magicResistant, markStruck,
+  distantRefusal, dropEffect, faceSum, fmtM, fromBlock, type GameEvent, giveTemp, heldWeapon, isConstruct, isFiend, isTurnOf, isUndead, log, magicResistant, markStruck,
   offhandReady, owns, type Result, ridersFor, rollAttack, rollSave, settleConcentration, stressPen, topSum, twfWeapon, twoHanded, why,
 } from './engine';
 import { dist } from './grid';
@@ -178,7 +178,7 @@ export function applyAttack(s: GameState, intent: Extract<Intent, { t: 'attack' 
   if (range < 0) return fail(`${t.name} está fora de alcance (${fmtM(dd)}).`);
   const shadow = range === 1;
   if (!reaction) markStruck(a.id, [t.id]);
-  const wpnInst = typeof key === 'number' || key === 'bite' || key === 'fist' || a.stat?.attacks.length ? undefined : key === 'off' ? a.equipment.offHand : a.equipment.mainHand;
+  const wpnInst = heldWeapon(a, key);
   const wpn = item(wpnInst);
   // sem sintonização, a arma mágica é só uma arma comum
   const wpnMagic = magicActive(a, wpnInst);
@@ -206,7 +206,7 @@ export function applyAttack(s: GameState, intent: Extract<Intent, { t: 'attack' 
     if (ammoLeft(a, wpn.id)! <= 0) return fail(`${a.name} está sem ${ITEMS[AMMO[wpn.id]].name.replace(/ \(\d+\)/, '').toLowerCase()} para ${wpn.name}.`);
     ammo = true;
   }
-  const strength = !info.ranged && !a.stat?.attacks.length && (key === 'fist' || !wpn?.props?.includes('finesse')) && !(martialDie(classLevel(a, 'monk')) && mod(abilityScore(a, 'dex')) > mod(abilityScore(a, 'str')));
+  const strength = !info.ranged && !fromBlock(a, key) && (key === 'fist' || !wpn?.props?.includes('finesse')) && !(martialDie(classLevel(a, 'monk')) && mod(abilityScore(a, 'dex')) > mod(abilityScore(a, 'str')));
   const mine = !!cb && !reaction;
   const once = (k: string) => { if (!mine) return !reaction && !s.combat; const did = (cb!.did ??= {}); if (did[k]) return false; did[k] = 1; return true; };
   // Ataque Descuidado: decidido antes do primeiro ataque do turno
@@ -272,7 +272,7 @@ export function applyAttack(s: GameState, intent: Extract<Intent, { t: 'attack' 
         : cb.actionUsed ? Math.max(0,(cb.attacksLeft ?? 0)-1) : perAction-1;
       cb.actionUsed = true;
       const w = item(a.equipment.mainHand);
-      if (!a.stat?.attacks.length && twfWeapon(a, w)) cb.lightAttack = true;
+      if (!fromBlock(a, 'main') && twfWeapon(a, w)) cb.lightAttack = true;
     }
   }
   a.facing = Math.atan2(t.x - a.x, t.y - a.y);
@@ -366,7 +366,7 @@ export function applyAttack(s: GameState, intent: Extract<Intent, { t: 'attack' 
   let rolled = dmgTotal;
   const notes: string[] = [];
   // golpe mágico: arma mágica (sintonizada), encantada por magia, ou punho de monge de 6º nível
-  const magical = !a.stat && ((wpnMagic && !!(wpn?.rarity || wpn?.bonus)) || (wpn?.type === 'weapon' && weaponBoost(a) > 0)
+  const magical = (!a.stat || !!wpnInst) && ((wpnMagic && !!(wpn?.rarity || wpn?.bonus)) || (wpn?.type === 'weapon' && weaponBoost(a) > 0)
     || !!a.effects?.some((e) => e.spell === 'shillelagh') || a.conditions.includes('garras') || (wpn?.type !== 'weapon' && classLevel(a, 'monk') >= 6) || !!effect(a, 'sacred'));
   const adjust = (amount: number, type: string, magic = true) => adjustDamage(t, amount, type, magic, !!wpn?.silvered || silver, { by: a });
   let defNote: string;

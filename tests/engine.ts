@@ -4,7 +4,7 @@ export * from '../src/game/grid';
 export * from '../src/game/vision';
 export { newDemoCampaign } from '../src/game/demo';
 export { armorClass } from '../src/game/templates';
-export { applyIntent, attackInfo } from '../src/game/engine';
+export { applyIntent, attackInfo, attackOptions, meleeKey } from '../src/game/engine';
 export { animateViews } from '../src/render/actors';
 export { buildCreature } from '../src/render/builders';
 export { Vector3 } from 'three';
