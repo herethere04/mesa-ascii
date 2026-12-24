@@ -63,6 +63,22 @@ export function checkActors(engine,instance) {
   engine.connect(instance);
 }
 
+/** Vários bichos na mesma mesa: cada um lê um número de ossos, e o seguinte não pode derrubar o núcleo. */
+export function checkBeasts(engine,instance) {
+  engine.connect(instance);
+  const views=makeViews(12,engine.Vector3), kinds=[[1,9],[1,9],[4,5],[0,12],[5,4],[5,4],[3,12],[2,12],[4,5],[4,5],[0,12],[1,9]];
+  const bones=[...views.values()].map((v,i)=>{
+    const [kind,n]=kinds[i];
+    v.fig.dead=false;
+    v.fig.beast={kind,pace:1,bones:Array.from({length:n},()=>({rotation:{set(...a){this.v=a;}}}))};
+    return v.fig.beast.bones;
+  });
+  for(let i=0;i<60;i++) engine.animateViews(views,1/60,i/60);
+  assert.ok(bones.flat().every(b=>b.rotation.v.every(Number.isFinite)));
+  assert.ok(instance.exports.reserve(8)>0);
+  console.log('Corvos, caveiras, espectros e lobos juntos OK');
+}
+
 // Exercita os objetos de verdade, incluindo a hierarquia depois do agrupamento
 // de malhas. A comparação é geométrica e dispensa um contexto WebGL.
 export function checkModels(engine,instance,demo) {

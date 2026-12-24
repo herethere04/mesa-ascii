@@ -4,7 +4,7 @@
 //! `beast_pose` devolve no buffer: altura extra, altura e giro do corpo (o osso `Body`) e depois
 //! três rotações por osso, na ordem do arquivo da figura (`barovia/rig`). Eixos da miniatura: +z é
 //! a frente, então rotação x negativa leva a pata para a frente e o focinho para cima.
-use crate::board::buffer;
+use crate::board::reply;
 use std::f64::consts::{PI, TAU};
 
 const BONES: usize = 12;
@@ -164,7 +164,7 @@ pub extern "C" fn beast_pose(
         hit,
     };
     let pose = pose_of(kind, &input);
-    buffer(|b| b[..LEN].copy_from_slice(&pose.0));
+    reply(&pose.0);
 }
 
 #[cfg(test)]
@@ -184,6 +184,20 @@ mod tests {
             assert_eq!(a, b, "parado, a passada não mexe ({kind})");
             let c = at(kind, 1., 1., 0.4, 0., 0., 0.);
             assert!(a.iter().zip(&c).any(|(x, y)| (x - y).abs() > 0.1), "andando, mexe ({kind})");
+        }
+    }
+
+    /// Corvo, caveira e espectro leem menos ossos: a leitura deles encolhe a área de troca, e o bicho
+    /// seguinte do mesmo quadro precisa caber assim mesmo (duas figuras dessas travavam a mesa).
+    #[test]
+    fn varios_bichos_no_mesmo_quadro() {
+        for bones in [0, 4, 5, 9, 12] {
+            crate::board::reserve(1 + bones * 3);
+            for kind in 0..6 {
+                beast_pose(kind, 1., 0.5, 0.2, 0.3, 0.4, 0., 0.);
+                crate::board::buffer(|b| assert_eq!(b.len(), LEN));
+                crate::board::reserve(1 + bones * 3);
+            }
         }
     }
 

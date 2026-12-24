@@ -19,6 +19,16 @@ pub fn buffer<F: FnOnce(&mut [f64])>(f: F) {
     BUFFER.with(|b| f(&mut b.borrow_mut()))
 }
 
+/// Devolve uma saída de tamanho próprio, ajustando a área de troca: o JS pode ter reservado menos na
+/// chamada anterior, e um estouro aqui derruba o núcleo inteiro (nada mais responde até recarregar).
+pub fn reply(values: &[f64]) {
+    BUFFER.with(|b| {
+        let mut b = b.borrow_mut();
+        b.clear();
+        b.extend_from_slice(values);
+    })
+}
+
 // Fila de Dial. Os passos custam 1, 2 ou 4 unidades de cinco pés. Portanto
 // apenas cinco distâncias consecutivas podem estar abertas. Em cada faixa,
 // um bit indica a posição no vetor, preservando o desempate por swap_remove.

@@ -284,11 +284,18 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Efeitos e movimento** — Pré-calcular no desenvolvimento os dados do ozz-animation, FastNoise Lite, Material Maker e meshoptimizer. O Three.js reproduz os movimentos, texturas e partículas no navegador. Os projetos e as licenças estão listados em `public/Creditos-3D.txt`.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 - **Figuras de Baróvia leves** — 60 mil triângulos e textura de 1024 px por figura: a mesa precisa aguentar dezenas delas, e de perto não se nota diferença.
+- **Saída do Rust com tamanho próprio usa `reply()`** — quem grava na área de troca sem o JS ter reservado antes não pode supor o tamanho: um estouro derruba o núcleo inteiro.
 
 ## Diário
 
+### 2026-12-24: a mesa ainda travava (causa verdadeira)
+- Causa: `beast_pose` (animação dos bichos de Baróvia) gravava 37 números na área de troca do Rust sem conferir o tamanho. Corvo, caveira
+  flamejante e espectro leem menos e encolhiam a área; o bicho animado em seguida estourava e derrubava o núcleo inteiro. Bastavam dois
+  bichos na mesa (ex.: corvo e lobo). Como a partida salva trazia os mesmos, a reabertura parava no carregamento.
+- Correção: `reply()` em `board.rs` ajusta a área ao que a função devolve. Testes novos em `beast.rs` e `tests/actors.mjs` (vários bichos juntos).
+
 ### 2026-12-24: mesa travando e carregamento sem fim
-- Causa: cada figura de Baróvia usava textura de 4096 px e até 620 mil triângulos, enviadas duas vezes à placa de vídeo (cena e
+- Problema real, mas não era a causa do travamento (ver acima): cada figura de Baróvia usava textura de 4096 px e até 620 mil triângulos, enviadas duas vezes à placa de vídeo (cena e
   retratos). Com 16 na mesa: 6,1 milhões de triângulos e 3,9 GB no processo de vídeo. A partida salva trazia as mesmas figuras, e
   a reabertura travava igual.
 - Malha leve de 60 mil triângulos por figura dentro do `rig.gz` (formato `RIG2`: vértices do GLB que ficam e o índice) e textura de
