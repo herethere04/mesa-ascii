@@ -148,6 +148,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - A Espada Colossal é um montante próprio com o GLB do Hyper3D. O motor exige os dois espaços vazios para empunhá-la e bloqueia outros itens de mão até guardá-la. A animação mantém as duas mãos no mesmo cabo.
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-24 | Figuras prontas não trazem arma colada na mão: a arma é item da bolsa e só aparece equipada. Cajado, bengala, brinquedo e orbe são parte do personagem | Pedido do dono. |
 | 2026-12-20 | À distância vale só o alcance da ficha (sem alcance longo) e o alvo precisa estar à vista, dentro da visão clara de quem ataca | Pedido do dono, para armas e magias. Quem decide é o Rust (`distant_target`); o toque dispensa a visão. |
 | 2026-12-20 | Com combate em andamento, quem ataca ou é alvo de magia hostil fora da iniciativa rola e entra | Pedido do dono (o atacado entra); quem ataca de fora também entra para não atacar livre. Rust: `joins_combat`. |
 | 2026-12-20 | Salvaguardas contra a morte para quem cai a 0 PV (PJs; NPCs só se "NPC morre com 0 PV" estiver desligado, e ela vem ligada) | Livro do Jogador: rolagem automática no começo do turno, dano caído conta falha, dano maciço mata. Rust: `death_save`, `death_hit`. |
@@ -284,6 +285,19 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Qualidade automática** — Ajustar somente os alvos internos 3D, mantendo interface e texto na resolução da tela. A resolução volta gradualmente depois de vários intervalos rápidos.
 
 ## Diário
+
+### 2026-12-24: figuras de Baróvia com movimento e mãos livres
+- As 41 figuras ganharam esqueleto e as animações padrão (parado, andar, atacar, conjurar, levar golpe, morrer). O esqueleto e
+  os pesos ficam em `src/assets/barovia/rig/*.rig.gz`; `src/render/figureRig.ts` monta a malha. Os GLB originais não mudaram.
+- Lobos, corvo, rato, gárgula, caveira e espectro têm movimento próprio, calculado no Rust (`rust/src/beast.rs`).
+- Saíram das mãos e viraram itens com a malha e o ícone deles: espada e escudo (Armadura e Esqueleto), pá (Milivoj), remo e rede
+  (Bluto). Começam na bolsa; ao equipar, aparecem na mão. Malhas em `src/assets/barovia/itens/`.
+- Cajados, bengala, boneco, soldadinho e orbe ficam na figura. Com essa mão ocupada, a arma equipada vai para a outra.
+- Quem não tem arma na arte (Strahd, Izek, lobisomem, gárgula, zumbi...) ataca com arma natural, com o mesmo
+  dado de dano da arma anterior. Exceções: Izek passou de 1d6 para 1d8 e Strahd de 1d8+1d6 para 1d12; os dois perdem o +2 do escudo
+  enquanto ele estiver na bolsa.
+- `loadGlb.ts`: os `.gz` não abriam no `npm run dev` (o Vite já entrega descompactado); agora valem os dois casos.
+- Roupas coladas aos braços foram separadas; em Aldeão, Aldeã, Bluto e Cultista ainda se veem remendos de perto com o braço erguido.
 
 ### 2026-12-24: visual "Ferro e Rubi" em toda a interface
 - O dono escolheu entre três propostas (Ferro e Rubi, Grimório, Névoa). A interface inteira segue agora a moldura do HUD:

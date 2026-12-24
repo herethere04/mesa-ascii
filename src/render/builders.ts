@@ -9,7 +9,8 @@ import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
 import { forestProp, modelPiece, pieceMesh } from './models';
-import { disposeCharacterModel, hasCharacterModel, hasColossalSword, makeCharacterModel, makeColossalSword, makeSolarShield, makeSolarStaff } from './characterModels';
+import { disposeCharacterModel, hasCharacterModel, hasColossalSword, hasItemProp, makeCharacterModel, makeColossalSword, makeItemProp, makeSolarShield, makeSolarStaff } from './characterModels';
+import { FIGURE_SCALE, type FigureRig } from './figureRig';
 import { holdColossalSword } from './twoHandGrip';
 
 // Monta tudo em 3D a partir de formas procedurais (torno, extrusão, tubos).
@@ -194,6 +195,8 @@ function facetedBlade(w: number, len: number) {
 }
 
 function weaponMesh(def: ItemDef): THREE.Group | null {
+  const own = makeItemProp(def.look?.prop);
+  if (own) return own;
   const shape = def.look?.shape ?? 'sword';
   const fire = def.look?.material === 'fire';
   const blade = lookMaterial(def.look?.material ?? 'steel', def.look?.color ?? '#c8ccd2');
@@ -275,6 +278,8 @@ function weaponMesh(def: ItemDef): THREE.Group | null {
 }
 
 function shieldMesh(def: ItemDef): THREE.Group {
+  const own = makeItemProp(def.look?.prop);
+  if (own) return own;
   const g = new THREE.Group();
   const face = lookMaterial(def.look?.material ?? 'wood', def.look?.color ?? '#5a4030');
   const rim = COMMON.iron();
@@ -317,6 +322,12 @@ export interface Figure {
   knees: THREE.Object3D[];
   /** Capa (balança com o vento e ao andar). */
   longDress?: boolean;
+  /** Abertura dos braços em repouso (rad); sem ela, 0,1. */
+  splay?: number;
+  /** Cajado ou bengala que faz parte do modelo, preso à mão direita. */
+  staffHand?: boolean;
+  /** Corpo que não é de gente: ossos na ordem que `rust/src/beast.rs` espera. */
+  beast?: { kind: number; bones: THREE.Object3D[]; pace: number };
   solarStaff?: THREE.Group;
   cape: THREE.Object3D | null;
   head: THREE.Object3D | null;
@@ -335,7 +346,7 @@ export function freeGeometry(root: THREE.Object3D) {
 export function lookKey(c: Creature): string {
   // só o que a figura desenha: trocar anel ou capa não refaz o modelo nem a foto
   const worn: Slot[] = hasCharacterModel(c.look.model) ? ['mainHand', 'offHand'] : ['mainHand', 'offHand', 'chest', 'legs', 'feet', 'hands', 'head', 'neck'];
-  const eq = worn.map((k) => c.equipment[k]?.itemId ?? '').join(',');
+  const eq = worn.map((k) => { const id = c.equipment[k]?.itemId ?? ''; return hasItemProp(ITEMS[id]?.look?.prop) ? id + '*' : id; }).join(',');
   const sword = !!ITEMS[c.equipment.mainHand?.itemId ?? '']?.requiresFreeHands && hasColossalSword();
   return `${c.look.body}|${c.look.skin}|${c.look.hair}|${c.look.scale}|${c.look.model ?? ''}|${hasCharacterModel(c.look.model)}|${eq}|${sword}|${c.dead ? 1 : 0}|${c.boss ? 1 : 0}`;
 }
@@ -401,9 +412,12 @@ export function buildCreature(c: Creature): Figure {
   const F = emptyFigure();
   const model = makeCharacterModel(c.look.model);
   if (model && c.look.model?.startsWith('barovia-')) {
-    F.body.add(model);
-    F.height = 1.28;
-    F.dispose = () => disposeCharacterModel(model);
+    if (model.userData.rig) buildBaroviaFigure(c, F, model, model.userData.rig as FigureRig);
+    else {
+      F.body.add(model);
+      F.height = 1.28;
+      F.dispose = () => disposeCharacterModel(model);
+    }
   } else if (model) buildSkinnedHumanoid(c, F, model);
   else if (c.look.model?.startsWith('barovia-')) {
     F.height = 1.28;
@@ -420,6 +434,7 @@ export function buildCreature(c: Creature): Figure {
     F.body.rotation.x = -Math.PI / 2;
     F.body.position.y = 0.12;
     F.body.position.z = -0.25;
+    if (F.beast) fallBeast(F);
   }
   F.root.traverse((o) => {
     const m = (o as THREE.Mesh).material;
@@ -485,18 +500,94 @@ function buildSkinnedHumanoid(c: Creature, F: Figure, model: THREE.Group) {
   addHeldEquipment(c, F, F.hands, F.elbows[0], shieldOffset);
 }
 
-function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shieldMount: THREE.Object3D, shieldOffset: number) {
+const BEASTS = ['lobo', 'corvo', 'rato', 'gargula', 'caveira', 'espectro'];
+
+/** Figuras de Baróvia: ossos e pesos vêm do arquivo ao lado do modelo (`figureRig.ts`). */
+function buildBaroviaFigure(c: Creature, F: Figure, model: THREE.Group, rig: FigureRig) {
+  F.body.add(model);
+  F.height = 1.28;
+  F.dispose = () => disposeCharacterModel(model);
+  const bone = (name: string) => model.getObjectByName(name)!;
+  // miniatura pequena dá mais passos por quadrado (número inteiro: a passada fecha a volta)
+  const pace = Math.max(1, Math.min(3, Math.round(0.8 / c.look.scale)));
+  if (rig.kind !== 'humano') {
+    F.beast = { kind: BEASTS.indexOf(rig.kind), bones: rig.bones.map(([name]) => bone(name)), pace };
+    F.head = bone('Head');
+    F.legs = ['LegL', 'LegR', 'HindL', 'HindR'].map(bone).filter(Boolean);
+    return;
+  }
+  const rest = rig.rest!;
+  F.splay = rig.splay;
+  F.longDress = rig.dress;
+  F.staffHand = rig.hold === 'staff';
+  const palms: THREE.Vector3[] = [];
+  for (const [suffix, side] of [['L', 1], ['R', -1]] as const) {
+    let parent: THREE.Object3D = F.body, offset = F.body.worldToLocal(bone('Arm' + suffix).getWorldPosition(new THREE.Vector3()));
+    const chain = ['Arm', 'Elbow', 'Hand'].map((name) => bone(name + suffix)), next = chain.map((b) => b.position.clone());
+    const pivots = chain.map((part, i) => {
+      // o controle fica nos eixos da mesa; o osso, dentro dele, com a rotação que põe o braço para baixo
+      const turn = new THREE.Quaternion(...rest[['Arm', 'Elbow', 'Hand'][i] + suffix] as [number, number, number, number]).normalize();
+      const pivot = new THREE.Group();
+      pivot.position.copy(offset);
+      parent.add(pivot);
+      pivot.add(part);
+      part.position.set(0, 0, 0);
+      part.quaternion.copy(turn);
+      if (i < 2) offset = next[i + 1].applyQuaternion(turn);
+      parent = pivot;
+      return pivot;
+    });
+    pivots[0].rotation.z = F.staffHand && side < 0 ? 0 : side * (rig.splay ?? 0.1);
+    F.arms.push(pivots[0]);
+    F.elbows.push(pivots[1]);
+    F.hands.push(pivots[2]);
+    F.legs.push(bone('Leg' + suffix));
+    F.knees.push(bone('Knee' + suffix));
+    palms.push(new THREE.Vector3(...rest['palm' + suffix] as [number, number, number]).multiplyScalar(FIGURE_SCALE * 0.92));
+  }
+  F.head = bone('Head');
+  if (rig.float) F.beast = { kind: 5, bones: ['LegL', 'KneeL', 'LegR', 'KneeR'].map(bone), pace };
+  addHeldEquipment(c, F, F.hands, F.elbows[0], Math.abs(F.hands[0].position.y) * 0.55, { palms, busy: !!rig.hold });
+}
+
+/** Bicho caído: de lado, com as patas encolhidas; a caveira tomba no chão. */
+function fallBeast(F: Figure) {
+  const { kind, bones } = F.beast!;
+  const turn = (i: number, x: number) => { bones[i].rotation.x = x; };
+  if (kind === 5) return;
+  F.body.position.z = 0;
+  if (kind === 4) {
+    F.body.rotation.set(-0.5, 0, 0.35);
+    F.body.position.y = -0.58;
+    turn(2, 1.2); turn(3, 0.4);
+    return;
+  }
+  F.body.rotation.set(0, 0, Math.PI / 2);
+  F.body.position.set(0.4, [0.16, 0.24, 0.24, 0.34][kind], 0);
+  if (kind === 0) { [2, 4, 6, 8].forEach((i, k) => turn(i, [-0.3, -0.05, 0.2, 0.4][k])); [3, 5].forEach((i) => turn(i, 0.5)); turn(1, 0.25); }
+  if (kind === 1) { turn(2, 0.5); turn(4, 0.2); turn(1, -0.3); bones[7].rotation.z = 0.7; }
+  if (kind === 2) { turn(2, -0.4); turn(6, 0.3); turn(8, 0.6); turn(1, -0.3); }
+}
+
+/** Na mão ocupada pelo cajado ou brinquedo do personagem não entra outra arma: ela vai para a esquerda. */
+interface Grips { palms: THREE.Vector3[]; busy: boolean }
+
+function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shieldMount: THREE.Object3D, shieldOffset: number, grips?: Grips) {
   const main = c.equipment.mainHand && ITEMS[c.equipment.mainHand.itemId];
   const off = c.equipment.offHand && ITEMS[c.equipment.offHand.itemId];
   if (main) {
     const staff = c.look.model === '03-elfa-solar' && main.id === 'quarterstaff' ? makeSolarStaff() : undefined;
     const w = staff ?? (main.requiresFreeHands ? makeColossalSword() : weaponMesh(main));
-    if (w) {
+    if (w && grips?.busy) {
+      if (!off && !(F.staffHand && main.look?.shape === 'staff')) holdAt(w, main, hands[0], grips.palms[0]);
+      else freeGeometry(w);
+    } else if (w) {
       // marcas do golpe: empunhadura na origem da arma, ponta no fim da lâmina (+y local)
       const top = new THREE.Box3().setFromObject(w).max.y;
       if (!main.requiresFreeHands) w.position.set(0, -0.03, 0.01);
       const sh = main.look?.shape;
       w.rotation.x = sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
+      if (grips) holdAt(w, main, hands[1], grips.palms[1]);
       F.grip = new THREE.Object3D();
       F.tip = new THREE.Object3D();
       F.tip.position.y = Math.max(0.1, top);
@@ -531,7 +622,8 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
       }
     }
   }
-  if (!F.tip) {
+  // com a mão ocupada não há marcas: o golpe é o avanço genérico, sem torcer o cajado
+  if (!F.tip && !grips?.busy) {
     // sem arma: o golpe sai do punho (garras/soco curtos)
     F.grip = new THREE.Object3D();
     F.grip.position.set(0, -0.03, 0);
@@ -546,6 +638,7 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
       w.position.set(0, -0.03, 0.01);
       w.rotation.x = 1.15;
       hands[0].add(w);
+      if (grips) holdAt(w, off, hands[0], grips.palms[0]);
       if (w.userData.fire) F.fires.push(w);
     }
   } else if (off?.type === 'shield') {
@@ -555,6 +648,14 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
     sg.rotation.y = solar ? 0.68 : 1.15;
     shieldMount.add(sg);
   }
+}
+
+function holdAt(w: THREE.Object3D, def: ItemDef, hand: THREE.Object3D, palm: THREE.Vector3) {
+  const sh = def.look?.shape;
+  w.position.copy(palm);
+  // a rede pende da mão; as outras apontam para a frente
+  w.rotation.x = def.look?.hang ? Math.PI : sh === 'bow' || sh === 'staff' ? 0.35 : 1.15;
+  hand.add(w);
 }
 
 function buildHumanoid(c: Creature, F: Figure) {

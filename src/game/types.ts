@@ -75,7 +75,8 @@ export interface ItemDef {
   // consumíveis
   heal?: string;
   // visual
-  look?: { material: LookMaterial; color: string; shape?: string };
+  /** `prop`: malha própria em `assets/barovia/itens`; `hang`: pende da mão. */
+  look?: { material: LookMaterial; color: string; shape?: string; prop?: string; hang?: boolean };
 }
 
 export interface ItemInstance {

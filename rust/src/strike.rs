@@ -890,8 +890,14 @@ pub fn apply(state: &mut [f64], pose: &mut [f64], dt: f64) {
     pose[LIFT] = 0.;
     pose[BODY_Z] = 0.;
     pose[HEAD_X] = 0.;
-    pose[ARM0_Z] = SPLAY;
-    pose[ARM1_Z] = -SPLAY;
+    // cada figura pode trazer a própria abertura (ombreiras, casacos largos)
+    let splay = if pose[ARM0_Z] > 0. && pose[ARM0_Z] < 1. {
+        pose[ARM0_Z]
+    } else {
+        SPLAY
+    };
+    pose[ARM0_Z] = splay;
+    pose[ARM1_Z] = -splay;
     pose[HAND_X..HAND_X + 3].fill(0.);
     pose[STUN] = 0.;
     pose[FLAG] = 0.;
@@ -921,14 +927,14 @@ pub fn apply(state: &mut [f64], pose: &mut [f64], dt: f64) {
                 // braço da arma (arms[1]) e o outro (arms[0])
                 // (mistura das rotações por quatérnio: a pose de respiração e a do golpe
                 // descrevem o mesmo braço com ângulos de Euler bem diferentes)
-                let a1 = blend([pose[17], pose[19], -SPLAY], j.arm[0], w);
+                let a1 = blend([pose[17], pose[19], -splay], j.arm[0], w);
                 pose[17] = a1[0];
                 pose[19] = a1[1];
                 pose[ARM1_Z] = a1[2];
                 pose[18] = mix(pose[18], j.elbow[0], w);
                 let h = blend([0.; 3], j.hand, w);
                 pose[HAND_X..HAND_X + 3].copy_from_slice(&h);
-                let a0 = blend([pose[12], pose[14], SPLAY], j.arm[1], w);
+                let a0 = blend([pose[12], pose[14], splay], j.arm[1], w);
                 pose[12] = a0[0];
                 pose[14] = a0[1];
                 pose[ARM0_Z] = a0[2];
@@ -1289,6 +1295,7 @@ mod tests {
         let mut ages = vec![];
         let mut moved = false;
         for _ in 0..200 {
+            pose[ARM0_Z] = 0.25; // a cena manda a abertura da figura a cada quadro
             apply(&mut state, &mut pose, 1. / 60.);
             if pose[S_HANDLE] == 0. {
                 break;
@@ -1302,6 +1309,9 @@ mod tests {
         // repouso de volta nos canais extras
         apply(&mut state, &mut pose, 1. / 60.);
         assert_eq!(pose[FLAG], 0.);
+        assert_eq!(pose[ARM1_Z], -0.25);
+        pose[ARM0_Z] = 0.; // sem abertura própria, a de sempre
+        apply(&mut state, &mut pose, 1. / 60.);
         assert_eq!(pose[ARM1_Z], -SPLAY);
         // buffer curto ou boneco sem medidas: sem golpe
         reserve(3);

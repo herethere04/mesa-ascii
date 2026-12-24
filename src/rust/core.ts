@@ -16,6 +16,7 @@ interface Core {
   animate_scene(count: number, dt: number, t: number): void;
   advance(dt: number, facing: number, current: number): number;
   flicker(t: number, flames: number): void;
+  beast_pose?(kind: number, t: number, weight: number, phase: number, seed: number, attack: number, cast: number, hit: number): void;
   pose(dt: number, t: number, distance: number, attack: number, cast: number, hit: number, legs: number, human: boolean): void;
   camera(az: number, pitch: number, distance: number, x: number, z: number): void;
   chest_frame(t: number, prev: number, seed: number, rich: boolean): number;

@@ -13,7 +13,7 @@ export const fmtKg = (kg: number) => `${(Math.round(kg * 10) / 10).toLocaleStrin
 // ------------------------------------------------------------------ tamanho na grade
 
 /** Armas compridas que ocupam 1×3 mesmo sem a propriedade duas mãos. */
-const LONG = new Set(['spear', 'quarterstaff', 'trident', 'lance', 'javelin', 'vampiric_staff', 'blood_spear']);
+const LONG = new Set(['spear', 'quarterstaff', 'trident', 'lance', 'javelin', 'vampiric_staff', 'blood_spear', 'remo', 'pa_coveiro']);
 /** Exceções ao tamanho padrão do tipo. */
 const GRID_OVERRIDE: Record<string, [number, number]> = {
   // pacotes, roupas e objetos grandes

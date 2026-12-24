@@ -1,6 +1,7 @@
 //! Núcleo nativo e WebAssembly da Mesa Sombria.
 #![forbid(unsafe_op_in_unsafe_fn)]
 mod actions;
+mod beast;
 mod board;
 mod character;
 mod chestfx;

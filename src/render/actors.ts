@@ -93,6 +93,7 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
     data[i+17] = motion.phase;
     data[i+18] = motion.lean;
     data[i+19] = motion.seed;
+    data[i+45] = fig.splay ?? 0.1; // abertura dos braços (ARM0_Z em strike.rs)
     data[i+38] = v.strike?.handle ?? 0;
     data[i+39] = v.strike?.age ?? 0;
     data[i+40] = v.react?.handle ?? 0;
@@ -132,9 +133,34 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
       if (!out[i+51]) v.posed = false;
     }
     if (!fig.dead) holdColossalSword(fig, !!v.strike, v.inCombat, v.motion.weight);
+    if (fig.staffHand && !fig.dead) keepStaff(fig, v.lunge, v.cast ?? 0);
     fig.root.position.set(out[i+36], lift * fig.root.scale.x + dip, out[i+37]);
     i += STRIDE;
   }
+  // por último: a pose dos bichos usa o mesmo buffer das linhas acima
+  for (const v of views.values()) if (v.fig.beast && !v.fig.dead) v.fig.root.position.y += poseBeast(v, t);
+}
+
+/** Lobos, corvo, rato, gárgula, caveira e a cauda do espectro (`rust/src/beast.rs`). Devolve a altura extra. */
+function poseBeast(v: AnimatedView, t: number) {
+  const { fig, motion } = v, { kind, bones, pace } = fig.beast!;
+  if (!core?.beast_pose) return 0;
+  core.beast_pose(kind, t, motion.weight, motion.phase * pace, motion.seed, v.lunge, v.cast ?? 0, v.shake);
+  const out = numbers(1 + bones.length * 3);
+  bones.forEach((bone, i) => bone.rotation.set(out[1 + i*3], out[2 + i*3], out[3 + i*3]));
+  return out[0] * fig.root.scale.x;
+}
+
+/**
+ * Cajado ou bengala presos à mão: o braço direito parte da pose do modelo (cotovelo dobrado), balança
+ * pouco e a mão compensa, para a haste ficar em pé. No ataque e na magia ela se inclina para a frente.
+ */
+function keepStaff(fig: Figure, attack: number, cast: number) {
+  const arm = fig.arms[1], elbow = fig.elbows[1], hand = fig.hands[1];
+  const act = Math.max(Math.sin(Math.PI * attack), Math.min(1, cast * 4.5));
+  arm.rotation.set(arm.rotation.x * (0.22 + 0.2 * act), arm.rotation.y * 0.3, 0);
+  elbow.rotation.set(elbow.rotation.x * 0.15 * (1 - act), 0, 0);
+  hand.rotation.set(-(arm.rotation.x + elbow.rotation.x) * (1 - act * 0.55), 0, 0);
 }
 
 /** Canais da pose que só o golpe e a reação mexem (repouso quando acabam). */
@@ -182,11 +208,13 @@ function advanceSingle(v: AnimatedView, dt: number, t: number) {
   }
   const lift=animateFigure(fig,v.motion,dt,t,distance,v.lunge,v.cast??0,v.shake);
   if (!fig.dead) holdColossalSword(fig, v.lunge > 0, v.inCombat, v.motion.weight);
+  if (fig.staffHand && !fig.dead) keepStaff(fig, v.lunge, v.cast ?? 0);
+  const rise = fig.beast && !fig.dead ? poseBeast(v, t) : 0;
 
   const cur = fig.root.rotation.y;
   const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;
   const shake = v.shake > 0 ? Math.sin(t * 60) * 0.05 * v.shake : 0;
-  fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, lift * fig.root.scale.x, v.pos.z + Math.cos(cur) * lungeOff);
+  fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, lift * fig.root.scale.x + rise, v.pos.z + Math.cos(cur) * lungeOff);
 
   if (v.lungeIn !== undefined && (v.lungeIn -= dt) <= 0) { v.lunge = 1; v.lungeIn = undefined; }
   if (v.cast) v.cast = Math.max(0, v.cast - dt);

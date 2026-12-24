@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CHARACTER_VISUALS, type CharacterVisualId } from '../game/visuals';
 import { MAT } from './glyphs';
 import { adopt } from './materials';
+import { loadProp, rigFigure } from './figureRig';
 import guitarUrl from '../assets/weapons/guitarra-solar.glb.gz?url';
 import shieldUrl from '../assets/weapons/escudo-solar.glb.gz?url';
 import staffUrl from '../assets/weapons/cajado-solar.glb.gz?url';
@@ -13,6 +14,10 @@ import swordUrl from '../assets/weapons/espada-colossal.glb.gz?url';
 
 const files = import.meta.glob('../assets/characters/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const baroviaFiles = import.meta.glob('../assets/barovia/*.glb.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
+const rigFiles = import.meta.glob('../assets/barovia/rig/*.rig.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
+const propFiles = import.meta.glob('../assets/barovia/itens/*.prop.gz', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
+/** Malha dos itens com modelo próprio; `null` enquanto carrega. */
+const itemProps = new Map<string, THREE.BufferGeometry | null>();
 const requested = new Set<CharacterVisualId>();
 const models = new Map<CharacterVisualId, THREE.Group>();
 const listeners = new Set<() => void>();
@@ -206,12 +211,9 @@ export function preloadNpcModel(id?: CharacterVisualId) {
   if (id?.startsWith('barovia-') && !requested.has(id)) {
     requested.add(id);
     const getUrl = baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`];
-    void getUrl().then(url => loadGlb(new GLTFLoader(), url)).then(({ scene }) => {
-      scene.scale.setScalar(.64);
-      scene.traverse(o => {
-        if (o instanceof THREE.Mesh) o.geometry.userData.shared = true;
-      });
-      models.set(id, scene);
+    const getRig = rigFiles[`../assets/barovia/rig/${id.slice(8)}.rig.gz`];
+    void Promise.all([getUrl().then(url => loadGlb(new GLTFLoader(), url)), getRig()]).then(async ([{ scene }, rig]) => {
+      models.set(id, await rigFigure(scene, rig));
       revision++;
       listeners.forEach(listener => listener());
     }).catch(error => {
@@ -219,6 +221,45 @@ export function preloadNpcModel(id?: CharacterVisualId) {
       console.warn('Falha ao carregar miniatura', id, error);
     });
   }
+}
+
+/** O brilho próprio das figuras segue a cor da textura (senão lava tudo de cinza). */
+function tintGlow(material: THREE.MeshStandardMaterial) {
+  const shader = material.onBeforeCompile;
+  material.onBeforeCompile = (params, renderer) => {
+    shader(params, renderer);
+    params.fragmentShader = params.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n totalEmissiveRadiance *= diffuseColor.rgb;');
+  };
+  material.customProgramCacheKey = () => 'miniatura-colorida';
+  return material;
+}
+
+export const hasItemProp = (name?: string) => !!name && !!itemProps.get(name);
+
+/** Item com malha própria. Na primeira vez pede o arquivo e devolve `null`: até chegar vale o desenho comum. */
+export function makeItemProp(name?: string) {
+  if (!name) return null;
+  const geometry = itemProps.get(name);
+  if (geometry) {
+    const g = new THREE.Group();
+    const m = new THREE.Mesh(geometry, tintGlow(adopt(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1, side: THREE.DoubleSide }), MAT.plate, true)));
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+    return g;
+  }
+  if (geometry === undefined) {
+    itemProps.set(name, null);
+    void propFiles[`../assets/barovia/itens/${name}.prop.gz`]().then(loadProp).then((loaded) => {
+      itemProps.set(name, loaded);
+      revision++;
+      listeners.forEach(listener => listener());
+    }).catch(error => {
+      itemProps.delete(name);
+      console.warn('Falha ao carregar item', name, error);
+    });
+  }
+  return null;
 }
 
 export function makeCharacterModel(id?: CharacterVisualId) {
@@ -232,14 +273,7 @@ export function makeCharacterModel(id?: CharacterVisualId) {
     const material = object.material as THREE.MeshStandardMaterial;
     const adopted = adopt(material.clone(), MAT.cloth, true);
     if (adopted.map) adopted.map.anisotropy = 4;
-    const shader = adopted.onBeforeCompile;
-    adopted.onBeforeCompile = (params, renderer) => {
-      shader(params, renderer);
-      params.fragmentShader = params.fragmentShader.replace('#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n totalEmissiveRadiance *= diffuseColor.rgb;');
-    };
-    adopted.customProgramCacheKey = () => 'miniatura-colorida';
-    object.material = adopted;
+    object.material = tintGlow(adopted);
     object.castShadow = object.receiveShadow = true;
     object.frustumCulled = false;
   });

@@ -110,7 +110,33 @@ function rollHp(expr: string): number {
   return Math.max(1, Math.floor(n * (d + 1) / 2) + k);
 }
 
-import { BAROVIA } from './visuals';
+import { BAROVIA, type CharacterVisualId } from './visuals';
+
+/**
+ * O que cada figura de Baróvia leva no lugar das armas do modelo de regras. `hand`: o que vai na mão
+ * (`null` = nada); `bag`: o que fica no inventário e aparece quando alguém equipa. As armas naturais
+ * mantêm o dado de dano do modelo de regras.
+ */
+const GEAR: Partial<Record<CharacterVisualId, { hand?: string | null; bag?: string[] }>> = {
+  'barovia-Armadura': { hand: null, bag: ['espada_sombria', 'escudo_sombrio'] },
+  'barovia-Esqueleto': { hand: null, bag: ['espada_enferrujada', 'escudo_quebrado'] },
+  'barovia-Milivoj': { hand: null, bag: ['pa_coveiro', 'spear', 'shield'] },
+  'barovia-Henrik': { hand: null, bag: ['spear', 'shield'] },
+  'barovia-Izek': { hand: 'golpe_natural', bag: ['spear', 'shield'] },
+  'barovia-Strahd': { hand: 'garras_brutais', bag: ['ember_blade', 'steel_shield'] },
+  'barovia-Bluto': { bag: ['remo', 'rede_pesca'] },
+  'barovia-Druida': { hand: 'quarterstaff' },
+  'barovia-Carnical': { hand: 'claws' },
+  'barovia-Zumbi': { hand: 'claws' },
+  'barovia-Espantalho': { hand: 'claws' },
+  'barovia-Caveira-Flamejante': { hand: 'golpe_natural' },
+  'barovia-Espectro': { hand: 'golpe_natural' },
+  'barovia-Sombra': { hand: 'golpe_natural' },
+  'barovia-Cria-de-Vampiro': { hand: 'garras_brutais' },
+  'barovia-Gargula': { hand: 'garras_brutais' },
+  'barovia-Lobisomem': { hand: 'garras_brutais' },
+  'barovia-Praga-de-Gavinha': { hand: 'garras_brutais' },
+};
 
 export function creatureFromTemplate(tid: string, sceneId: string, x: number, y: number): Creature {
   if (tid === 'random') return randomNpc(sceneId, x, y);
@@ -121,6 +147,13 @@ export function creatureFromTemplate(tid: string, sceneId: string, x: number, y:
     npc.look.scale = figure.scale;
     npc.name = figure.label;
     npc.templateId = tid;
+    const gear = GEAR[figure.id];
+    if (gear?.hand !== undefined) {
+      delete npc.equipment.mainHand;
+      delete npc.equipment.offHand;
+      if (gear.hand) npc.equipment.mainHand = inst(gear.hand);
+    }
+    for (const id of gear?.bag ?? []) npc.inventory.push(inst(id));
     return npc;
   }
   const t = TEMPLATE_BY_ID[tid];
