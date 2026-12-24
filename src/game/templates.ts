@@ -110,8 +110,18 @@ function rollHp(expr: string): number {
   return Math.max(1, Math.floor(n * (d + 1) / 2) + k);
 }
 
+import { BAROVIA } from './visuals';
+
 export function creatureFromTemplate(tid: string, sceneId: string, x: number, y: number): Creature {
   if (tid === 'random') return randomNpc(sceneId, x, y);
+  const figure = BAROVIA.find(entry => entry.id === tid);
+  if (figure) {
+    const npc = creatureFromTemplate(figure.base, sceneId, x, y);
+    npc.look.model = figure.id;
+    npc.name = figure.label;
+    npc.templateId = tid;
+    return npc;
+  }
   const t = TEMPLATE_BY_ID[tid];
   if (!t) throw new Error('modelo desconhecido ' + tid);
   const equipment: Creature['equipment'] = {};

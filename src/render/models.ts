@@ -1,3 +1,4 @@
+import { loadGlb } from './loadGlb';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -12,8 +13,8 @@ import { CHARACTER_VISUALS } from '../game/visuals';
 // Carregam em segundo plano; até chegarem, os objetos usam os modelos procedurais de builders.ts.
 // Cada peça vira uma geometria centrada no chão (base em y = 0) com o material já escrevendo gInfo.
 
-const FILES = import.meta.glob('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-const url = (n: string) => FILES[`../assets/models/${n}.glb`];
+const FILES = import.meta.glob('../assets/models/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const url = (n: string) => FILES[`../assets/models/${n}.glb.gz`];
 
 export interface Piece { geo: THREE.BufferGeometry; far?: THREE.BufferGeometry; mat: THREE.Material; size: THREE.Vector3 }
 type Kind = 'rock';
@@ -25,7 +26,7 @@ const SOURCES: Record<Kind, { files: string[]; mat: number }> = {
 // a mesma origem. As cópias compartilham geometria e material na GPU.
 const forest = new Map<string, THREE.Group>();
 async function loadForest(loader: GLTFLoader) {
-  const { scene } = await loader.loadAsync(url('bosque'));
+  const { scene } = await loadGlb(loader, url('bosque'));
   for (const node of [...scene.children]) {
     const group = new THREE.Group();
     const name = node.name;
@@ -99,7 +100,7 @@ export function loadModels(cb: () => void) {
   const jobs = (Object.keys(SOURCES) as Kind[]).flatMap((k) => SOURCES[k].files.map(async (f) => {
     const u = url(f);
     if (!u) return;
-    const gltf = await loader.loadAsync(u);
+    const gltf = await loadGlb(loader, u);
     gltf.scene.updateMatrixWorld(true);
     const out = (lib[k] ??= []);
     gltf.scene.traverse((o) => {

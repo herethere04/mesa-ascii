@@ -1,3 +1,4 @@
+import { loadGlb } from './loadGlb';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -5,12 +6,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CHARACTER_VISUALS, type CharacterVisualId } from '../game/visuals';
 import { MAT } from './glyphs';
 import { adopt } from './materials';
-import guitarUrl from '../assets/weapons/guitarra-solar.glb?url';
-import shieldUrl from '../assets/weapons/escudo-solar.glb?url';
-import staffUrl from '../assets/weapons/cajado-solar.glb?url';
-import swordUrl from '../assets/weapons/espada-colossal.glb?url';
+import guitarUrl from '../assets/weapons/guitarra-solar.glb.gz?url';
+import shieldUrl from '../assets/weapons/escudo-solar.glb.gz?url';
+import staffUrl from '../assets/weapons/cajado-solar.glb.gz?url';
+import swordUrl from '../assets/weapons/espada-colossal.glb.gz?url';
 
-const files = import.meta.glob('../assets/characters/*.glb', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const files = import.meta.glob('../assets/characters/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const baroviaFiles = import.meta.glob('../assets/barovia/*.glb.gz', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const requested = new Set<CharacterVisualId>();
 const models = new Map<CharacterVisualId, THREE.Group>();
 const listeners = new Set<() => void>();
 let loading: Promise<void> | undefined;
@@ -119,25 +122,25 @@ async function shrinkTextures(root: THREE.Object3D) {
 export function loadCharacterModels(onModelSettled?: () => void) {
   if (!loading) {
     const loader = new GLTFLoader();
-    const swordJob = loader.loadAsync(swordUrl).then(({ scene }) => {
+    const swordJob = loadGlb(loader, swordUrl).then(({ scene }) => {
       scene.traverse(prepareMetal);
       sword = scene;
     }).catch((error) => console.warn('Modelo da Espada Colossal indisponível', error)).finally(onModelSettled);
-    const shieldJob = loader.loadAsync(shieldUrl).then(({ scene }) => {
+    const shieldJob = loadGlb(loader, shieldUrl).then(({ scene }) => {
       solarShield = solarProp(scene, 'Escudo_Solar', 0.54);
     }).catch(error => console.warn('Escudo solar indisponível', error)).finally(onModelSettled);
-    const guitarJob = loader.loadAsync(guitarUrl).then(({ scene }) => {
+    const guitarJob = loadGlb(loader, guitarUrl).then(({ scene }) => {
       guitar = solarProp(scene, 'Guitarra_Solar', 0.58);
     }).catch(error => console.warn('Guitarra solar indisponível', error)).finally(onModelSettled);
-    const staffJob = loader.loadAsync(staffUrl).then(({ scene }) => {
+    const staffJob = loadGlb(loader, staffUrl).then(({ scene }) => {
       scene.rotation.x = Math.PI / 2;
       solarStaff = solarProp(scene, 'Cajado_Solar', 1.30);
     }).catch(error => console.warn('Cajado solar indisponível', error)).finally(onModelSettled);
     loading = Promise.all([swordJob, shieldJob, guitarJob, staffJob, ...CHARACTER_VISUALS.map(async ({ id }) => {
       try {
-        const url = files[`../assets/characters/${id}.glb`];
+        const url = files[`../assets/characters/${id}.glb.gz`];
         if (!url) throw new Error('arquivo GLB ausente');
-        const { scene } = await loader.loadAsync(url);
+        const { scene } = await loadGlb(loader, url);
         await shrinkTextures(scene);
         scene.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.userData.shared = true; });
         models.set(id, scene);
@@ -200,12 +203,28 @@ function solarRig(source: THREE.Object3D, id: string) {
 }
 
 export function makeCharacterModel(id?: CharacterVisualId) {
+  if (id?.startsWith('barovia-') && !requested.has(id)) {
+    requested.add(id);
+    const url = baroviaFiles[`../assets/barovia/${id.slice(8)}.glb.gz`];
+    void loadGlb(new GLTFLoader(), url).then(({ scene }) => {
+      scene.scale.setScalar(.64);
+      scene.traverse(o => {
+        if (o instanceof THREE.Mesh) o.geometry.userData.shared = true;
+      });
+      models.set(id, scene);
+      revision++;
+      listeners.forEach(listener => listener());
+    }).catch(error => {
+      requested.delete(id);
+      console.warn('Falha ao carregar miniatura', id, error);
+    });
+  }
   const source = id ? models.get(id) : undefined;
   if (!source) return null;
   const instance = clone(source);
   const model = id === '02-bardo-solar' || id === '03-elfa-solar' ? solarRig(instance, id) : instance;
   model.traverse((object) => {
-    if (!(object instanceof THREE.SkinnedMesh)) return;
+    if (!(object instanceof THREE.Mesh)) return;
     const material = object.material as THREE.MeshStandardMaterial;
     const adopted = adopt(material.clone(), MAT.cloth, true);
     if (adopted.map) adopted.map.anisotropy = 4;
@@ -231,8 +250,8 @@ export function makeCharacterModel(id?: CharacterVisualId) {
 
 export function disposeCharacterModel(model: THREE.Group) {
   model.traverse((object) => {
-    if (!(object instanceof THREE.SkinnedMesh)) return;
+    if (!(object instanceof THREE.Mesh)) return;
     (object.material as THREE.Material).dispose();
-    object.skeleton.dispose();
+    if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
   });
 }

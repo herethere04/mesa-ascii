@@ -1,3 +1,4 @@
+import { subscribeCharacterModels } from '../render/characterModels';
 import { useEffect, useRef, useState } from 'react';
 import { app, shownEvents, shownGame, stage, ui, useStore } from '../store';
 import { takeRenderer, type Renderer } from '../render/Renderer';
@@ -109,6 +110,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     }
     // durante a rolagem dos dados a tela fica no estado congelado; quando o dado para, sincroniza
     let lastShown: unknown = null;
+    const stopModels = subscribeCharacterModels(sync);
     const un1 = app.subscribe(() => { if (!stage.get().frozen) sync(); });
     const un6 = stage.subscribe(() => { const f = stage.get().frozen; if (f !== lastShown) { lastShown = f; sync(); } });
     const un2 = ui.subscribe(() => { if (!switching) updateView(r); });
@@ -136,7 +138,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     let warmT = 0;
     const warm = () => {
       if (!shown) return;
-      clearTimeout(warmT);
+      stopModels(); clearTimeout(warmT);
       warmT = window.setTimeout(() => {
         const gg = app.get().game;
         if (gg) warmPortraits(Object.values(gg.creatures).filter((c) => c.sceneId === gg.activeSceneId && !c.dead));
@@ -184,7 +186,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     };
     window.addEventListener('keydown', onKey);
     setReady(true);
-    return () => { clearTimeout(warmT); un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.detach(); rRef.current = null; };
+    return () => { stopModels(); clearTimeout(warmT); un1(); un2(); un3(); un4(); un6(); un7(); window.removeEventListener('keydown', onKey); setDisplayPositions(null); r.detach(); rRef.current = null; };
   }
 
   return (

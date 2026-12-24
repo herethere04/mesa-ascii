@@ -399,7 +399,11 @@ function batchRigid(pivots: Set<THREE.Object3D>) {
 export function buildCreature(c: Creature): Figure {
   const F = emptyFigure();
   const model = makeCharacterModel(c.look.model);
-  if (model) buildSkinnedHumanoid(c, F, model);
+  if (model && c.look.model?.startsWith('barovia-')) {
+    F.body.add(model);
+    F.height = 1.28;
+    F.dispose = () => disposeCharacterModel(model);
+  } else if (model) buildSkinnedHumanoid(c, F, model);
   else if (c.look.body === 'spider') buildSpider(c, F);
   else if (c.look.body === 'wolf') buildWolf(c, F);
   else buildHumanoid(c, F);

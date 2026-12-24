@@ -1,3 +1,4 @@
+import { BAROVIA } from '../game/visuals';
 import { HpFill, TempHp } from './HpFill';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
@@ -688,6 +689,14 @@ function NpcPicker({ current }: { current: string }) {
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="buscar criatura" />
       <button className={current === 'random' ? 'on' : ''} onClick={() => ui.set({ npcTemplate: 'random' })}><i className="np-mark rnd" />NPC aleatório</button>
       <div className="tlist-scroll">
+        <strong>Baróvia · 3D</strong>
+        {BAROVIA.filter(m => (m.label + ' ' + m.id).toLowerCase().includes(q.trim().toLowerCase())).map(m => (
+          <button key={m.id} className={current === m.id ? 'on' : ''}
+            onClick={() => ui.set({ npcTemplate: m.id, tool: 'npc' })}>
+            <i className="np-mark calm" />{m.label}
+          </button>
+        ))}
+        <strong>Bestiário</strong>
         {list.map((m) => (
           <button key={m.id} className={`${current === m.id ? 'on' : ''} ${m.hostile === false ? '' : 'hostile'}`} onClick={() => ui.set({ npcTemplate: m.id })}>
             <i className={`np-mark ${m.boss ? 'boss' : m.hostile === false ? 'calm' : 'foe'}`} title={m.boss ? 'chefe' : m.hostile === false ? 'neutro' : 'hostil'} />{m.name} <span className="dim">ND {crLabel(m.cr)}</span>
