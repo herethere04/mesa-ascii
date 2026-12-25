@@ -3,64 +3,20 @@ import { events, ui, useStore } from '../store';
 import { send } from '../net/session';
 import { ITEMS, SLOT_LABEL, TYPE_LABEL } from '../game/items';
 import { fmtMod } from '../game/dice';
-import type { GameState, ItemDef } from '../game/types';
-import { avgDamage } from '../game/dnd/monstros';
-import { Coin, ICON_URL, ItemIcon } from './icones';
-import { RARITY_LABEL, rarityOf, rcls } from './Inventario';
+import type { GameState } from '../game/types';
+import { Coin, ItemIcon } from './icones';
+import { byPower, catItem, CATS, catOf, fold, isRanged, itemLine, magical, po, RARITY_GROUP, RARITY_LABEL, rarityOf, rcls, type CatId } from './catalogo';
 
 // Glossário de itens do mestre: todo o catálogo por categoria, com ícone e descrição.
 // Um clique abre o item; dali o mestre dá para alguém da mesa ou guarda num baú da cena.
 
-type CatId = 'all' | 'weapon' | 'ranged' | 'armor' | 'wear' | 'jewel' | 'wondrous' | 'potion' | 'food' | 'ammo' | 'treasure' | 'misc';
-const CATS: { id: CatId; label: string; types: string[]; pic: string }[] = [
-  { id: 'all', label: 'Todos', types: [], pic: 'explorers_pack' },
-  { id: 'weapon', label: 'Armas corpo a corpo', types: ['weapon'], pic: 'longsword' },
-  { id: 'ranged', label: 'Armas à distância', types: [], pic: 'longbow' },
-  { id: 'armor', label: 'Armaduras e escudos', types: ['armor', 'shield'], pic: 'shield' },
-  { id: 'wear', label: 'Vestimentas', types: ['helm', 'gloves', 'boots', 'cloak', 'belt'], pic: 'boots' },
-  { id: 'jewel', label: 'Anéis e amuletos', types: ['ring', 'amulet'], pic: 'ring_protection' },
-  { id: 'wondrous', label: 'Itens maravilhosos', types: ['wondrous'], pic: 'spellbook' },
-  { id: 'potion', label: 'Poções', types: ['potion'], pic: 'potion_heal' },
-  { id: 'food', label: 'Comida', types: ['food'], pic: 'ration' },
-  { id: 'ammo', label: 'Munição', types: ['ammo'], pic: 'arrows' },
-  { id: 'treasure', label: 'Tesouros', types: ['treasure'], pic: 'ruby' },
-  { id: 'misc', label: 'Diversos', types: ['misc'], pic: 'crowbar' },
-];
-const isRanged = (d: ItemDef) => d.type === 'weapon' && !!d.props?.includes('ranged');
-const catOf = (d: ItemDef): CatId => isRanged(d) ? 'ranged' : (CATS.find((c) => c.id !== 'all' && c.types.includes(d.type))?.id ?? 'misc');
-const magical = (d: ItemDef) => rarityOf(d) !== 'comum' || !!d.attune || !!d.power;
-const fold = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const STACK = ['food', 'potion', 'ammo', 'treasure', 'misc'];
-const RARITIES = ['comum', 'incomum', 'rara', 'muito rara', 'lendária', 'artefato'];
-const RARITY_GROUP: Record<string, string> = { comum: 'Comuns', incomum: 'Incomuns', rara: 'Raros', 'muito rara': 'Muito raros', lendária: 'Lendários', artefato: 'Artefatos' };
 const PROP_LABEL: Record<string, string> = {
   finesse: 'acuidade', light: 'leve', heavy: 'pesada', twoHanded: 'duas mãos', ranged: 'à distância',
   thrown: 'arremesso', reach: 'alcance estendido', versatile: 'versátil', loading: 'recarga',
 };
 const ARMOR_KIND: Record<string, string> = { light: 'Armadura leve', medium: 'Armadura média', heavy: 'Armadura pesada', shield: 'Escudo' };
-const po = (x: number) => x.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const m = (sq: number) => (sq * 1.5).toLocaleString('pt-BR');
-
-/** Força aproximada do item, só para ordenar a lista do mais fraco ao mais forte dentro da raridade. */
-function strength(d: ItemDef): number {
-  if (d.coin) return -1; // moedas primeiro nos tesouros, da menor para a maior pelo valor
-  let s = 0;
-  if (d.damage) s += avgDamage(d.damage) + (d.bonus ?? 0) * 1.5;
-  if (d.extraDamage) s += avgDamage(d.extraDamage.dice) * (d.extraDamage.vs ? 0.5 : 1);
-  if (d.armor) s += d.armor.kind === 'shield' ? 2 + (d.bonus ?? 0) : d.armor.base + (d.bonus ?? 0) + (d.armor.dexMax === null ? 3 : Math.min(3, d.armor.dexMax));
-  if (d.heal) s += avgDamage(d.heal);
-  s += (d.acBonus ?? 0) * 4 + (d.saveBonus ?? 0) * 4 + (d.resist?.length ?? 0) * 3;
-  if (d.setScore) s += Object.values(d.setScore).reduce((a, v) => a + (v ?? 0) - 10, 0) / 2;
-  return s;
-}
-const rank = (d: ItemDef) => { const i = RARITIES.indexOf(rarityOf(d)); return i < 0 ? RARITIES.length : i; };
-const byPower = (a: ItemDef, b: ItemDef) => rank(a) - rank(b) || strength(a) - strength(b) || a.value - b.value || a.name.localeCompare(b.name, 'pt-BR');
-
-/** Ícone da categoria: o do item de exemplo, ou o do primeiro item da categoria que tiver imagem. */
-function catPic(c: (typeof CATS)[number], list: ItemDef[]) {
-  const d = ITEMS[c.pic] && ICON_URL[c.pic] ? ITEMS[c.pic] : list.find((x) => (c.id === 'all' || c.types.includes(x.type)) && ICON_URL[x.id]);
-  return <ItemIcon d={d} />;
-}
 
 export function ItemGlossary({ g }: { g: GameState }) {
   const all = useMemo(() => Object.values(ITEMS).sort(byPower), []);
@@ -109,7 +65,7 @@ export function ItemGlossary({ g }: { g: GameState }) {
       <div className="gl-cats">
         {CATS.filter((c) => counts[c.id]).map((c) => (
           <button key={c.id} className={`gl-cat ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)} title={c.label}>
-            <span className="gl-cat-ic">{catPic(c, all)}</span>
+            <span className="gl-cat-ic"><ItemIcon d={catItem(c, all)} /></span>
             <span className="gl-cat-l">{c.label}</span>
             <span className="gl-cat-n">{counts[c.id] ?? 0}</span>
           </button>
@@ -132,7 +88,7 @@ export function ItemGlossary({ g }: { g: GameState }) {
               <span className="gl-ic"><ItemIcon d={x} /></span>
               <span className="gl-nm">
                 <b>{x.name}</b>
-                <span className="gl-sub">{x.coin ? `moeda · 1 ${x.coin} = ${po(x.value)} po` : x.damage ? `${x.damage}${x.bonus ? fmtMod(x.bonus) : ''} ${x.damageAs ?? x.damageType ?? ''}` : x.armor ? (x.armor.kind === 'shield' ? `+${x.armor.base + (x.bonus ?? 0)} CA` : `CA ${x.armor.base + (x.bonus ?? 0)}`) : x.heal ? `cura ${x.heal}` : TYPE_LABEL[x.type] ?? x.type}{magical(x) ? ` · ${rarityOf(x)}` : ''}{x.coin ? '' : ` · ${po(x.value)} po`}</span>
+                <span className="gl-sub">{itemLine(x)}</span>
               </span>
             </button>,
           ])}

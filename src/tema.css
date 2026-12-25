@@ -60,6 +60,8 @@ button.danger:hover { background: linear-gradient(#5a1c14, #2c0d09); border-colo
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 button.link, button.link:hover, .sp-pick, .sp-pick:hover, .mhead button, .art-btn, .art-btn:hover:not(:disabled), .hud-tab, .hud-tab:hover, .hud-tab.on { background: none; border: 0; box-shadow: none; }
 input, select, textarea { background: rgba(0, 0, 0, 0.5); border-color: #5d4534; }
+/* fundo opaco: sem ele a lista aberta pelo navegador fica cinza */
+option, optgroup { background: #17110d; color: var(--osso); }
 .primary { font-size: 15px; }
 
 h4 .link { font: 14px var(--font); margin-left: 4px; }

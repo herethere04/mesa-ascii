@@ -883,8 +883,29 @@ button.wide { width: 100%; margin-top: 6px; }
 .r-muito-rara { --rt: rgba(96, 44, 150, 0.8); --rn: #c08cff; }
 .r-lendaria { --rt: rgba(160, 112, 20, 0.85); --rn: #f2b33d; }
 .r-artefato { --rt: rgba(150, 40, 28, 0.85); --rn: #ff7a5c; }
-.w3-give { display: flex; gap: 6px; margin-top: 12px; }
-.w3-give select { flex: 1; min-width: 0; }
+.w3-give { margin-top: 12px; }
+.give-open, .give-cat { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font-family: var(--serif); font-size: 16px; font-weight: 700; color: var(--osso); }
+.give-open { padding: 7px 10px; }
+.give-arrow { margin-left: auto; width: 8px; height: 8px; margin-right: 4px; border: solid var(--gold); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform 0.15s; }
+[aria-expanded='true'] > .give-arrow { transform: rotate(-135deg) translate(-2px, -2px); }
+.give-box { border: 1px solid var(--bronze); border-top: 0; background: rgba(0, 0, 0, 0.32); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.give-list { max-height: clamp(150px, calc(100vh / 1.12 - 400px), 330px); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.give-cat { position: sticky; top: 0; z-index: 2; padding: 4px 6px; background: #17110d; border: 0; border-bottom: 1px solid rgba(0, 0, 0, 0.7); border-radius: 0; box-shadow: 0 1px 0 var(--sulco); }
+.give-cat:hover { background: linear-gradient(90deg, #4a2418, #17110d); }
+.give-cat[aria-expanded='true'] { background: linear-gradient(90deg, #6a1a12, #22110d); color: #fff2dc; }
+.give-cat:disabled { opacity: 1; }
+.give-cat .gl-cat-ic { width: 30px; height: 30px; flex: none; }
+.give-cat .give-arrow { margin-left: 4px; }
+.give-cat .gl-cat-n { margin-left: auto; font: 13px var(--font); }
+.give-items { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 8px 10px; }
+.give-items .gl-row { width: 100%; }
+.give-items .gl-group { position: static; background: none; }
+.give-act { display: flex; align-items: center; gap: 5px; }
+.give-act .gl-ic { flex: none; }
+.give-act > b { flex: 1; min-width: 0; font-family: var(--serif); font-size: 15px; color: var(--rn, var(--osso)); line-height: 1.15; }
+.give-act input { width: 52px; text-align: center; }
+.give-act .step { width: 26px; padding: 2px 0; }
+.give-act .primary { margin: 0; padding: 4px 14px; }
 
 .w3-doll { display: grid; grid-template-columns: 160px 1fr 160px; gap: 12px; align-items: start; }
 .w3-col { display: flex; flex-direction: column; gap: 12px; }

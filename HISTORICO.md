@@ -295,6 +295,11 @@ transmite o novo `GameState` → todos re-renderizam.
 
 ## Diário
 
+### 2026-12-25: "Dar item" do inventário com as categorias do glossário
+- A lista crua do navegador deu lugar às categorias do glossário do mestre, com ícone: um clique abre, outro fecha (`DarItem.tsx`). Tem busca,
+  quantidade e dois cliques para dar na hora. Categorias, raridade e ordem dos itens ficam em `catalogo.ts`, para os dois lugares.
+- As outras listas suspensas do jogo abrem com fundo escuro, não mais cinza.
+
 ### 2026-12-25: modelos 3D dos itens polidos, guarda de verdade e rosto do Strahd
 - **55 modelos de item polidos** (`modelos3d/polir.py`, medidas em `polimento.json`): superfície lisa, laterais sem riscos, metal com brilho,
   cabos na grossura da mão. Punhos da Espada Solar e do Punhal bem menores, com a lâmina do mesmo tamanho.

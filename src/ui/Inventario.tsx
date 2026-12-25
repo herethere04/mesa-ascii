@@ -13,6 +13,8 @@ import { useFigurePortrait } from './useFigurePortrait';
 import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
 import { CloseBtn } from './botoes';
+import { RARITY_LABEL, rarityOf, rcls } from './catalogo';
+import { DarItem } from './DarItem';
 import { LIGHT_SOURCES } from '../game/vision';
 import { Glifo, type GlifoId } from './glifos';
 
@@ -35,12 +37,6 @@ const SECTION_OF = (d: ItemDef): Exclude<Cat, 'all'> => (CATS.find((c) => c.id !
 type Sort = 'tipo' | 'nome' | 'valor' | 'peso';
 const SORT_LABEL: Record<Sort, string> = { tipo: 'tipo', nome: 'nome', valor: 'valor', peso: 'peso' };
 
-export const RARITY_LABEL: Record<string, string> = {
-  comum: 'Item comum', incomum: 'Item mágico incomum', rara: 'Item mágico raro', 'muito rara': 'Item mágico muito raro',
-  lendária: 'Item lendário', artefato: 'Artefato',
-};
-export const rarityOf = (d: ItemDef) => d.rarity ?? (d.bonus || d.extraDamage ? 'incomum' : 'comum');
-export const rcls = (d: ItemDef) => 'r-' + rarityOf(d).replace(/\s|á/g, (x) => (x === 'á' ? 'a' : '-'));
 
 /** Média de uma expressão de dados simples ("2d6+1"). */
 function avg(expr?: string): number {
@@ -82,7 +78,6 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
   const [hover, setHover] = useState<{ d: ItemDef; it: ItemInstance; slot?: Slot; rect: DOMRect } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<Slot | 'grid' | null>(null);
-  const [give, setGive] = useState('potion_heal');
   // item recém-guardado: a grade abre na aba dele e o destaca por um instante
   const [fresh, setFresh] = useState<string | null>(null);
 
@@ -243,14 +238,7 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
             ))}
           </div>
         )}
-        {isDm && (
-          <div className="w3-give">
-            <select value={give} onChange={(e) => setGive(e.target.value)}>
-              {Object.values(ITEMS).map((d) => <option key={d.id} value={d.id}>{d.icon} {d.name}</option>)}
-            </select>
-            <button onClick={() => send({ t: 'dm.giveItem', id: c.id, itemId: give })}>dar item</button>
-          </div>
-        )}
+        {isDm && <DarItem c={c} />}
       </div>
 
       {/* centro: espaços de equipamento em volta do personagem */}
