@@ -261,10 +261,13 @@ export function DmPanel() {
       <h4>Descanso</h4>
       <div className="dim small">Personagens na cena: {scenePcs.map((c) => c.name).join(', ') || 'nenhum'}</div>
       <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'short' })}><Glifo id="descanso" /> Descanso curto (1 hora)</button>
-      <div className="hint">gasta dados de vida para curar; volta o que é de descanso curto (chi, manobras, pacto...)</div>
+      <div className="hint">gasta dados de vida para curar; volta o que é de descanso curto (chi, manobras, pacto...) e conclui a sintonia</div>
       <button className="wide" disabled={!scenePcs.length || !!g.combat} onClick={() => { if (confirm('Descanso longo para o grupo?')) send({ t: 'dm.rest', ids: scenePcs.map((c) => c.id), kind: 'long' }); }}><Glifo id="noite" /> Descanso longo (8 horas)</button>
-      <div className="hint">todos os PV, espaços, habilidades e metade dos dados de vida; acabam magias ativas</div>
-      {sel && <button className="wide" disabled={!!g.combat} onClick={() => send({ t: 'dm.rest', ids: [sel.id], kind: 'long' })}>só {sel.name}: descanso longo</button>}
+      <div className="hint">todos os PV, espaços, habilidades e metade dos dados de vida; acabam magias ativas e conclui a sintonia</div>
+      {sel && <div className="row">
+        <button disabled={!!g.combat} onClick={() => send({ t: 'dm.rest', ids: [sel.id], kind: 'short' })}>só {sel.name}: curto</button>
+        <button disabled={!!g.combat} onClick={() => send({ t: 'dm.rest', ids: [sel.id], kind: 'long' })}>só {sel.name}: longo</button>
+      </div>}
       {g.combat && <div className="hint">não dá para descansar durante o combate</div>}
     </>
   );

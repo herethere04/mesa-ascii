@@ -10,7 +10,7 @@ Feito em React, Three.js e Rust (WASM). Site: https://herethere04.github.io/mesa
 - **Ícones**: cada item ganhou uma ilustração em alta resolução. São as imagens deste pacote, já sem fundo, centralizadas e com a ponta para cima.
 - **Personagens**: já têm modelo 3D próprio, com esqueleto e animação, inclusive as 41 figuras de Baróvia. Elas ficam de mãos livres: a arma só aparece quando é equipada no inventário.
 - **Cinco miniaturas** de personagem já foram feitas com o TripoSG local e o Blender: é o mesmo caminho daqui.
-- **Armas**: quase todas ainda são desenhadas por código, com formas simples. É isso que estes modelos vão substituir.
+- **Armas**: os 55 modelos deste pedido já estão no jogo, polidos pelo `polir.py`.
 - **Já têm modelo e não estão no pedido**: Espada Colossal, Espada Sombria, Escudo Sombrio, Espada Enferrujada, Escudo Lascado, Pá de Coveiro, Remo e Rede de Pesca.
 - **Versões +1** (espada longa, adaga e escudo) usam sozinhas o modelo da comum.
 - **Língua Flamejante** ainda não tem imagem e fica para depois.
@@ -48,3 +48,9 @@ O TripoSG gera **só a forma**, sem cor. O `refinar.py` compara a silhueta da ma
 
 ## Para colocar no jogo
 Copie `pronto/*.glb` para `src/assets/armas3d/` (dentro do repositório, o `refinar.py` já copia) e rode `npm run armas3d` e `npm run build`.
+
+## Polimento
+O `polir.py` (`pip install numpy pillow`) prepara o GLB que o jogo carrega: punho do tamanho da mão, cabo fino, escudo sem a alça solta, superfície lisa, metal com brilho e, nas armas de luz, a lâmina separada no material `lamina`, que o jogo acende. O `refinar.py` já o chama; no Blender sem Pillow, rode `python polir.py <id>` depois. As medidas de cada peça ficam em `polimento.json`. Um arquivo já polido não é polido de novo: para mudar as medidas, refaça a partir do GLB original (os 55 originais estão no commit `5cb3493`).
+
+## Compactação
+O último passo é `node modelos3d/compactar.mjs` (as bibliotecas estão no começo do arquivo): grava `<id>.glb.gz` com Meshopt, WebP e menos triângulos onde não se nota, e apaga o `.glb` solto. Vale para itens, armas próprias e personagens; o que já está compactado é pulado. `npm run armas3d` avisa se algum item ficou sem compactar.

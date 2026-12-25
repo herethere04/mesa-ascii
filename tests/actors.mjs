@@ -94,8 +94,10 @@ export function checkModels(engine,instance,demo) {
     for(const [key,v] of actors) {
       const c=structuredClone(base);
       c.look.body=kinds[+key];
-      c.equipment.mainHand={uid:'l',itemId:'longsword',qty:1};
-      c.equipment.offHand={uid:'e',itemId:'shield',qty:1};
+      // cada par de mãos tem a sua guarda: espada e escudo, besta e adaga, lança, cajado
+      const [main,off]=[['longsword','shield'],['hand_crossbow','dagger'],['spear',null],['quarterstaff',null]][+key%4];
+      c.equipment.mainHand={uid:'l',itemId:main,qty:1};
+      c.equipment.offHand=off&&{uid:'e',itemId:off,qty:1};
       v.fig=engine.buildCreature(c);
       v.motion.lean=v.fig.body.rotation.x;
       v.fig.root.traverse(node=>{if(node.isMesh) meshes.push(node);});

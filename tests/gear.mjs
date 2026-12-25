@@ -13,6 +13,7 @@ export function checkGear(engine,instance,arena) {
   a.inventory=['dagger','greatsword','shield','boots','cloak_protection','ring_protection','ring_fire_res','ration','torch_item'].map(x=>entry(x));
   a.inventory.push(entry('potion_heal','pot',3));
   a.equipment={};
+  a.kind='pc'; // a sintonia do jogador espera o descanso
   a.light='torch';
   a.hp=1;
   a.maxHp=23;

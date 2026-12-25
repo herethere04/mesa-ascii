@@ -118,6 +118,52 @@ export async function checkInput(engine, instance, compare, arena) {
   }, 'escudo no bestiário');
   console.log('Escudo e magias mudam a CA das criaturas do bestiário, sem contar duas vezes o da ficha OK');
 
+  // ---------------------------------------------------------------- sintonia: criaturas do mestre não esperam o descanso
+  compare(() => {
+    const { s, a } = arena(), dmCtx = { isDm: true, playerKey: 'dm' };
+    const act = (intent) => applyIntent(s, intent, dmCtx);
+    const ok = (intent) => { const r = act(intent); assert.ok(r.ok, `${intent.t}: ${r.error}`); };
+    const v = creatureFromTemplate('barovia-Strahd', a.sceneId, a.x + 2, a.y);
+    v.id = 'strahd'; s.creatures[v.id] = v; a.kind = 'pc';
+    const ac = [engine.armorClass(v)];
+    for (const c of [v, a]) {
+      c.inventory.push({ uid: `sol-${c.id}`, itemId: 'sun_blade', qty: 1 }, { uid: `anel-${c.id}`, itemId: 'ring_protection', qty: 1 });
+      ok({ t: 'equip', id: c.id, itemUid: `sol-${c.id}` });
+    }
+    const works = (c) => engine.magicActive(c, c.equipment.mainHand);
+    // o monstro se sintoniza na hora; o jogador espera o descanso
+    assert.deepEqual(v.attuned, [`sol-${v.id}`]);
+    assert.ok(works(v) && !v.attuning);
+    assert.ok(!works(a) && a.attuning.uid === `sol-${a.id}`);
+    ok({ t: 'equip', id: v.id, itemUid: `anel-${v.id}` });
+    ac.push(engine.armorClass(v));
+    assert.equal(ac[1], ac[0] + ITEMS.ring_protection.acBonus, 'o anel já protege');
+    // o limite de 3 e a cópia única valem para todos, e desfazer também é na hora, até em combate
+    v.inventory.push({ uid: 'capa', itemId: 'cloak_protection', qty: 1 }, { uid: 'fogo', itemId: 'ring_fire_res', qty: 1 }, { uid: 'sol2', itemId: 'sun_blade', qty: 1 });
+    const errors = [act({ t: 'attune', id: v.id, itemUid: 'sol2' }).error];
+    ok({ t: 'dm.startCombat', ids: [v.id, a.id] });
+    ok({ t: 'equip', id: v.id, itemUid: 'capa' });
+    assert.equal(v.attuned.length, 3);
+    ok({ t: 'equip', id: v.id, itemUid: 'fogo' });
+    assert.ok(!engine.isAttuned(v, 'fogo'), 'o quarto item fica adormecido');
+    errors.push(act({ t: 'attune', id: v.id, itemUid: 'fogo' }).error);
+    assert.match(errors[1], /já tem 3 itens/);
+    ok({ t: 'unattune', id: v.id, itemUid: 'capa' });
+    ok({ t: 'attune', id: v.id, itemUid: 'fogo' });
+    assert.ok(engine.isAttuned(v, 'fogo') && !engine.isAttuned(v, 'capa') && !v.attuning);
+    ok({ t: 'dm.endCombat' });
+    ok({ t: 'attune', id: a.id, itemUid: `sol-${a.id}` });
+    ok({ t: 'dm.rest', ids: [a.id], kind: 'long' });
+    assert.ok(works(a) && !a.attuning, 'o descanso longo conclui a sintonia do jogador');
+    // mesa salva com o Strahd ainda esperando
+    v.attuned = undefined;
+    v.attuning = { uid: `sol-${v.id}`, start: 0, need: 1 };
+    engine.migrateState(s);
+    assert.ok(!v.attuning && works(v) && works(a));
+    return { ac, errors, attuned: [v.attuned, a.attuned] };
+  }, 'sintonia na hora das criaturas do mestre');
+  console.log('Criaturas do mestre se sintonizam na hora, com o limite de 3; jogadores, no descanso OK');
+
   // ---------------------------------------------------------------- fichas
   const dm = { isDm: true, playerKey: 'dm' };
   const good = migrateSheet({ ...blankSheet(), createdAt: 1 });

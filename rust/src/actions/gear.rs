@@ -72,7 +72,7 @@ fn equip(v: &V, dm: bool, kind: &str) -> V {
             }
             .into();
             if d["attune"] == true && v["attuned"] != true {
-                let why = if v["combat"] == true {
+                let why = if v["combat"] == true && v["instant"] != true {
                     "em combate não dá para sintonizar"
                 } else {
                     text(&v["block"])
@@ -280,7 +280,8 @@ fn decide(v: &V, dm: bool) -> V {
         }
         _ if d.is_null() => fail("Item não encontrado."),
         "attune" | "unattune" => {
-            if combat {
+            // criatura do mestre não precisa do descanso; o resto da regra é igual
+            if combat && v["instant"] != true {
                 return fail("Sintonizar pede um descanso curto: não dá no meio do combate.");
             }
             if v["dead"] == true {
@@ -453,6 +454,16 @@ mod tests {
         assert_eq!(decide(&cp, true)["coins"], 0.07);
         let big = object! {intent:object!{t:"dm.giveItem",qty:10000},exists:true,def:object!{coin:"po",value:1}};
         assert_eq!(decide(&big, true)["error"], "Quantidade inválida (1 a 9999).");
+    }
+    #[test]
+    fn creatures_of_the_master_skip_only_the_rest() {
+        let mut input = object! {intent:object!{t:"attune"},exists:true,owned:true,found:true,name:"Strahd",
+            def:object!{name:"Espada Solar",attune:true},combat:true,instant:true};
+        assert_eq!(decide(&input, true)["start"], "bind");
+        input["block"] = "limite".into();
+        assert_eq!(decide(&input, true)["error"], "limite");
+        input["instant"] = false.into();
+        assert!(decide(&input, true)["error"].as_str().unwrap().contains("descanso curto"));
     }
     #[test]
     fn only_one_copy() {

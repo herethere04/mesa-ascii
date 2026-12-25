@@ -26,7 +26,7 @@ import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt } from './gr
 import { splitDamage } from './dnd/monstros';
 import { rangedField, canSee, lineOfSight, sightRange, LIGHT_SOURCES, lightGrid, lightOptions, SEEN_FULL, visionGrid } from './vision';
 import { SPELL } from './dnd/dados';
-import { abilityScore, activeWorn, attuneBlock, bears, ATTUNE_MS, carried, isAttuned, magicActive } from './sintonia';
+import { abilityScore, activeWorn, attuneBlock, bears, instantAttune, ATTUNE_MS, carried, isAttuned, magicActive } from './sintonia';
 import { DARK_GIFT, DOMAIN_BLOCKED, REVIVAL_SPELLS, touchDice } from './dnd/ravenloft';
 import { boardLevel, checkmateReady, checkmateVictims, checkmateWait, leapCells, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft } from './tabuleiro';
 import {
@@ -1264,6 +1264,11 @@ const inCombat = (s: GameState, id: string) => !!s.combat?.order.some((o) => o.c
 /** Começa (ou desfaz, com `end`) a hora de descanso focada no item. */
 function startAttune(s: GameState, c: Creature, uid: string, end: boolean) {
   const d = item(carried(c).find((x) => x.uid === uid));
+  if (instantAttune(c)) {
+    c.attuned = [...(c.attuned ?? []).filter((u) => u !== uid), ...(end ? [] : [uid])];
+    log(s, 'dm', `${c.name} ${end ? 'desfez a sintonização' : 'se sintonizou'} com ${d?.name ?? 'o item'}.`, { to: 'dm' });
+    return;
+  }
   c.attuning = { uid, start: Date.now(), need: ATTUNE_MS, end: end || undefined };
   log(s, 'system', end
     ? `${c.name} vai desfazer a sintonização com ${d?.name ?? 'o item'} no próximo descanso curto ou longo.`
@@ -2486,7 +2491,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       log(s, 'system', `${c.name} ${d.requiresFreeHands ? `empunhou ${d.name} com as duas mãos` : hand ? `empunhou ${d.name} na mão ${slot === 'mainHand' ? 'direita' : 'esquerda'}` : `equipou ${d.name}`}.`);
       // item que exige sintonização: começa o descanso de sintonização assim que vai para o corpo
       if (d.attune && !isAttuned(c, it.uid)) {
-        const why = inCombat(s, c.id) ? 'em combate não dá para sintonizar' : attuneBlock(c, it);
+        const why = inCombat(s, c.id) && !instantAttune(c) ? 'em combate não dá para sintonizar' : attuneBlock(c, it);
         if (why) events.push({ k: 'toast', to: ctx.playerKey, text: `${d.name}: sem sintonização os poderes mágicos ficam adormecidos (${why.replace(/\.$/, '')}).`, tone: 'info' });
         else startAttune(s, c, it.uid, false);
       }
@@ -2513,7 +2518,7 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const it = carried(c).find((x) => x.uid === intent.itemUid);
       const d = item(it);
       if (!it || !d) return fail('Item não encontrado.');
-      if (inCombat(s, c.id)) return fail('Sintonizar pede um descanso curto: não dá no meio do combate.');
+      if (inCombat(s, c.id) && !instantAttune(c)) return fail('Sintonizar pede um descanso curto: não dá no meio do combate.');
       if (c.dead) return fail(`${c.name} está morto.`);
       if (intent.t === 'attune') {
         const why = attuneBlock(c, it);

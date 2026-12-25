@@ -1,7 +1,7 @@
 import type { Creature, GameState, Intent, ItemInstance, Slot } from '../game/types';
 import type { Ctx, GameEvent, Result } from '../game/engine';
 import { ITEMS, inst, item } from '../game/items';
-import { attuneBlock, carried, isAttuned } from '../game/sintonia';
+import { attuneBlock, carried, instantAttune, isAttuned } from '../game/sintonia';
 import { LIGHT_SOURCES } from '../game/vision';
 import { roll } from '../game/dice';
 import { core, request } from './core';
@@ -90,6 +90,7 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
     torch: !!c?.light && !!LIGHT_SOURCES[c.light]?.item,
     busy: !!att, remaining: att && intent.t === 'attuneDone' ? att.start + att.need - Date.now() : undefined,
     attuned: !!c && !!it && isAttuned(c,it.uid),
+    instant: !!c && instantAttune(c),
     block: c && it && (intent.t === 'attune' || (intent.t === 'equip' && d?.attune)) ? attuneBlock(c,it) : null,
     source: source && { name:source.name, x:source.x, y:source.y, sameScene: !!c && source.sceneId === c.sceneId, kind:box?.kind, locked:box?.locked,
       open:box?.open, gold:source.gold, corpse:!!corpse, dead:corpse?.dead, uids:items.map(i => i.uid) },

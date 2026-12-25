@@ -136,6 +136,30 @@ export function glow(color: THREE.ColorRepresentation, mat: number = MAT.fire, o
   return m;
 }
 
+/**
+ * Metal que emite luz: a peça continua com a textura, o relevo e o reflexo dela, e a luz sai do próprio desenho
+ * (as partes claras brilham mais). `power` é a força, `contrast` o quanto as partes escuras ficam só metal e
+ * `base` a luz que a peça inteira emite.
+ */
+export function radiant(m: THREE.MeshStandardMaterial, color: THREE.ColorRepresentation, power: number, contrast: number, base: number) {
+  const light = { value: new THREE.Color(color) }, dose = { value: new THREE.Vector3(power, contrast, base) }, inner = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    inner(sh, r);
+    sh.uniforms.uLight = light;
+    sh.uniforms.uDose = dose;
+    sh.fragmentShader = 'uniform vec3 uLight, uDose;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      float shine = pow(dot(diffuseColor.rgb, vec3(.3, .55, .15)), uDose.y);
+      vec3 bladeLight = mix(diffuseColor.rgb, uLight, .6) * shine * uDose.x + uLight * uDose.z;
+      diffuseColor.rgb = .6 * pow(diffuseColor.rgb, vec3(1. + .25 * uDose.y)); // o que não brilha fica metal, na cor funda`)
+      // somada depois do `totalEmissiveRadiance *= diffuseColor` das miniaturas
+      .replace('#include <lights_fragment_begin>', 'totalEmissiveRadiance += bladeLight;\n#include <lights_fragment_begin>')
+      .replace('0.06 * totalSpecular', '0.8 * totalSpecular'); // reflexo de metal, que as miniaturas pintadas quase não têm
+  };
+  m.customProgramCacheKey = () => 'metal-aceso';
+  return m;
+}
+
 // ---------------------------------------------------------------- chão
 
 export const TILE_INDEX: Record<string, number> = { ' ': 0, g: 1, d: 2, s: 3, w: 4, b: 5, '#': 6 };

@@ -69,7 +69,7 @@ npm run build      # checagem de tipos + build de produção em dist/
   no inventário; 18 itens do SRD (anéis de proteção/resistência, capas, cintos, amuletos, armas e escudo +1, Língua
   Flamejante). Sintonização pelas regras do Guia do Mestre: fica "aguardando" (⌛) e só conclui no próximo descanso
   curto ou longo dado pelo mestre; combate interrompe; máximo 3; pré-requisito de classe;
-  acaba se o item sair das mãos ou o portador morrer. Antes de sintonizar o item vale como comum (propriedades
+  acaba se o item sair das mãos ou o portador morrer. Criaturas do mestre se sintonizam na hora, com o mesmo limite. Antes de sintonizar o item vale como comum (propriedades
   riscadas no cartão, ícone apagado); depois somam CA, resistências, atributos fixos, bônus e dano extra.
 - HUD do personagem embaixo na moldura desenhada pelo dono (`src/assets/hud/moldura.webp`): abas em placa
   na borda de cima, no máximo duas de cada lado do cristal: Ações e Magias à esquerda, Inventário à direita.
@@ -280,6 +280,8 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-24 | Interface "Ferro e Rubi": molduras, cores e texturas tiradas da arte do HUD, pele separada em `src/tema.css` | Escolha do dono; o HUD desenhado e o resto da interface pareciam de jogos diferentes. |
 | 2026-12-24 | Fontes Alegreya (OFL) e ícones do game-icons.net (CC BY 3.0) guardados no repositório | Não dependem da internet nem das fontes de cada PC. |
 | 2026-12-17 | Miniaturas GLB selecionáveis como parte da aparência | Conserva os cálculos em Rust e usa o mesmo movimento, equipamento e iluminação das figuras do tabuleiro. |
+| 2026-12-25 | Criaturas do mestre se sintonizam na hora, com o mesmo limite de 3 | Escolha do dono: só o tempo de espera não faz sentido para monstro. |
+| 2026-12-25 | Os GLB de item no repositório são os já polidos e compactados; os originais ficam no commit `5cb3493` (personagens e armas solares, em `d588ddf`) | Um arquivo polido não passa de novo pelo polimento: para mudar medidas, parte-se do original. |
 | 2026-12-24 | Modelo de item é achado pelo id do arquivo, com ponta em +Y, frente em +Z e origem no punho; as versões +1 usam o da comum | Dá para entregar aos poucos e sem mexer em código. |
 | 2026-12-24 | A CA da ficha do bestiário já inclui o escudo da ficha; trocar o escudo muda só a diferença. Armadura equipada continua sem mudar a CA dela | Não conta duas vezes; a armadura natural ou vestida já está no número da ficha. |
 
@@ -292,6 +294,22 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Saída do Rust com tamanho próprio usa `reply()`** — quem grava na área de troca sem o JS ter reservado antes não pode supor o tamanho: um estouro derruba o núcleo inteiro.
 
 ## Diário
+
+### 2026-12-25: modelos 3D dos itens polidos, guarda de verdade e rosto do Strahd
+- **55 modelos de item polidos** (`modelos3d/polir.py`, medidas em `polimento.json`): superfície lisa, laterais sem riscos, metal com brilho,
+  cabos na grossura da mão. Punhos da Espada Solar e do Punhal bem menores, com a lâmina do mesmo tamanho.
+- **Guarda** (`guard` em `strike.rs`, espelho em `hold.ts`): cabo em pé, lâmina para a frente e o fio na direção do golpe. As mãos das
+  miniaturas de Baróvia se fecham no cabo (`fist.ts`). O escudo encosta no antebraço e fica em pé, virado para o inimigo; de quem cai, fica no chão.
+- **Armas que brilham** (`radiant` em `materials.ts`): Espada Solar, Lâmina de Brasa, Lâmina do Cruzado e Fêmur da Santa Mártir mantêm a textura do
+  modelo, e a luz sai do próprio desenho: as partes claras acendem, as escuras ficam metal. Força de cada uma em `BLADE_GLOW` (`builders.ts`).
+- **Sintonia sem espera para as criaturas do mestre**: monstros e NPCs se sintonizam na hora, até em combate (o Strahd ficava preso esperando
+  o descanso com a Espada Solar). Limite de 3, cópia única e pré-requisitos continuam iguais. Mesas salvas concluem a espera ao abrir.
+  O menu de descanso ganhou o descanso curto só para o escolhido.
+- **Rosto do Strahd** com relevo de verdade (testa, nariz, lábios, queixo e maxilar): de lado era plano.
+- Casacos do Izek e do Urwin sem o braço que ficava pintado no tecido.
+- **Modelos 3D compactados** (`modelos3d/compactar.mjs`): itens, armas próprias e as seis miniaturas dos jogadores, de 72 MB para 18 MB, sem diferença
+  visível. Peças do mesmo material juntas (a guitarra tinha 504), menos triângulos, texturas até 2048 px em WebP, Meshopt e gzip.
+- Testes: sintonia de jogadores e de criaturas do mestre, e a guarda igual no TS e no Rust com espada e escudo, besta e adaga, lança e cajado.
 
 ### 2026-12-24: arma e escudo trocados em combate e caminho para os modelos 3D dos itens
 - **Arma equipada vira ataque na hora**, também nas criaturas do bestiário: o Strahd equipava uma espada no meio do combate e
@@ -1157,7 +1175,6 @@ transmite o novo `GameState` → todos re-renderizam.
 - Mestre do Tabuleiro, mordida, Forma do Pavor e Golpe Sombrio pela barra de ações numa partida real.
 
 ## Próximos passos
-- [ ] Passar as seis miniaturas dos jogadores (`src/assets/characters`, 35 MB com gzip) pelo mesmo caminho das de Baróvia (Meshopt e WebP).
 - [ ] Continuar a divisão de `engine.ts`: magias (`castSpell`) e inventário são os próximos blocos grandes.
 - [ ] Janela de roubo lista os itens de qualquer alvo a qualquer distância: decidir se limita ao alcance da mão.
 - [ ] Só em texto: Explorador de Cavernas, Mente Afiada, Poliglota, Combatente Montado, Conjurador de Ritual, Sorrateiro,
@@ -1215,7 +1232,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.
 - [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).
-- [ ] Modelos dos itens de mão: fazer no Tripo + Blender pelo pedido de `modelos3d/PROMPT.md` (55 itens de uma vez) e pôr em
-      `src/assets/armas3d/`. Falta a imagem da Língua Flamejante. Depois, um objeto de cenário.
+- [ ] Falta a imagem (e o modelo) da Língua Flamejante. Depois, um objeto de cenário pelo mesmo caminho.
+- [ ] Conferir numa placa de vídeo de verdade o brilho das lâminas mágicas.
 - [ ] Os PNGs originais dos ícones (1024 px ou mais) não têm mais branch: `icones-originais` foi apagado e o último commit é `9a42e98`,
       que o GitHub pode descartar. Guardar uma cópia fora do repositório.

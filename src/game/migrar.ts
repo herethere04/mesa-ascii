@@ -1,6 +1,7 @@
 import { core, request } from '../rust/core';
 import type { Creature, GameState } from './types';
 import { item } from './items';
+import { attuneBlock, carried, instantAttune } from './sintonia';
 import { DND_CLASS, RACE } from './dnd/dados';
 import { MC_PROFS } from './dnd/ficha';
 import { statCasting } from './dnd/bloco';
@@ -26,6 +27,15 @@ export function migrateState(g: GameState) {
   // o crítico em dobro era o padrão antigo ('doubleDice'); agora o padrão é máximo + rolagem
   // e o dobro virou regra da casa com outro nome, para não confundir com a escolha antiga
   if (g.rules && (g.rules.crit as string) === 'doubleDice') g.rules.crit = 'maxPlusRoll';
+  // criaturas do mestre não esperam mais o descanso: conclui a sintonia que estava pendente
+  for (const c of Object.values(g.creatures)) {
+    const wait = c.attuning;
+    if (!wait || !instantAttune(c)) continue;
+    delete c.attuning;
+    const it = carried(c).find((x) => x.uid === wait.uid);
+    if (wait.end) c.attuned = c.attuned?.filter((u) => u !== wait.uid);
+    else if (it && !attuneBlock(c, it)) c.attuned = [...(c.attuned ?? []), it.uid];
+  }
   // conjuradores do bestiário postos na mesa antes de o jogo ler as magias do bloco
   for (const c of Object.values(g.creatures)) if (c.stat && !c.form && !c.spellcasting) Object.assign(c, statCasting(c.stat));
   if (core?.persistence) {

@@ -35,3 +35,4 @@ export { blankSheet, levelChoices, sheetToCreature, syncSheet } from '../src/gam
 export { creatureFromTemplate } from '../src/game/templates';
 export { ITEMS } from '../src/game/items';
 export { BAROVIA } from '../src/game/visuals';
+export { isAttuned, magicActive } from '../src/game/sintonia';

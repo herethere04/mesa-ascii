@@ -8,7 +8,7 @@ import { attackOptions } from '../game/engine';
 import { fmtMod } from '../game/dice';
 import type { Creature, ItemDef, ItemInstance, Rules, Slot } from '../game/types';
 import { ABILITY_LABEL } from '../game/templates';
-import { attuneBlock, attuneState, MAGIC_SLOTS, magicActive, MAX_ATTUNED } from '../game/sintonia';
+import { attuneBlock, attuneState, instantAttune, MAGIC_SLOTS, magicActive, MAX_ATTUNED } from '../game/sintonia';
 import { useFigurePortrait } from './useFigurePortrait';
 import { Coin, ItemIcon } from './icones';
 import { canBearAspect, capacity, carriedKg, fmtKg, gridSize, KG, LOAD_LABEL, loadOf } from '../game/carga';
@@ -350,9 +350,9 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
             {show.d.attune && (() => {
               const st = attuneState(c, show.it);
               if (st === 'attuning' || st === 'ending') return <button onClick={() => send({ t: 'attuneCancel', id: c.id })}>Parar</button>;
-              if (st === 'attuned') return <button onClick={() => send({ t: 'unattune', id: c.id, itemUid: show.it.uid })} title="Outro descanso curto focado no item">Desfazer sintonização</button>;
+              if (st === 'attuned') return <button onClick={() => send({ t: 'unattune', id: c.id, itemUid: show.it.uid })} title={instantAttune(c) ? 'Na hora' : 'Outro descanso curto focado no item'}>Desfazer sintonização</button>;
               const why = attuneBlock(c, show.it);
-              return <button className="att" disabled={!!why} title={why ?? 'Descanso curto (1 hora) em contato com o item'} onClick={() => send({ t: 'attune', id: c.id, itemUid: show.it.uid })}>✦ Sintonizar</button>;
+              return <button className="att" disabled={!!why} title={why ?? (instantAttune(c) ? 'Na hora' : 'Descanso curto (1 hora) em contato com o item')} onClick={() => send({ t: 'attune', id: c.id, itemUid: show.it.uid })}>✦ Sintonizar</button>;
             })()}
             <CloseBtn onClick={() => setSel(null)} />
           </div>
@@ -459,7 +459,7 @@ function AttuneBar({ c }: { c: Creature }) {
   const n = c.attuned?.length ?? 0;
   const d = c.attuning ? item([...c.inventory, ...Object.values(c.equipment)].find((x) => x?.uid === c.attuning!.uid)) : undefined;
   return (
-    <div className="w3-attbar" title={`Sintonia: ${n} de ${MAX_ATTUNED} itens mágicos. Sintonizar é um descanso curto com o item: conclui quando o mestre der um descanso curto ou longo.`}>
+    <div className="w3-attbar" title={`Sintonia: ${n} de ${MAX_ATTUNED} itens mágicos. ${instantAttune(c) ? 'Criatura do mestre: sintoniza na hora.' : 'Sintonizar é um descanso curto com o item: conclui quando o mestre der um descanso curto ou longo.'}`}>
       <span className="w3-attpips">{Array.from({ length: MAX_ATTUNED }, (_, i) => <i key={i} className={i < n ? 'on' : ''}>◆</i>)}</span>
       <span className="w3-attl">Sintonia {n}/{MAX_ATTUNED}</span>
       {d && (
@@ -508,9 +508,9 @@ function AttuneInfo({ c, d, it }: { c: Creature; d: ItemDef; it: ItemInstance })
       )}
       {st === 'idle' && <div className="w3-attst off">Não sintonizado: funciona só como item comum.</div>}
       <ul className="w3-attrules">
-        <li>Sintonizar é um descanso curto (1 hora) em contato com o item: conclui quando o mestre der um descanso curto ou longo. O combate interrompe e tem de recomeçar.</li>
+        <li>{instantAttune(c) ? 'Criatura do mestre: sintoniza na hora, sem descanso.' : 'Sintonizar é um descanso curto (1 hora) em contato com o item: conclui quando o mestre der um descanso curto ou longo. O combate interrompe e tem de recomeçar.'}</li>
         <li>No máximo {MAX_ATTUNED} itens sintonizados ({c.attuned?.length ?? 0} agora) e só uma cópia de cada.</li>
-        <li>Acaba se o item sair das mãos do portador ou se ele morrer; desfazer de propósito é outro descanso curto.</li>
+        <li>Acaba se o item sair das mãos do portador ou se ele morrer; desfazer de propósito é {instantAttune(c) ? 'na hora' : 'outro descanso curto'}.</li>
       </ul>
     </div>
   );

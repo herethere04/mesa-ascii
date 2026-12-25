@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import type { Figure } from './builders';
 import { core, numbers } from '../rust/core';
 import { animateFigure, applyPose, type Motion } from './motion';
+import { guardPose } from './hold';
 import { holdColossalSword } from './twoHandGrip';
 
 export interface AnimatedView {
@@ -94,6 +95,9 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
     data[i+18] = motion.lean;
     data[i+19] = motion.seed;
     data[i+45] = fig.splay ?? 0.1; // abertura dos braços (ARM0_Z em strike.rs)
+    // o que as mãos seguram (`guard` em strike.rs)
+    data[i+47] = fig.hold?.right ?? 0;
+    data[i+48] = fig.hold?.left ?? 0;
     data[i+38] = v.strike?.handle ?? 0;
     data[i+39] = v.strike?.age ?? 0;
     data[i+40] = v.react?.handle ?? 0;
@@ -131,7 +135,7 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
       if (!fig.dead) applyExtra(fig, out, i+42);
       v.stun = out[i+50];
       if (!out[i+51]) v.posed = false;
-    }
+    } else if (fig.hold?.right && !fig.dead) fig.hands[1].rotation.x = out[i+47];
     if (!fig.dead) holdColossalSword(fig, !!v.strike, v.inCombat, v.motion.weight);
     if (fig.staffHand && !fig.dead) keepStaff(fig, v.lunge, v.cast ?? 0);
     fig.root.position.set(out[i+36], lift * fig.root.scale.x + dip, out[i+37]);
@@ -207,6 +211,7 @@ function advanceSingle(v: AnimatedView, dt: number, t: number) {
     fig.root.rotation.y = cur;
   }
   const lift=animateFigure(fig,v.motion,dt,t,distance,v.lunge,v.cast??0,v.shake);
+  if (fig.hold && !fig.dead) guardPose(fig, v.lunge, v.cast);
   if (!fig.dead) holdColossalSword(fig, v.lunge > 0, v.inCombat, v.motion.weight);
   if (fig.staffHand && !fig.dead) keepStaff(fig, v.lunge, v.cast ?? 0);
   const rise = fig.beast && !fig.dead ? poseBeast(v, t) : 0;

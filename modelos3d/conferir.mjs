@@ -65,7 +65,7 @@ export function checkItem(bytes, item) {
   }
   if (!json.images?.length) bad.push('sem textura');
   if (bytes.length > 1.5e6) bad.push(`${(bytes.length / 1e6).toFixed(1)} MB (máximo 1,5)`);
-  return { bad, tris, tall, kb: Math.round(bytes.length / 1024) };
+  return { bad, tris, tall, kb: Math.round(bytes.length / 1024), light: !!json.extensionsUsed?.includes('EXT_meshopt_compression') };
 }
 
 export function checkAll() {
@@ -74,9 +74,9 @@ export function checkAll() {
     const id = f.replace(/\.glb(\.gz)?$/, ''), item = ITEMS3D.find((x) => x.id === id);
     if (!item) { errors.push(`${f}: esse id não está em itens.json`); continue; }
     done.add(id);
-    const { bad, tris, tall, kb } = checkItem(readFileSync(new URL(f, dir)), item);
+    const { bad, tris, tall, kb, light } = checkItem(readFileSync(new URL(f, dir)), item);
     if (bad.length) errors.push(`${f}: ${bad.join('; ')}`);
-    else lines.push(`ok  ${id}: ${tris} triângulos, altura ${tall.toFixed(2)}, ${kb} KB`);
+    else lines.push(`ok  ${id}: ${tris} triângulos, altura ${tall.toFixed(2)}, ${kb} KB${light ? '' : ' (falta compactar: node modelos3d/compactar.mjs)'}`);
   }
   return { lines, errors, missing: ITEMS3D.filter((x) => !done.has(x.id)).map((x) => x.id) };
 }

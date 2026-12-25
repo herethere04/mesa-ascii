@@ -45,7 +45,8 @@ function solarProp(scene: THREE.Group, name: string, height: number) {
     batches.set(key, parts);
   });
   const combined = new THREE.Group();
-  for (const parts of batches.values()) {
+  // arquivo já compactado: uma malha por material, com as posições em 16 bits
+  if ([...batches.values()].some((parts) => parts.length > 1)) for (const parts of batches.values()) {
     const geometry = mergeGeometries(parts.map(part => part.geometry.clone().applyMatrix4(part.matrixWorld)));
     if (!geometry) break;
     combined.add(new THREE.Mesh(geometry, parts[0].material));

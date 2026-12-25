@@ -279,6 +279,11 @@ def refinar(item_id):
                               export_image_format='WEBP', export_image_quality=88, export_draco_mesh_compression_enable=False)
     if os.path.isdir(JOGO):
         shutil.copy(destino, os.path.join(JOGO, item_id + '.glb'))
+        try:
+            from polir import polir
+            polir(item_id)
+        except ImportError:  # o Python do Blender não traz o Pillow
+            print(f'-- falta polir: python polir.py {item_id}')
     previa(item, peca)
     print(f'OK {item_id}: {antes} -> {len(peca.data.polygons)} triângulos, {os.path.getsize(destino) // 1024} KB' + ('' if semelhanca is None else f', semelhança {semelhanca:.0%}' + ('  <- CONFERIR' if semelhanca < 0.75 else '')))
 

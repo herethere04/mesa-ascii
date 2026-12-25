@@ -880,6 +880,39 @@ pub const POSE_LEN: usize = 38;
 /// Abertura de repouso dos braços (`arm.rotation.z` em builders.ts).
 const SPLAY: f64 = 0.1;
 
+/// Cotovelo de quem segura arma ou luz, giro do antebraço que põe o escudo na frente do corpo e
+/// limite do pulso (rad).
+const GUARD_ELBOW: f64 = -1.05;
+const SHIELD_ARM: f64 = -0.45;
+const SHIELD_ELBOW: f64 = -0.9;
+const SHIELD_TURN: f64 = -0.85;
+const WRIST: f64 = 0.5;
+
+/// Guarda: quem segura algo dobra o cotovelo, deixa o cabo em pé no punho e a lâmina na direção do
+/// inimigo. `right` e `left` são a soma pedida para braço + cotovelo + pulso (negativa; 0 = mão vazia;
+/// `left` positivo = escudo). A corrida só balança um pouco os braços ocupados; no golpe genérico e na
+/// magia a pose original volta. Espelhada em `src/render/hold.ts`.
+fn guard(pose: &mut [f64], right: f64, left: f64, lunge: f64, cast: f64) {
+    let act = (PI * lunge.clamp(0., 1.)).sin().max((cast * 4.5).clamp(0., 1.));
+    if right < 0. {
+        let arm = mix(pose[17] * 0.35 + 0.1, pose[17], act);
+        let elbow = mix(GUARD_ELBOW + pose[18] * 0.25, pose[18], act);
+        pose[17] = arm;
+        pose[18] = elbow;
+        pose[HAND_X] = (right - arm - elbow).clamp(-WRIST, WRIST) * (1. - act);
+    }
+    if left != 0. {
+        let shield = left > 0.;
+        let act = act * 0.4;
+        let bend = if shield { SHIELD_ELBOW } else { GUARD_ELBOW };
+        pose[12] = mix(pose[12] * 0.3 + if shield { SHIELD_ARM } else { 0.1 }, pose[12], act);
+        pose[13] = mix(bend + pose[13] * 0.2, pose[13], act);
+        if shield {
+            pose[14] = mix(SHIELD_TURN, pose[14], act);
+        }
+    }
+}
+
 /// Aplica golpe e reação na pose de uma criatura (chamado por `animate_scene` depois da pose de
 /// respiração/corrida). `state` são os 16 números do começo da linha.
 pub fn apply(state: &mut [f64], pose: &mut [f64], dt: f64) {
@@ -898,7 +931,11 @@ pub fn apply(state: &mut [f64], pose: &mut [f64], dt: f64) {
     };
     pose[ARM0_Z] = splay;
     pose[ARM1_Z] = -splay;
+    let (right, left) = (pose[HAND_X], pose[HAND_X + 1]);
     pose[HAND_X..HAND_X + 3].fill(0.);
+    if human && !dead {
+        guard(pose, right, left, state[8], state[9]);
+    }
     pose[STUN] = 0.;
     pose[FLAG] = 0.;
     if dead {
@@ -932,7 +969,7 @@ pub fn apply(state: &mut [f64], pose: &mut [f64], dt: f64) {
                 pose[19] = a1[1];
                 pose[ARM1_Z] = a1[2];
                 pose[18] = mix(pose[18], j.elbow[0], w);
-                let h = blend([0.; 3], j.hand, w);
+                let h = blend([pose[HAND_X], 0., 0.], j.hand, w);
                 pose[HAND_X..HAND_X + 3].copy_from_slice(&h);
                 let a0 = blend([pose[12], pose[14], splay], j.arm[1], w);
                 pose[12] = a0[0];

@@ -10,6 +10,7 @@ import {
 } from './engine';
 import { inst, ITEMS, newUid } from './items';
 import { creatureFromTemplate, saveBonus } from './templates';
+import { attuneWorn } from './sintonia';
 import { rest } from './usarPoder';
 
 // Pedidos do mestre: cena, criaturas, combate, terrores e descanso. `applyIntent` já conferiu que quem pede é o mestre.
@@ -80,6 +81,7 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
       const sceneId = intent.sceneId ?? s.activeSceneId;
       const c = intent.monster ? monsterToCreature(intent.monster, sceneId, intent.x, intent.y) : creatureFromTemplate(intent.templateId, sceneId, intent.x, intent.y);
       s.creatures[c.id] = c;
+      attuneWorn(c);
       log(s, 'dm', `${c.name} (${c.className}) apareceu.`, { to: 'dm' });
       return { ok: true, events };
     }
@@ -117,6 +119,7 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
       if (!Number.isInteger(q) || q < 1 || q > 99) return fail('Quantidade inválida (1 a 99).');
       const stack = STACKABLE.includes(ITEMS[intent.itemId].type);
       for (let k = 0; k < (stack ? 1 : q); k++) addToInventory(c, inst(intent.itemId, stack ? q : 1));
+      attuneWorn(c);
       log(s, 'system', `${c.name} recebeu ${q > 1 ? `${q} × ` : ''}${ITEMS[intent.itemId].name}.`);
       return { ok: true, events };
     }

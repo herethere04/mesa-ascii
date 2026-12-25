@@ -13,6 +13,9 @@ import { ITEMS } from './items';
 //
 // No jogo não há relógio: sintonizar deixa o item "aguardando descanso", e o descanso curto ou longo
 // que o mestre dá conclui a sintonização (ou o desfazer) de quem estiver nesse estado.
+//
+// Só o tempo muda para as criaturas do mestre: monstros e NPCs se sintonizam na hora, até em combate, com o
+// mesmo limite de 3, uma cópia de cada item e os pré-requisitos.
 
 export const MAX_ATTUNED = 3;
 /** Minutos de jogo de um descanso curto. */
@@ -25,6 +28,16 @@ export const ATTUNE_MS = ATTUNE_MINUTES * MS_PER_MINUTE;
 export const MAGIC_SLOTS: Slot[] = ['ring1', 'ring2', 'cloak', 'belt'];
 
 export const isAttuned = (c: Creature, uid: string) => !!c.attuned?.includes(uid);
+
+/** Criaturas do mestre se sintonizam sem esperar o descanso. */
+export const instantAttune = (c: Creature) => c.kind !== 'pc';
+
+/** Sintoniza na hora com o que a criatura do mestre já veste (ou leva, se o item não se veste), até o limite. */
+export function attuneWorn(c: Creature) {
+  if (!instantAttune(c)) return;
+  for (const it of [...Object.values(c.equipment), ...c.inventory.filter((x) => !ITEMS[x.itemId]?.slot)])
+    if (it && !attuneBlock(c, it)) c.attuned = [...(c.attuned ?? []), it.uid];
+}
 
 /** O item já mostra os poderes mágicos para esta criatura (não exige sintonização ou já está sintonizado). */
 export function magicActive(c: Creature, it?: ItemInstance | null): boolean {
