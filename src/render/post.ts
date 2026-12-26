@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { INSIDE_GLSL, insideU } from './dentro';
 
 // Acabamento da imagem 3D (substitui o antigo passe ASCII):
 //  1. brilho (bloom): separa o que passa do branco (fogo, magia, olhos) e borra em duas escalas
@@ -85,6 +86,8 @@ export class PostFX {
       uniform vec3 uLightDir;
       uniform sampler2D tWeather;
       vec3 at(vec2 uv) {
+        // em meia resolução o ponto cai na divisa de dois pixels: sem ir ao centro de um deles, saem riscos no chão
+        vec2 size = vec2(textureSize(tDepth, 0)); uv = (min(floor(uv * size + 0.01), size - 1.) + 0.5) / size;
         float z = texture(tDepth, uv).r;
         vec4 p = uInvVP * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
         return p.xyz / p.w;
@@ -146,6 +149,8 @@ export class PostFX {
       uniform sampler2D tColor, tInfo, tDepth, tVis, tBloomA, tBloomB;
       uniform vec2 uRes, uMapSize;
       uniform sampler2D tField, tWeather;
+      ${INSIDE_GLSL}
+      float home; // 1 = cômodo à mostra: sem névoa nem facho de sol
       uniform vec3 uSun;
       uniform float uShafts;
       uniform float uTime, uRain, uGrid, uExposure, uVisMode, uBloom, uFlash, uDusk, uMist, uMistH;
@@ -171,7 +176,7 @@ export class PostFX {
         float dens = uMist * (0.06 + 1.3 * wisps * wisps);
         float a = 1.0 - exp(-dist * below * dens);
         vec3 mc = uMistColor + glow * 0.5;
-        return mix(c, mc, clamp(a, 0.0, 0.6));
+        return mix(c, mc, clamp(a, 0.0, 0.6) * (1.0 - home));
       }
 
       vec3 aces(vec3 c){ c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return clamp(c, 0.0, 1.0); }
@@ -256,6 +261,7 @@ export class PostFX {
       void main(){
         vec4 ri = texture(tInfo, vUv);
         vec4 wp = worldAt(vUv);
+        home = wp.w < 0.5 ? 0. : insideAt(wp.xyz + normalize(uCamPos - wp.xyz) * .08).y;
         vec3 hdr = texture(tColor, vUv).rgb * uExposure * (1.0 + uFlash * 2.5);
         vec3 glow = texture(tBloomA, vUv).rgb * 0.55 + texture(tBloomB, vUv).rgb * 0.85;
         if (wp.w > 0.5) {
@@ -277,7 +283,7 @@ export class PostFX {
           field /= weights;
           hdr *= mix(field.r, 1., smoothstep(0.5,1.2,max(hdr.r,max(hdr.g,hdr.b))));
           hdr += vec3(1.,0.38,0.095) * field.b * (0.16+0.16*uMist);
-          hdr += uSun * uShafts * field.g * (0.38 + 0.62 * smoothstep(3., 18., dist));
+          hdr += uSun * uShafts * (1. - home) * field.g * (0.38 + 0.62 * smoothstep(3., 18., dist));
         }
         hdr += glow * uBloom;
         vec3 rc = aces(hdr);
@@ -354,6 +360,7 @@ export class PostFX {
       tWeather: { value: null },
       uLightDir: { value: new THREE.Vector3() },
       uSun: { value: new THREE.Color() },
+      ...insideU,
       uShafts: { value: 0 },
       tDepth: { value: src.depthTexture },
       tVis: { value: null },

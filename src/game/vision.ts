@@ -3,6 +3,7 @@ import type { Creature, Effect, GameState, SceneData, TileCode } from './types';
 import { activeWorn } from './sintonia';
 import { dist, isOpaqueTile, tileAt, tileGrids } from './grid';
 import { townIndex, townOf } from './mapas';
+import { isLit, lightsKey, townLamps } from './luzes';
 import { sightScene, solidCells, veilAt, zoneLights } from './zonas';
 
 // Luz e visão (Livro do Jogador, cap. 8 "Luz e Visão"):
@@ -154,7 +155,7 @@ export function lightsIn(state: GameState, sceneId: string): { x: number; y: num
   if (!sc) return out;
   for (const p of sc.props) {
     const l = PROP_LIGHT[p.kind];
-    if (l) out.push({ x: p.x, y: p.y, ...l });
+    if (l && isLit(sc, p.y * sc.w + p.x)) out.push({ x: p.x, y: p.y, ...l });
   }
   for (const c of Object.values(state.creatures)) {
     if (c.sceneId !== sceneId || c.dead) continue;
@@ -199,14 +200,14 @@ function shine(sc: SceneData, g: Uint8Array, l: { x: number; y: number; bright: 
   });
 }
 
-let still: { tiles: string; ambient: LightLevel; grid: Uint8Array } | null = null;
+let still: { tiles: string; lit: string; ambient: LightLevel; grid: Uint8Array } | null = null;
 /** Luz parada da cidade: a do céu (porões escuros, sótãos na penumbra) mais lampiões, lareiras e velas. */
 function townLight(sc: SceneData): Uint8Array {
-  const ambient = ambientLight(sc);
-  if (still?.tiles !== sc.tiles || still.ambient !== ambient) {
-    const { cap, lamps } = townIndex(townOf(sc)!), grid = cap.map((c) => Math.min(c, ambient));
-    for (const l of lamps) if (grid[l.y * sc.w + l.x] < BRIGHT) shine(sc, grid, { ...l, bright: 20, dim: 20 });
-    still = { tiles: sc.tiles, ambient, grid };
+  const ambient = ambientLight(sc), lit = lightsKey(sc);
+  if (still?.tiles !== sc.tiles || still.ambient !== ambient || still.lit !== lit) {
+    const { cap } = townIndex(townOf(sc)!), grid = cap.map((c) => Math.min(c, ambient));
+    for (const l of townLamps(sc)) if (grid[l.y * sc.w + l.x] < BRIGHT) shine(sc, grid, l);
+    still = { tiles: sc.tiles, lit, ambient, grid };
   }
   return still.grid.slice();
 }

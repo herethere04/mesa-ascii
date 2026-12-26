@@ -1,8 +1,8 @@
 import type { TownItem } from '../../rust/town';
 import { GLASS, roll } from './facade';
-import { barrel, CLOTHS, crate, OAK, plain, sack, STRAW, wood } from './kit';
+import { barrel, CLOTHS, crate, OAK, plain, sack, standard, STRAW, SUN_GOLD, sunOn, wood } from './kit';
 import { outdoor } from './outdoor';
-import { FACE, FLAG, type Mesher, type RGB, shade, type Skin, TEX, type V3 } from './mesh';
+import { FACE, FLAG, type Mesher, shade, type Skin, TEX, type V3 } from './mesh';
 
 // Móveis e objetos da cidade. Cada um é montado de frente para +z, com o centro na origem;
 // `W` é a largura (de lado a lado) e `D` a profundidade, em quadrados.
@@ -11,7 +11,10 @@ const DARK = wood(0.62), GREY = wood(1, [0.85, 0.82, 0.8]);
 const IRON = plain(0.05, 0.05, 0.055), BRASS = plain(0.42, 0.28, 0.09), WAX = plain(0.75, 0.68, 0.5), FLAME = plain(1, 0.62, 0.2, 1), EMBER = plain(1, 0.28, 0.05, 0.9);
 const LINEN = plain(0.36, 0.33, 0.27), ROCK: Skin = { t: TEX.stone, c: [0.8, 0.78, 0.76] }, ASHLAR: Skin = { t: TEX.ashlar, f: FLAG.fine, c: [0.95, 0.93, 0.92] }, MARBLE = plain(0.34, 0.33, 0.31), SOIL = plain(0.05, 0.035, 0.022);
 
-const candle = (m: Mesher, x: number, y: number, z: number, h = 0.14) => { m.cyl(x, z, y, y + h, 0.028, 0.026, 6, WAX); m.cyl(x, z, y + h, y + h + 0.075, 0.018, 0, 5, FLAME, { top: null }); };
+/** O sol dos altares reluz de leve. */
+const SUN_ALTAR = Object.fromEntries(Object.entries(SUN_GOLD).map(([k, s]) => [k, { ...s, e: k === 'line' ? 0 : 0.12 }])) as typeof SUN_GOLD;
+
+const candle = (m: Mesher, x: number, y: number, z: number, h = 0.14) => { m.cyl(x, z, y, y + h, 0.028, 0.026, 6, WAX); if (!m.unlit) m.cyl(x, z, y + h, y + h + 0.075, 0.018, 0, 5, FLAME, { top: null }); };
 const legs = (m: Mesher, x: number, z: number, h: number, s: Skin, w = 0.08) => { for (const a of [-x, x]) for (const b of [-z, z]) m.box(a - w / 2, 0, b - w / 2, a + w / 2, h, b + w / 2, s, 1, 'bt'); };
 const chair = (m: Mesher, x: number, z: number, rot: number, s = OAK) => {
   const c = Math.cos(rot), n = Math.sin(rot), q = (a: number, b: number): [number, number] => [x + a * c + b * n, z - a * n + b * c];
@@ -39,6 +42,18 @@ const wheel = (m: Mesher, x: number, y: number, z: number, r: number, s: Skin) =
   m.bar([x - 0.08, y, z], [x + 0.08, y, z], 0.13, 0.13, shade(s, 0.7));
 };
 const column = (m: Mesher, x: number, z: number, h: number, r: number, s: Skin) => { m.face = FACE.inner; m.box(x - r * 1.5, 0, z - r * 1.5, x + r * 1.5, 0.22, z + r * 1.5, shade(s, 0.9)); m.cyl(x, z, 0.22, h, r, r, 10, s, { top: shade(s, 0.5) }); m.face = FACE.fixed; };
+/** Pilar da nave: feixe de colunetas com capitel folhado e o estandarte virado para o corredor. */
+function pillar(m: Mesher, gx: number, near: boolean) {
+  const s = shade(ASHLAR, 1.1), T: Skin = { t: TEX.plain, c: [0.3, 0.285, 0.26] }, H = 2.75, n = near ? 8 : 4;
+  m.cyl(0, 0, 0, 0.16, 0.46, 0.46, 8, shade(s, 0.85), { turn: Math.PI / 8, smooth: false }); m.cyl(0, 0, 0.16, 0.3, 0.41, 0.34, 8, T, { turn: Math.PI / 8, smooth: false });
+  m.cyl(0, 0, 0.3, H, 0.24, 0.24, 8, s, { turn: Math.PI / 8, top: null });
+  for (let i = 0; i < n; i++) { const a = i / n * 6.2832, x = Math.sin(a), z = Math.cos(a), r = i % 2 && near ? 0.05 : 0.075; m.cyl(x * 0.25, z * 0.25, 0.3, H, r, r, near ? 6 : 4, s, { top: null, smooth: true }); if (near) m.blob(x * 0.33, H + 0.08, z * 0.33, 0.085, 0.1, 0.085, T, 5, 3); }
+  m.cyl(0, 0, 1.42, 1.5, 0.345, 0.345, near ? 12 : 8, T); m.cyl(0, 0, H - 0.06, H + 0.02, 0.35, 0.35, near ? 12 : 8, T); m.cyl(0, 0, H + 0.02, H + 0.2, 0.3, 0.44, 8, T, { turn: Math.PI / 8 }); m.cyl(0, 0, H + 0.2, H + 0.28, 0.48, 0.48, 8, shade(T, 1.15), { turn: Math.PI / 8, smooth: false });
+  m.cyl(0, 0, H + 0.28, H + 0.44, 0.4, 0.3, 8, s, { turn: Math.PI / 8, smooth: false }); // assento da abóbada, que fica de fora do corte
+  const e = gx % 2 ? 1 : -1, X = e * 0.37; // colunas a oeste do corredor (x ímpar no mundo) olham para leste
+  m.bar([X, 2.5, -0.36], [X, 2.5, 0.36], 0.045, 0.045, BRASS, false);
+  standard(m, (u, v, o) => [X + e * (0.02 + o), 2.5 + v, -u * e], 0.3, 1.2, near, 0.02);
+}
 const cross = (m: Mesher, x: number, z: number, y: number, h: number, s: Skin) => { m.box(x - 0.05, y, z - 0.04, x + 0.05, y + h, z + 0.04, s); m.box(x - h * 0.3, y + h * 0.58, z - 0.04, x + h * 0.3, y + h * 0.58 + 0.1, z + 0.04, s, 0, ''); };
 
 /** Luz que o objeto dá: cor, altura e alcance em quadrados. */
@@ -47,7 +62,7 @@ export const LAMPS: Record<number, { y: number; color: string; power: number; ra
   63: { y: 1.1, color: '#ff8b3d', power: 20, range: 14 },
 };
 /** Objetos que ficam em cima do piso, sem altura: não viram obstáculo nem têm frente. */
-export const FLAT = new Set([14, 42, 52, 55, 57, 59]);
+export const FLAT = new Set([14, 42, 52, 57, 59]);
 
 /** Desenha um objeto. `back`: encostado numa parede atrás dele. `h`: altura do teto. */
 export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, near: boolean, back = 0, h = 1.8) {
@@ -88,7 +103,7 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
       m.box(-w, 0, -0.45, w, 0.12, 0.42, s); for (const a of [-w, w - 0.17]) m.box(a, 0.12, -0.45, a + 0.17, 0.95, 0.24, s); m.box(-w + 0.1, 0.12, -0.45, w - 0.1, 0.95, -0.34, plain(0.03, 0.025, 0.02));
       m.box(-w - 0.06, 0.95, -0.46, w + 0.06, 1.07, 0.32, DARK, 0, ''); m.box(-w * 0.8, 1.07, -0.45, w * 0.8, Math.min(h, 1.75), 0.12, s);
       for (const a of [-0.14, 0, 0.13]) m.bar([a - 0.12, 0.17, -0.16], [a + 0.1, 0.2, 0.08], 0.09, 0.09, wood(0.35));
-      m.blob(0, 0.17, -0.05, 0.2, 0.05, 0.14, EMBER, 8, 3); for (const [a, b, c] of [[-0.09, -0.06, 0.32], [0.07, -0.02, 0.4], [0, 0.03, 0.26]]) m.cyl(a, b, 0.18, 0.18 + c, 0.08, 0, 6, FLAME, { top: null });
+      m.blob(0, 0.17, -0.05, 0.2, 0.05, 0.14, EMBER, 8, 3); for (const [a, b, c] of [[-0.09, -0.06, 0.32], [0.07, -0.02, 0.4], [0, 0.03, 0.26]]) if (!m.unlit) m.cyl(a, b, 0.18, 0.18 + c, 0.08, 0, 6, FLAME, { top: null });
       m.cyl(-0.3, 0, 1.07, 1.24, 0.05, 0.035, 7, plain(0.2, 0.24, 0.3)); candle(m, 0.3, 1.07, 0.1); break;
     }
     case 10: { // balcão
@@ -99,13 +114,14 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
     case 11: { const w = W / 2 - 0.06; m.box(-w, 0.3, -0.16, w, 0.36, 0.14, OAK, 0, ''); m.box(-w, 0.36, -0.2, w, 0.78, -0.15, OAK, 0); for (const a of [-w, w - 0.07]) m.box(a, 0, -0.22, a + 0.07, 0.86, 0.17, DARK, 1); break; }
     case 12: { // altar
       const w = W / 2 - 0.05; m.box(-w, 0, -0.32, w, 0.62, 0.3, MARBLE); m.box(-w - 0.06, 0.62, -0.38, w + 0.06, 0.7, 0.36, shade(MARBLE, 1.2), 0, ''); m.box(-w * 0.45, 0.2, 0.3, w * 0.45, 0.705, 0.37, plain(0.2, 0.025, 0.025)); m.box(-w * 0.45, 0.7, -0.38, w * 0.45, 0.71, 0.37, plain(0.2, 0.025, 0.025));
-      cross(m, 0, -0.2, 0.7, 0.7, BRASS); for (const a of [-w + 0.12, -w * 0.45, w * 0.45, w - 0.12]) { m.cyl(a, -0.15, 0.7, 0.86, 0.035, 0.02, 6, BRASS); candle(m, a, 0.86, -0.15, 0.2); } break;
+      if (it.house === 1) { const R = W > 1 ? 0.5 : 0.3, cy = 0.86 + R; m.cyl(0, -0.2, 0.7, 0.76, 0.14, 0.1, 8, BRASS); m.cyl(0, -0.2, 0.76, cy - R * 0.4, 0.035, 0.03, 6, BRASS); for (const q of [1, -1]) sunOn(m, (u, v, o) => [u * q, cy + v, -0.2 + (0.015 + o) * q], R, near ? 2 : 1, SUN_ALTAR); } else cross(m, 0, -0.2, 0.7, 0.7, BRASS);
+      for (const a of [-w + 0.12, -w * 0.45, w * 0.45, w - 0.12]) { m.cyl(a, -0.15, 0.7, 0.86, 0.035, 0.02, 6, BRASS); candle(m, a, 0.86, -0.15, 0.2); } break;
     }
     case 14: { // tapete
       const holy = it.house === 1, c = holy ? [0.125, 0.009, 0.012] : CLOTHS[Math.floor(r(1) * 5)], w = it.w / 2 - 0.12, d = it.h / 2 - 0.12, F = FLAG.floor; m.frame(x, y, z);
       const q = (a: number, b: number, yy: number, s: Skin) => m.quad([-a, yy, b], [a, yy, b], [a, yy, -b], [-a, yy, -b], { ...s, f: F });
       q(w, d, 0.012, plain(c[0], c[1], c[2])); q(w - 0.07, d - 0.07, 0.016, holy ? plain(0.42, 0.27, 0.07) : plain(0.2, 0.13, 0.055)); q(w - (holy ? 0.17 : 0.12), d - (holy ? 0.17 : 0.12), 0.02, plain(c[0] * 0.75, c[1] * 0.75, c[2] * 0.75));
-      if (holy) { q(w - 0.24, d - 0.24, 0.022, plain(0.36, 0.23, 0.06)); q(w - 0.27, d - 0.27, 0.024, plain(c[0], c[1], c[2])); } else if (Math.min(it.w, it.h) > 1) for (let i = 0; i < Math.max(it.w, it.h) - 1; i++) { const a = (i - (Math.max(it.w, it.h) - 2) / 2) * 0.95, [cx, cz] = it.w > it.h ? [a, 0] : [0, a]; m.quad([cx - 0.3, 0.024, cz], [cx, 0.024, cz + 0.3], [cx + 0.3, 0.024, cz], [cx, 0.024, cz - 0.3], { ...plain(0.19, 0.125, 0.05), f: F }); }
+      if (holy) { q(w - 0.24, d - 0.24, 0.022, plain(0.36, 0.23, 0.06)); q(w - 0.27, d - 0.27, 0.024, plain(c[0], c[1], c[2])); const L = Math.max(it.w, it.h), k = Math.max(1, Math.round(L / 3)); for (let i = 0; i < k; i++) { const a = (i + 0.5) / k * L - L / 2; sunOn(m, (u, v, o) => [(it.w > it.h ? a : 0) + u, 0.027 + o, (it.w > it.h ? 0 : a) - v], 0.5, near ? 2 : 0, SUN_GOLD, F); } } else if (Math.min(it.w, it.h) > 1) for (let i = 0; i < Math.max(it.w, it.h) - 1; i++) { const a = (i - (Math.max(it.w, it.h) - 2) / 2) * 0.95, [cx, cz] = it.w > it.h ? [a, 0] : [0, a]; m.quad([cx - 0.3, 0.024, cz], [cx, 0.024, cz + 0.3], [cx + 0.3, 0.024, cz], [cx, 0.024, cz - 0.3], { ...plain(0.19, 0.125, 0.05), f: F }); }
       break;
     }
     case 16: { const w = W / 2 - 0.08; m.box(-w, 0, -0.26, -w + 0.3, 0.52, 0.14, OAK, 1); m.box(w - 0.06, 0, -0.26, w, 0.52, 0.14, OAK, 1); m.box(-w - 0.02, 0.52, -0.3, w + 0.02, 0.58, 0.2, OAK, 0, ''); m.box(-0.12, 0.58, -0.12, 0.14, 0.59, 0.08, plain(0.62, 0.55, 0.4)); m.box(w - 0.28, 0.58, -0.2, w - 0.08, 0.68, -0.06, plain(0.25, 0.06, 0.05)); candle(m, -w + 0.14, 0.58, -0.12); chair(m, 0.05, 0.34, Math.PI); break; }
@@ -164,16 +180,14 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
     case 38: { m.box(-0.75, 0, -0.35, 0.75, 0.18, 0.35, GREY, 0); for (const a of [-0.5, 0.5]) m.box(a - 0.07, 0.18, -0.08, a + 0.07, 1.25, 0.08, OAK); m.box(-0.5, 0.82, -0.05, 0.5, 1, 0.05, DARK, 0, ''); m.box(-0.5, 1.02, -0.05, 0.5, 1.2, 0.05, DARK, 0, ''); for (const [a, q] of [[0, 0.11], [-0.28, 0.06], [0.28, 0.06]]) for (const b of [0.052, -0.052]) m.blob(a, 1.01, b, q, q, 0.008, plain(0.012, 0.01, 0.01), 9, 4); break; }
     case 39: { const hh = 1.2 + r(1) * 0.9, s = shade({ t: TEX.stone, c: [0.62, 0.66, 0.64] }, 0.8 + r(2) * 0.3); m.frame(x, y, z, r(3) * 3); m.cyl(0, 0, -0.1, hh * 0.6, 0.4, 0.34, 6, s, { smooth: false, top: null }); m.cyl(0.03, 0, hh * 0.6, hh, 0.34, 0.17, 6, s, { smooth: false }); break; }
     case 40: { m.box(-0.34, 0, -0.24, 0.34, 0.3, 0.2, OAK, 0); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI, b = (i + 1) / 5 * Math.PI, q = (t: number, xx: number): V3 => [xx, 0.3 + Math.sin(t) * 0.17, -0.02 + Math.cos(t) * 0.22]; m.quad(q(a, -0.34), q(a, 0.34), q(b, 0.34), q(b, -0.34), OAK); for (const e of [-0.35, 0.35]) { const c: V3 = [e, 0.3, -0.02]; if (e > 0) m.quad(c, q(a, e), q(b, e), q(b, e), DARK); else m.quad(c, q(b, e), q(a, e), q(a, e), DARK); } } for (const a of [-0.24, 0.24]) m.box(a - 0.03, 0, -0.25, a + 0.03, 0.31, 0.215, IRON); m.box(-0.05, 0.22, 0.2, 0.05, 0.34, 0.23, BRASS); break; }
-    case 41: column(m, 0, 0, Math.max(1.8, h), 0.3, ASHLAR); break;
+    case 41: if (it.house === 1 && h > 3) pillar(m, it.x, near); else column(m, 0, 0, Math.max(1.8, h), 0.3, ASHLAR); break;
     case 42: { // mosaico do piso
       m.frame(x, y, z); const R = Math.min(it.w, it.h) / 2 - 0.08, black = plain(0.018, 0.018, 0.022), white = plain(0.36, 0.34, 0.31), gold = plain(0.46, 0.3, 0.075), p = (t: number, q: number, yy: number): V3 => [Math.sin(t) * q, yy, Math.cos(t) * q];
       const disc = (r0: number, r1: number, yy: number, s: Skin) => { for (let i = 0; i < 40; i++) { const a = i / 40 * 6.2832, b = (i + 1) / 40 * 6.2832; m.quad(p(a, r1, yy), p(b, r1, yy), p(b, r0, yy), p(a, r0, yy), { ...s, f: FLAG.floor }); } };
-      const tri = (a: V3, b: V3, c: V3, s: Skin) => m.quad(a, b, c, c, { ...s, f: FLAG.floor });
       disc(R * 0.97, R, 0.012, gold); disc(R * 0.72, R * 0.97, 0.012, black); disc(R * 0.69, R * 0.72, 0.012, gold); disc(0, R * 0.69, 0.012, white);
-      // sóis e luas no anel, estrela dos ventos no meio
-      for (let i = 0; i < 16; i++) { const a = i / 16 * 6.2832, q = R * 0.845, [cx, , cz] = p(a, q, 0), rr = R * 0.07; if (i % 2) for (let k = 0; k < 8; k++) { const t = k / 8 * 6.2832, e = (n: number, d: number): V3 => [cx + Math.sin(n) * d, 0.017, cz + Math.cos(n) * d]; tri(e(t, rr * 0.55), e(t + 0.7854, rr * 0.55), [cx, 0.017, cz], gold); tri(e(t + 0.15, rr * 0.62), e(t + 0.39, rr * 1.3), e(t + 0.63, rr * 0.62), gold); } else for (let k = 0; k < 7; k++) { const u = (v: number, d: number): V3 => { const t = a + 0.5 + v / 7 * Math.PI * 1.35, o = d ? rr * 0.32 * Math.sin(v / 7 * Math.PI) : 0; return [cx + Math.sin(t) * (rr - o), 0.017, cz + Math.cos(t) * (rr - o)]; }; m.quad(u(k, 0), u(k + 1, 0), u(k + 1, 1), u(k, 1), { ...gold, f: FLAG.floor }); } }
-      for (const [off, L, wd, yy] of [[Math.PI / 4, 0.5, 0.13, 0.016], [0, 0.67, 0.15, 0.02]]) for (let i = 0; i < 4; i++) { const a = off + i * Math.PI / 2, tip = p(a, R * L, yy); tri([0, yy, 0], p(a - Math.PI / 4, R * wd, yy), tip, gold); tri([0, yy, 0], tip, p(a + Math.PI / 4, R * wd, yy), plain(0.2, 0.12, 0.03)); }
-      disc(0, R * 0.07, 0.024, black); break;
+      // sóis e luas no anel, o sol templário no meio
+      for (let i = 0; i < 16; i++) { const a = i / 16 * 6.2832, q = R * 0.845, [cx, , cz] = p(a, q, 0), rr = R * 0.07; if (i % 2) sunOn(m, (u, v, o) => [cx + u, 0.017 + o, cz - v], rr * 1.5, near ? 1 : 0, SUN_GOLD, FLAG.floor); else for (let k = 0; k < 7; k++) { const u = (v: number, d: number): V3 => { const t = a + 0.5 + v / 7 * Math.PI * 1.35, o = d ? rr * 0.32 * Math.sin(v / 7 * Math.PI) : 0; return [cx + Math.sin(t) * (rr - o), 0.017, cz + Math.cos(t) * (rr - o)]; }; m.quad(u(k, 0), u(k + 1, 0), u(k + 1, 1), u(k, 1), { ...gold, f: FLAG.floor }); } }
+      sunOn(m, (u, v, o) => [u, 0.018 + o, -v], R * 0.67, near ? 2 : 1, SUN_GOLD, FLAG.floor); break;
     }
     case 43: { const w = W / 2 - 0.05; m.box(-w, 0, -0.42, w, 0.9, 0.05, OAK, 1); m.box(-w * 0.6, 0.55, 0.05, w * 0.6, 0.62, 0.32, DARK, 0, ''); m.box(-w * 0.55, 0.62, 0.1, w * 0.55, 0.64, 0.28, plain(0.6, 0.56, 0.46), 0); const n = Math.round(W * 6); for (let i = 0; i < n; i++) { const a = -w + 0.08 + (2 * w - 0.16) * i / (n - 1), t = 1.2 + 0.9 * Math.abs(i / (n - 1) - 0.5) * 2 + (i % 2) * 0.1; m.cyl(a, -0.18, 0.9, 0.9 + t, 0.05, 0.05, 6, plain(0.36, 0.33, 0.28)); m.cyl(a, -0.18, 0.84, 0.94, 0.03, 0.055, 6, plain(0.2, 0.18, 0.15)); } m.box(-0.4, 0.3, 0.5, 0.4, 0.36, 0.72, OAK, 0, ''); break; }
     case 44: { // grade de ferro do cemitério (aberta onde o caminho calçado passa)
@@ -188,7 +202,7 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
     case 46: case 47: { const w = W / 2 - 0.1, c = CLOTHS[Math.floor(r(1) * 2) ? 0 : 4], s = plain(c[0], c[1], c[2]); m.box(-w, 0.08, -0.32, w, 0.34, 0.28, s); m.box(-w, 0.34, -0.36, w, 0.82, -0.2, s); for (const a of [-w - 0.02, w - 0.1]) m.box(a, 0.08, -0.34, a + 0.12, 0.52, 0.28, shade(s, 0.8)); for (let i = 0; i < W; i++) m.blob((i - (W - 1) / 2) * 0.8, 0.37, 0.05, 0.32, 0.07, 0.24, shade(s, 1.25), 8, 4); m.box(-w, 0.8, -0.38, w, 0.86, -0.18, OAK, 0); legs(m, w - 0.05, 0.24, 0.1, OAK, 0.07); break; }
     case 48: { // palanque com escadinha e cobertura
       m.frame(x, y, z); const w = it.w / 2 - 0.05, d = it.h / 2 - 0.05; m.box(-w, 0, -d, w, 0.04, d, { ...GREY, f: FLAG.floor }, 0); for (const a of [-w + 0.1, w - 0.1]) { m.box(a - 0.07, 0, -d + 0.03, a + 0.07, 2.3, -d + 0.17, OAK); m.bar([a, 2.2, -d + 0.1], [a, 1.6, -d + 0.9], 0.08, 0.08, OAK); } m.bar([-w, 2.25, -d + 0.1], [w, 2.25, -d + 0.1], 0.12, 0.12, OAK);
-      for (let i = 0; i < 5; i++) { const a = -w + 0.2 + i * (2 * w - 0.4) / 5, c = i % 2 ? plain(0.36, 0.3, 0.19) : plain(0.24, 0.028, 0.03); const b = a + (2 * w - 0.4) / 5; m.quad([a, 0.75, -d + 0.05], [b, 0.75, -d + 0.05], [b, 2.2, -d + 0.05], [a, 2.2, -d + 0.05], c); m.quad([b, 0.75, -d + 0.04], [a, 0.75, -d + 0.04], [a, 2.2, -d + 0.04], [b, 2.2, -d + 0.04], shade(c, 0.6)); } break;
+      for (let i = 0; i < 3; i++) { const q = (2 * w - 0.4) / 3; for (const e of [1, -1]) standard(m, (u, v, o) => [-w + 0.2 + q * (i + 0.5) + u * e, 2.2 + v, -d + 0.1 + (0.004 + o) * e], q / 2 - 0.03, 1.15, near, 0); } break;
     }
     case 49: { // fonte
       m.cyl(0, 0, -0.05, 0.16, 1.48, 1.48, 8, ASHLAR, { turn: Math.PI / 8, smooth: false }); m.cyl(0, 0, 0.16, 0.6, 1.3, 1.34, 8, ASHLAR, { turn: Math.PI / 8, smooth: false, top: null }); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4, b = a + Math.PI / 4; m.bar([Math.sin(a) * 1.25, 0.62, Math.cos(a) * 1.25], [Math.sin(b) * 1.25, 0.62, Math.cos(b) * 1.25], 0.26, 0.12, shade(ASHLAR, 1.15)); }
@@ -203,18 +217,19 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
     case 52: { m.frame(x, y, z); const R = Math.min(it.w, it.h) / 2 - 0.15, s = { ...plain(0.55, 0.06, 0.05, 0.12), f: FLAG.floor }, p = (t: number, q: number): V3 => [Math.sin(t) * q, 0.014, Math.cos(t) * q]; for (const q of [R, R * 0.8]) for (let i = 0; i < 24; i++) { const a = i / 24 * 6.2832, b = (i + 1) / 24 * 6.2832; m.quad(p(a, q), p(b, q), p(b, q - 0.05), p(a, q - 0.05), s); } for (let i = 0; i < 5; i++) { const a = p(i * 2.5133, R * 0.79), b = p((i + 1) * 2.5133, R * 0.79); m.bar([a[0], 0.012, a[2]], [b[0], 0.012, b[2]], 0.05, 0.01, s, false); candle(m, a[0] * 1.13, 0, a[2] * 1.13, 0.1); } break; }
     case 53: { const w = W / 2 - 0.15, d = D / 2 - 0.12; for (let i = 0; i < 14; i++) { const a = i / 14 * 6.2832, b = (i + 1) / 14 * 6.2832, p = (t: number, k: number, yy: number): V3 => [Math.sin(t) * w * k, yy, Math.cos(t) * d * k]; m.quad(p(a, 0.88, 0), p(b, 0.88, 0), p(b, 1, 0.52), p(a, 1, 0.52), OAK); m.quad(p(b, 0.88, 0.3), p(a, 0.88, 0.3), p(a, 0.9, 0.52), p(b, 0.9, 0.52), DARK); m.quad(p(a, 1, 0.52), p(b, 1, 0.52), p(b, 0.9, 0.52), p(a, 0.9, 0.52), shade(OAK, 1.1)); m.quad(p(a, 0.9, 0.42), p(b, 0.9, 0.42), [0, 0.42, 0], [0, 0.42, 0], { ...plain(0.2, 0.26, 0.26), f: FLAG.water }); m.quad(p(a, 0.985, 0.32), p(b, 0.985, 0.32), p(b, 1, 0.38), p(a, 1, 0.38), IRON); } break; }
     case 54: for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) m.box(-W / 2 + 0.1 + r(i + j * 3) * 0.1, j * 0.09, -0.36 + i * 0.23, W / 2 - 0.1 - r(i * 7 + j) * 0.1, j * 0.09 + 0.07, -0.16 + i * 0.23, wood(1.05 + r(i + j) * 0.3), 0, ''); break;
-    case 55: { // luz colorida dos vitrais no chão, com o sol no alto da janela
-      m.frame(x, y, z); const cs: RGB[] = [[0.3, 0.42, 1.2], [1.2, 0.3, 0.26], [0.3, 0.95, 0.7], [0.8, 0.36, 1.15]], W0 = it.w * 0.2, D0 = it.h * 0.46, sh = it.rot === 1 ? 0.35 : -0.35;
-      const put = (a: number, b: number, a1: number, b1: number, c: RGB, yy = 0.026) => m.quad([a + sh * b1 / D0, yy, b1], [a1 + sh * b1 / D0, yy, b1], [a1 + sh * b / D0, yy, b], [a + sh * b / D0, yy, b], { t: z - 212 < 10 ? TEX.plain : TEX.flags, c, e: 0.014, f: FLAG.floor | FLAG.check });
-      for (const e of [-1, 1]) for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { const a = e * W0 * 1.15 - W0 + j * W0, b = -D0 + i * D0 * 0.33; put(a + 0.02, b + 0.02, a + W0 - 0.02, b + D0 * 0.33 - 0.02, i === 4 ? [1.25, 0.85, 0.28] : cs[(i * 3 + j + e + seed) & 3]); }
-      break; }
     case 56: { // varal de bandeirinhas
       m.frame(x, y, z); const w = it.w / 2 - 0.3, d = it.h / 2 - 0.3, posts: V3[] = [[-w, 2.5, -d], [w, 2.5, -d], [w, 2.5, d], [-w, 2.5, d]]; for (const p of posts) { m.box(p[0] - 0.06, 0, p[2] - 0.06, p[0] + 0.06, 2.65, p[2] + 0.06, OAK); m.blob(p[0], 2.7, p[2], 0.09, 0.09, 0.09, BRASS, 6, 4); }
-      const rope = (a: V3, b: V3, sag: number) => { const n = near ? 14 : 7; let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q: V3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * sag, a[2] + (b[2] - a[2]) * t]; m.bar(p, q, 0.02, 0.02, plain(0.2, 0.16, 0.1), false); const c = CLOTHS[i % 5], s = plain(c[0] * 2.4, c[1] * 2.4, c[2] * 2.4), h1: V3 = [p[0] + (q[0] - p[0]) * 0.8, p[1], p[2] + (q[2] - p[2]) * 0.8], tip: V3 = [(p[0] + h1[0]) / 2, p[1] - 0.26, (p[2] + h1[2]) / 2]; m.quad(tip, h1, p, p, s); m.quad(tip, p, h1, h1, s); p = q; } };
+      const rope = (a: V3, b: V3, sag: number) => { const n = near ? 14 : 7; let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q: V3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * sag, a[2] + (b[2] - a[2]) * t]; m.bar(p, q, 0.02, 0.02, plain(0.2, 0.16, 0.1), false); const s = i % 2 ? plain(0.6, 0.36, 0.035) : plain(0.66, 0.47, 0.11), h1: V3 = [p[0] + (q[0] - p[0]) * 0.8, p[1], p[2] + (q[2] - p[2]) * 0.8], tip: V3 = [(p[0] + h1[0]) / 2, p[1] - 0.26, (p[2] + h1[2]) / 2]; m.quad(tip, h1, p, p, s); m.quad(tip, p, h1, h1, s); if (near) { const l = Math.hypot(h1[0] - p[0], h1[2] - p[2]) || 1, ux = (h1[0] - p[0]) / l, uz = (h1[2] - p[2]) / l, c: V3 = [(p[0] + h1[0]) / 2, (p[1] + h1[1]) / 2 - 0.095, (p[2] + h1[2]) / 2]; for (const e of [1, -1]) sunOn(m, (u, v, o) => [c[0] + ux * u * e - uz * (0.004 + o) * e, c[1] + v, c[2] + uz * u * e + ux * (0.004 + o) * e], 0.085, 0); } p = q; } };
       for (let i = 0; i < 4; i++) rope(posts[i], posts[(i + 1) % 4], 0.35); rope(posts[0], posts[2], 0.6); rope(posts[1], posts[3], 0.6); break;
     }
     case 57: { const s = plain(0.09, 0.055, 0.03); m.blob(0, 0.02, 0.05, it.w * 0.24, 0.035, it.h * 0.3, s, 10, 4, 0.08); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) m.blob(a * W * 0.28, 0.02, b * D * 0.24, 0.24, 0.03, 0.17, s, 7, 3, 0.1); m.blob(0, 0.08, D * 0.38, 0.15, 0.1, 0.17, shade(s, 1.2), 8, 5); m.blob(0, 0.06, D * 0.38 + 0.15, 0.07, 0.06, 0.08, plain(0.12, 0.08, 0.05), 6, 4); break; }
-    case 58: { m.box(-0.22, 0, -0.22, 0.22, 0.6, 0.22, MARBLE); m.box(-0.26, 0.6, -0.26, 0.26, 0.66, 0.26, shade(MARBLE, 1.2), 0, ''); const s = shade(MARBLE, 1.1); m.cyl(0, 0, 0.66, 1.15, 0.15, 0.09, 8, s); m.blob(0, 1.27, 0, 0.09, 0.11, 0.1, s, 8, 5); m.bar([-0.09, 1.08, 0], [-0.16, 0.85, 0.12], 0.05, 0.05, s); m.bar([0.09, 1.08, 0], [0.14, 0.86, 0.12], 0.05, 0.05, s); break; }
+    case 58: if (it.house === 1) { // santo da igreja: manto pregueado, mãos postas e o sol por trás da cabeça
+      const s = shade(MARBLE, 1.15), T = shade(MARBLE, 0.9); m.box(-0.36, 0, -0.3, 0.36, 0.14, 0.3, T); m.box(-0.29, 0.14, -0.25, 0.29, 0.66, 0.25, MARBLE); m.box(-0.34, 0.66, -0.29, 0.34, 0.76, 0.29, s, 0, '');
+      m.cyl(0, 0, 0.76, 1.5, 0.25, 0.17, 10, s); for (let i = 0; i < 9; i++) { const a = i / 9 * 6.2832; m.bar([Math.sin(a) * 0.25, 0.77, Math.cos(a) * 0.24], [Math.sin(a) * 0.16, 1.5, Math.cos(a) * 0.15], 0.05, 0.05, T, false); }
+      m.cyl(0, 0, 1.5, 1.82, 0.19, 0.11, 10, s); m.blob(0, 1.8, 0, 0.2, 0.08, 0.13, s, 9, 4); m.cyl(0, 0, 1.82, 1.92, 0.05, 0.05, 6, s); m.blob(0, 2.02, 0.01, 0.095, 0.125, 0.105, s, 10, 6); m.blob(0, 2.04, -0.035, 0.115, 0.14, 0.1, T, 9, 5);
+      for (const q of [-1, 1]) { m.bar([q * 0.18, 1.76, 0], [q * 0.2, 1.5, 0.1], 0.09, 0.09, s); m.bar([q * 0.2, 1.5, 0.1], [q * 0.02, 1.6, 0.22], 0.08, 0.08, s); } m.bar([0, 1.56, 0.22], [0, 1.72, 0.24], 0.06, 0.05, s);
+      sunOn(m, (u, v, o) => [u, 2.04 + v, -0.13 + o], 0.34, near ? 1 : 0, SUN_ALTAR); break;
+    } else { m.box(-0.22, 0, -0.22, 0.22, 0.6, 0.22, MARBLE); m.box(-0.26, 0.6, -0.26, 0.26, 0.66, 0.26, shade(MARBLE, 1.2), 0, ''); const s = shade(MARBLE, 1.1); m.cyl(0, 0, 0.66, 1.15, 0.15, 0.09, 8, s); m.blob(0, 1.27, 0, 0.09, 0.11, 0.1, s, 8, 5); m.bar([-0.09, 1.08, 0], [-0.16, 0.85, 0.12], 0.05, 0.05, s); m.bar([0.09, 1.08, 0], [0.14, 0.86, 0.12], 0.05, 0.05, s); break; }
     case 59: { // coro elevado em dois degraus baixos
       m.frame(x, y, z); const s: Skin = { t: TEX.plain, c: [1, 1, 1], f: FLAG.floor | FLAG.check }, w = it.w / 2, d = it.h / 2; m.box(-w, -0.02, -d, w, 0.05, d, s); m.box(-w + 0.4, 0.05, -d, w - 0.4, 0.1, d - 0.45, s); for (const [a, b, q] of [[w, d, 0.05], [w - 0.4, d - 0.45, 0.1]]) m.box(-a, q - 0.02, b - 0.05, a, q + 0.004, b + 0.004, plain(0.42, 0.27, 0.07)); break;
     }

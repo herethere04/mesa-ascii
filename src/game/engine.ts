@@ -5,6 +5,8 @@ import { controllerKey, takeControl } from './controle';
 import { applyAbility } from '../rust/ability';
 import { applyAction } from '../rust/actions';
 import { applyGear } from '../rust/gear';
+import { fixtureAt, setLights } from './luzes';
+import { atHand, boxAt, boxCell, boxOf, hasKey, hasTools, keepBox, LOCK_DC, pickLock, quickHands } from './moveis';
 import { applyCampaign } from '../rust/campaign';
 import { advantage, core, numbers } from '../rust/core';
 import { attackStance, immobile, martialDie, saveDie, strikeResult } from '../rust/stance';
@@ -79,6 +81,8 @@ export type GameEvent =
   | { k: 'miss'; id: string }
   /** PV recuperados (número verde na tela). */
   | { k: 'heal'; id: string; amount: number }
+  /** O mestre levou a criatura para (x, y): aparece lá, sem andar. */
+  | { k: 'warp'; id: string; x: number; y: number }
   | { k: 'attack'; id: string; target: string }
   /** Destruição Divina: a lâmina brilha (ou vira sombra, no Quebrador de Juramento) no golpe. */
   | { k: 'smite'; id: string; dark: boolean }
@@ -1396,7 +1400,7 @@ function exhaustionUpkeep(s: GameState, events: GameEvent[]) {
 
 // Um jogador pode mandar qualquer coisa pela rede: o tipo de cada campo dos pedidos, e o que não pode faltar.
 const TEXT_FIELDS = new Set(['id', 'target', 'itemUid', 'container', 'slot', 'spell', 'power', 'option', 'auto', 'act', 'piece', 'special', 'kind', 'text', 'expr', 'label', 'creature', 'check', 'save', 'extra', 'maneuver', 'empower', 'templateId', 'sceneId', 'itemId', 'name']);
-const NUMBER_FIELDS = new Set(['x', 'y', 'level', 'smite', 'amount', 'delta', 'qty']);
+const NUMBER_FIELDS = new Set(['x', 'y', 'level', 'smite', 'amount', 'delta', 'qty', 'dc']);
 const LIST_FIELDS = new Set(['targets', 'meta', 'ids']);
 /** Campos em que nulo é uma escolha: apagar a luz, tirar o dono da peça. */
 const NULLABLE = new Set(['source', 'ownerKey']);
@@ -1404,7 +1408,7 @@ const NEEDS: Partial<Record<Intent['t'], string[]>> = {
   move: ['id', 'x', 'y'], leap: ['id', 'x', 'y', 'kind'], attack: ['id', 'target'], steal: ['id', 'target', 'itemUid'], openContainer: ['id', 'container'],
   takeFromContainer: ['id', 'container', 'itemUid'], equip: ['id', 'itemUid'], attune: ['id', 'itemUid'], unattune: ['id', 'itemUid'], unequip: ['id', 'slot'],
   useItem: ['id', 'itemUid'], dropItem: ['id', 'itemUid'], cast: ['id', 'spell'], power: ['id', 'power'], auto: ['id', 'auto'], act: ['id', 'act'],
-  promote: ['id', 'target', 'piece'], unpromote: ['id', 'target'], light: ['id', 'source'], chat: ['text'], roll: ['expr'],
+  promote: ['id', 'target', 'piece'], unpromote: ['id', 'target'], light: ['id', 'source'], chat: ['text'], roll: ['expr'], lamp: ['x', 'y', 'on'], 'dm.look': ['container'], 'dm.lock': ['container'], 'dm.takeOut': ['container', 'itemUid'],
 };
 
 /** O campo `k` com o valor `v` não serve: tipo errado, número quebrado ou nome de método ("constructor") no lugar de um id. */
@@ -2073,8 +2077,8 @@ function castSpell(s: GameState, intent: Extract<Intent, { t: 'cast' }>, ctx: Ct
         continue;
       }
       if (E.special === 'unlock') {
-        const lock = sp.id === 'arcane_lock', box = Object.values(s.containers).filter((b) => b.kind === 'chest' && !!b.locked !== lock && b.sceneId === c.sceneId && dist(b.x, b.y, c.x, c.y) <= (lock ? 1 : 12)).sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y))[0];
-        if (box) { box.locked = lock; if (lock) box.open = false; }
+        const lock = sp.id === 'arcane_lock', around = lock ? [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => boxAt(s, c.sceneId, c.x + dx, c.y + dy))) : [], box = [...Object.values(s.containers), ...around.map((b) => b && boxOf(s, b.id))].filter((b) => !!b).filter((b) => (b.kind === 'chest' || b.kind === 'movel') && !!b.locked !== lock && b.sceneId === c.sceneId && dist(b.x, b.y, c.x, c.y) <= (lock ? 1 : 12)).sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y))[0];
+        if (box) { keepBox(s, box); box.locked = lock || undefined; box.dc = Math.min(30, (box.dc ?? LOCK_DC) + (lock ? 10 : box.dc && box.dc > 10 ? -10 : 0)); if (lock) box.open = false; }
         parts.push(box ? `${box.name} ${lock ? 'se tranca por magia' : 'se destranca com um estrondo'}` : `nada para ${lock ? 'trancar' : 'destrancar'} por perto`);
         continue;
       }
@@ -2401,16 +2405,29 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     case 'openContainer': {
       const c = s.creatures[intent.id];
       if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
-      const box = s.containers[intent.container];
+      const box = boxOf(s, intent.container);
       const corpse = s.creatures[intent.container];
-      const tx = box ? box.x : corpse?.x, ty = box ? box.y : corpse?.y;
+      const at = box ?? corpse ? boxCell(box ?? corpse, c) : undefined, tx = at?.x, ty = at?.y;
       if (tx === undefined || ty === undefined || (box ?? corpse)!.sceneId !== c.sceneId) return fail('Não há nada aqui.');
       if (corpse && (!corpse.dead || !s.rules.corpsesLootable)) return fail('Não dá para saquear isso.');
-      if (!ctx.isDm && dist(c.x, c.y, tx, ty) > 1) return fail('Chegue mais perto.');
+      if (!ctx.isDm && (dist(c.x, c.y, tx, ty) > 1 || (box && !atHand(s.scenes[c.sceneId], box, c)))) return fail('Chegue mais perto.');
       let wait = 0;
       if (box) {
-        if (box.locked && !c.inventory.some((i) => i.itemId === 'key_rusty' || i.itemId === 'thieves_tools')) return fail('Está trancado.');
-        if (!box.open) log(s, 'system', `${c.name} abriu ${box.name}.`);
+        let how = 'abriu';
+        if (box.locked && !ctx.isDm && !hasKey(c)) {
+          const cb = s.combat, fighting = !!cb?.order.some((o) => o.creatureId === c.id), quick = quickHands(c) && !cb?.bonusUsed;
+          if (!hasTools(c)) return fail('Está trancado: só dá para abrir com as Ferramentas de Ladrão.');
+          if (c.dead || !canAct(c)) return fail(`${c.name} não consegue agir agora.`);
+          if (fighting && !isTurnOf(s, c.id)) return fail('Não é o seu turno.');
+          if (fighting && !quick && cb!.actionUsed) return fail('Você já usou a ação neste turno.');
+          const total = pickLock(s, c, box, events);
+          if (fighting) { if (quick) cb!.bonusUsed = true; else { cb!.actionUsed = true; cb!.attacksLeft = 0; } }
+          if (total < (box.dc ?? LOCK_DC)) { keepBox(s, box); log(s, 'system', `${c.name} tenta abrir ${box.name}, mas a fechadura resiste.`); return { ok: true, events }; }
+          box.locked = undefined;
+          how = 'venceu a fechadura e abriu';
+        }
+        keepBox(s, box);
+        if (!box.open) log(s, 'system', `${c.name} ${how} ${box.name}.`);
         // mesmo tempo de chestfx::REVEAL no Rust
         if (!box.open && box.kind === 'chest') wait = 3.4;
         box.open = true;
@@ -2422,15 +2439,16 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
     case 'takeFromContainer': {
       const c = s.creatures[intent.id];
       if (!c || !owns(s, ctx, c.id)) return fail('Inválido.');
-      const box = s.containers[intent.container];
+      const box = boxOf(s, intent.container);
       const corpse = s.creatures[intent.container];
       if (!box && !(corpse && corpse.dead)) return fail('Não há nada aqui.');
       if ((box ?? corpse)!.sceneId !== c.sceneId) return fail('Não há nada aqui.');
       // pegar: corpo só com o saque de corpos liberado; baú só depois de aberto (o mestre pode tudo)
       if (!ctx.isDm && corpse && !box && !s.rules.corpsesLootable) return fail('Não dá para saquear isso.');
       if (!ctx.isDm && box && !box.open) return fail(box.locked ? 'Está trancado.' : 'Abra primeiro.');
-      const tx = box ? box.x : corpse!.x, ty = box ? box.y : corpse!.y;
+      const { x: tx, y: ty } = boxCell(box ?? corpse!, c);
       if (!ctx.isDm && dist(c.x, c.y, tx, ty) > 1) return fail('Chegue mais perto.');
+      keepBox(s, box);
       const takeGold = () => {
         const g = box ? box.gold : corpse!.gold;
         if (g <= 0) return;
@@ -2924,6 +2942,19 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       const a = sc.tiles.split('');
       for (const i of leaf) a[i] = open ? 'D' : 'O';
       sc.tiles = a.join('');
+      return { ok: true, events };
+    }
+    case 'lamp': {
+      const c = s.creatures[intent.id], sc = s.scenes[c?.sceneId ?? s.activeSceneId], { x, y } = intent;
+      const f = sc && Number.isInteger(x) && Number.isInteger(y) ? fixtureAt(sc, x, y) : null;
+      if (!f) return fail('Não há luz aí.');
+      const able = !!c && !c.dead && canAct(c), mine = !!c && owns(s, ctx, c.id), fighting = !!s.combat && !!c && s.combat.order.some((o) => o.creatureId === c.id), turn = !!c && isTurnOf(s, c.id);
+      const near = c ? (atHand(sc, { x, y }, c) ? 1 : 99) : 99;
+      // mexer numa luz segue a mesma regra de mexer numa porta
+      const no = core?.door ? core.door(ctx.isDm, mine, able, fighting, turn, near, true, false, false)
+        : !ctx.isDm && !mine ? 2 : !ctx.isDm && !able ? 3 : !ctx.isDm && fighting && !turn ? 4 : !ctx.isDm && near > 1 ? 5 : 0;
+      if (no) return fail(['', '', 'Você não controla essa criatura.', `${c?.name ?? 'A criatura'} não consegue agir agora.`, 'Não é o seu turno.', 'Chegue ao lado da luz.'][no]);
+      if (f.lit !== !!intent.on) setLights(sc, !!intent.on, f.y * sc.w + f.x);
       return { ok: true, events };
     }
     case 'light': {

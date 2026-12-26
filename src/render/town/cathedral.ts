@@ -1,6 +1,7 @@
 import { gable, type Look, type Run } from './facade';
 import { ALONG, FACE, FLAG, type Mesher, OUT, type RGB, shade, type Skin, TEX, type V3 } from './mesh';
 import type { House, Wing } from '../../rust/town';
+import { type SunPart, templarSun } from '../sol';
 
 // O lado de fora da catedral de Santo Andral, no feitio gótico de Colônia: duas torres com flechas
 // vazadas na frente, nave alta com janelas próprias, arcobotantes, gabletes e pináculos em toda a volta.
@@ -40,35 +41,35 @@ const ogive = (s: number, w: number, y: number, n: number) => {
 };
 const ring = (F: Side, s: number, y: number, r: number, w: number, k: Skin, o: number, n = 10) => { for (let i = 0; i < n; i++) { const a = i / n * 6.2832, b = (i + 1) / n * 6.2832; F.bar(s + Math.sin(a) * r, y + Math.cos(a) * r, s + Math.sin(b) * r, y + Math.cos(b) * r, w, w, k, o); } };
 
-/** O sol do Senhor da Manhã em vidro dourado: disco e raios. */
-function sun(F: Side, s: number, y: number, R: number, o: number) {
-  const at = (a: number, r: number): [number, number] => [s + Math.sin(a) * r, y + Math.cos(a) * r];
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * 6.2832, b = (i + 1) / 12 * 6.2832, c = (a + b) / 2, r = R * 0.5;
-    F.m.rnd = i * 9 % 32; F.tri([s, y], at(b, r), at(a, r), pane(i % 2 ? SUN : [1, 0.76, 0.24], 1), o); // disco
-    F.tri(at(a + 0.06, r * 1.12), at(c, i % 2 ? R : R * 0.8), at(b - 0.06, r * 1.12), pane([1, 0.42, 0.06], 1), o);
-    F.tri(at(b - 0.06, r * 1.12), at(c, i % 2 ? R : R * 0.8), at(a + 0.06, r * 1.12), pane([1, 0.42, 0.06], 1), o);
-  }
+const SUN_GLASS: Record<SunPart, Skin> = { ray: pane([1, 0.6, 0.1], 1), dark: pane([1, 0.36, 0.05], 1), rim: pane([1, 0.74, 0.22], 1), disc: pane(SUN, 1), cheek: pane([1, 0.46, 0.08], 1), line: { t: TEX.plain, c: [0.05, 0.02, 0.008] } };
+/** O sol do Senhor da Manhã em vidro dourado, com o rosto em chumbo. */
+function sun(F: Side, s: number, y: number, R: number, o: number, detail: 0 | 1 | 2 = 1) {
+  templarSun((a, b, c, part, layer) => F.tri([s + a[0], y + a[1]], [s + b[0], y + b[1]], [s + c[0], y + c[1]], SUN_GLASS[part], o + layer * 0.004), R, detail);
 }
 
 /** Vitral visto de dentro da igreja: s, y e meia-largura no plano da parede externa `r`. */
-export function glassInside(m: Mesher, r: Run, s: number, w: number, y0: number, y1: number, i: number) {
-  const [ux, uz] = ALONG[r.d], [ox, oz] = OUT[r.d], F = new Side(m, r.x + ux * r.len - ox * 0.11, r.z + uz * r.len - oz * 0.11, -ux, -uz, -ox, -oz), q = r.len - s, n = 5;
+export function glassInside(m: Mesher, r: Run, s: number, w: number, y0: number, y1: number, i: number, L: Look, wall: Skin) {
+  const D = w > 0.3 ? 0.24 : 0.11, [ux, uz] = ALONG[r.d], [ox, oz] = OUT[r.d], F = new Side(m, r.x + ux * r.len - ox * D, r.z + uz * r.len - oz * D, -ux, -uz, -ox, -oz), q = r.len - s, n = 5;
+  if (w > 0.3) { // janela alta: ogiva com lancetas e óculo, e a parede fechando os cantos do arco
+    const spring = y1 - Math.sqrt(3) * w, arc = ogive(q, w, spring, 5);
+    for (let k = 0; k + 1 < arc.length; k++) { const [a, b] = [arc[k], arc[k + 1]]; m.quad(F.p(a[0], a[1], 0.111), F.p(b[0], b[1], 0.111), F.p(b[0], y1 + 0.01, 0.111), F.p(a[0], y1 + 0.01, 0.111), wall, [a[0], 40 - a[1], b[0], 40 - b[1], b[0], 40 - y1, a[0], 40 - y1]); F.bar(...a, ...b, 0.09, 0.1, L.trim, 0.13); }
+    lancet(F, q, w - 0.02, y0, spring, L, true, { c: i, sunny: i % 2 === 0, glow: 0.22 }); return;
+  }
   for (let k = 0; k < n; k++) F.wall(q - w, y0 + (y1 - y0) * k / n, q + w, y0 + (y1 - y0) * (k + 1) / n, pane(PANES[(k * 3 + i) % 4]), 0);
   sun(F, q, y1 - w * 1.2, w * 0.95, 0.012);
 }
 
 /** Janela em ogiva com duas lancetas e óculo; `sunny` põe o sol no alto; `blind` é só o desenho em pedra. */
-function lancet(F: Side, s: number, w: number, y0: number, y1: number, L: Look, near: boolean, o: { sunny?: boolean; blind?: boolean; c?: number; glass?: Skin; front?: number } = {}) {
+function lancet(F: Side, s: number, w: number, y0: number, y1: number, L: Look, near: boolean, o: { sunny?: boolean; blind?: boolean; c?: number; glass?: Skin; front?: number; /** luz a mais no vidro, visto de dentro */ glow?: number } = {}) {
   const f = o.front ?? 0.012, arc = ogive(s, w, y1, near ? 5 : 2), top = y1 + Math.sqrt(3) * w, T = L.trim, m = F.m, was = m.rnd;
-  const g = o.glass ?? (o.blind ? shade(L.high, 0.42) : pane(PANES[(o.c ?? 0) % 4]));
+  const lit = (k: number): Skin => ({ ...pane(PANES[k % 4]), e: o.glow ?? 0 }), g = o.glass ?? (o.blind ? shade(L.high, 0.42) : lit(o.c ?? 0));
   m.rnd = 60 + (o.c ?? 0) * 37 % 180;
   F.wall(s - w, y0, s + w, y1, g, f);
   for (let i = 0; i + 1 < arc.length; i++) F.tri([s, y1], arc[i + 1], arc[i], g, f);
   // faixa de vidro de outra cor na barra e no meio
-  if (!o.blind && !o.glass && near) for (const [a, b, c] of [[y0 + 0.08, y0 + 0.42, 1], [(y0 + y1) / 2 - 0.16, (y0 + y1) / 2 + 0.16, 2]]) F.wall(s - w, a, s + w, b, pane(PANES[((o.c ?? 0) + c) % 4]), f + 0.004);
+  if (!o.blind && !o.glass && near) for (const [a, b, c] of [[y0 + 0.08, y0 + 0.42, 1], [(y0 + y1) / 2 - 0.16, (y0 + y1) / 2 + 0.16, 2]]) F.wall(s - w, a, s + w, b, lit((o.c ?? 0) + c), f + 0.004);
   const oy = y1 + w * 0.52;
-  if (o.sunny) sun(F, s, near ? oy : y1, w * (near ? 0.86 : 1.1), f + 0.012);
+  if (o.sunny) sun(F, s, near ? oy : y1, w * (near ? 0.86 : 1.1), f + 0.012, near ? 1 : 0);
   m.rnd = was;
   // moldura funda, montante, arquinhos e óculo
   const e = near ? 0.1 : 0.16;
@@ -145,7 +146,7 @@ function portal(F: Side, s: number, w: number, H: number, L: Look, near: boolean
   }
   // tímpano com o sol
   const arc = ogive(s, w, H, n); for (let i = 0; i + 1 < arc.length; i++) F.tri([s, H], arc[i + 1], arc[i], shade(L.high, 0.8), 0.02);
-  F.bar(s - w, H, s + w, H, 0.12, 0.12, T, 0.05); sun(F, s, H + w * 0.62, w * 0.6, 0.05);
+  F.bar(s - w, H, s + w, H, 0.12, 0.12, T, 0.05); sun(F, s, H + w * 0.62, w * 0.6, 0.05, near ? 2 : 0);
   const y = H + Math.sqrt(3) * (w + 0.5);
   gablet(F, s, w + 0.75, y - (w + 0.4) * 1.25, big ? 3.1 : 2.4, L, near, 0.52, false);
   F.m.face = FACE.roof; F.m.eave = 99;
@@ -267,7 +268,7 @@ function crown(F: Side, W: number, y0: number, rise: number, L: Look, near: bool
   if (rose) {
     const at = (a: number, r: number): [number, number] => [mid + Math.sin(a) * r, y + Math.cos(a) * r];
     for (let i = 0; i < n; i++) { const a = i / n * 6.2832, b = (i + 1) / n * 6.2832; F.m.rnd = i * 13 % 200; F.tri([mid, y], at(b, rose), at(a, rose), pane(PANES[(i + c) % 4]), 0.05); if (near) F.bar(...at(a, rose * 0.72), ...at(a, rose), 0.05, 0.06, T, 0.08); }
-    sun(F, mid, y, rose * 0.72, 0.07); ring(F, mid, y, rose, 0.18, T, 0.09, n); if (near) ring(F, mid, y, rose + 0.16, 0.1, L.high, 0.05, n);
+    sun(F, mid, y, rose * 0.72, 0.07, near ? 2 : 1); ring(F, mid, y, rose, 0.18, T, 0.09, n); if (near) ring(F, mid, y, rose + 0.16, 0.1, L.high, 0.05, n);
   }
   for (const q of [-1, 1]) {
     F.bar(mid + q * (mid + 0.1), y0 - 0.06, mid, y0 + rise + 0.16, 0.22, 0.34, T, 0.02);

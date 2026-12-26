@@ -1,3 +1,4 @@
+import { forgetDaylight } from '../game/luzes';
 import { core, request } from './core';
 import { newUid } from '../game/items';
 import { tileAt } from '../game/grid';
@@ -66,6 +67,7 @@ export function applyAction(s: GameState, intent: Intent, dm: boolean): Change |
   const changes = request<Change>(JSON.stringify(input), engine => engine.action(dm));
   if (changes.error) return changes;
   if (changes.scene) Object.assign(sc, changes.scene);
+  if (intent.t === 'dm.setAmbient') forgetDaylight(sc);
   if (changes.create) s.scenes[changes.create.id] = changes.create;
   if (changes.active) { s.activeSceneId = changes.active; s.combat = null; }
   if (changes.rules) s.rules = changes.rules;

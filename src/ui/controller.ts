@@ -5,13 +5,16 @@ import { app, events, shownGame, ui } from '../store';
 import { send } from '../net/session';
 import { findMonster } from '../net/bestiary';
 import { currentCombatant, moveLeft } from '../game/engine';
-import { blockGrid, dist, isWalkableTile, pathTo, reachable, tileAt, type Reach } from '../game/grid';
+import { blockGrid, dist, gatherCells, isWalkableTile, pathTo, reachable, tileAt, type Reach } from '../game/grid';
 import { canSee, lightGrid, lineOfSight, partyVision, SEEN_GRAY, sightRange, visionGrid } from '../game/vision';
 import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
 import { immobile } from '../rust/stance';
 import { zoneTint } from '../render/materials';
 import { placeAt, townIndex, townOf } from '../game/mapas';
+import { atHand, boxAt, hasKey, hasTools } from '../game/moveis';
+import { fixtureAt } from '../game/luzes';
+import type { Container } from '../game/types';
 
 // Liga o mouse/teclado às ações do jogo e calcula o que o chão deve destacar.
 
@@ -24,10 +27,19 @@ export function creatureAt(g: GameState, x: number, y: number) {
   return list.find((c) => !c.dead) ?? list[0];
 }
 
+/** A tela enxerga esta casa? Móvel e luminária tapam a própria casa: valem as vizinhas. */
+function inSight(g: GameState, x: number, y: number) {
+  const grid = screenVision(g), sc = g.scenes[g.activeSceneId];
+  if (!grid || grid[y * sc.w + x]) return true;
+  return !!sc.mapa && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !!grid[(y + dy) * sc.w + x + dx]);
+}
+/** Baú, saquinho ou móvel que se abre nesta casa. */
 export function containerAt(g: GameState, x: number, y: number) {
-  const grid = screenVision(g);
-  if (grid && !grid[y * g.scenes[g.activeSceneId].w + x]) return;
-  return Object.values(g.containers).find((b) => b.sceneId === g.activeSceneId && b.x === x && b.y === y);
+  return inSight(g, x, y) ? boxAt(g, g.activeSceneId, x, y) : undefined;
+}
+/** Fonte de luz do mapa nesta casa. */
+export function lampAt(g: GameState, x: number, y: number) {
+  return inSight(g, x, y) ? fixtureAt(g.scenes[g.activeSceneId], x, y) : null;
 }
 
 export function controllable(g: GameState, id: string) {
@@ -171,7 +183,59 @@ export function climb(level: number) {
   ui.set({ casa: null });
   send({ t: 'move', id: sel.id, x: best % sc.w, y: Math.floor(best / sc.w), force: false });
 }
+/** Anda até a escada e já passa para o outro andar (`near` e `far`: as duas pontas dela). */
+function takeStairs(g: GameState, sel: Creature, near: number, far: number) {
+  const sc = g.scenes[sel.sceneId], b = moveBudget(app.get().game ?? g, sel.id), ix = townIndex(townOf(sc)!);
+  if (!b.can) { say(b.why ?? 'Você não pode se mover agora.'); return; }
+  const { cost } = getReach(g, sel.id, b.feet < 9999 ? b.feet : 400);
+  // alguém parado no topo da escada: chega ao lado dele
+  let to = far;
+  if (cost[far] === Infinity) for (const d of [1, -1, sc.w, -sc.w, sc.w + 1, sc.w - 1, 1 - sc.w, -1 - sc.w]) { const i = far + d; if (ix.house[i] === ix.house[far] && ix.level[i] === ix.level[far] && cost[i] < cost[to]) to = i; }
+  if (cost[to] === Infinity) {
+    if (b.feet >= 9999) { say('Não há caminho até essa escada.'); return; }
+    // em combate: o que falta do turno só dá para chegar ao pé dela
+    if (cost[near] === Infinity || (sel.x === near % sc.w && sel.y === Math.floor(near / sc.w))) { say('A escada está longe demais para este turno.'); return; }
+    to = near;
+  }
+  if (ui.get().casa) ui.set({ casa: null });
+  send({ t: 'move', id: sel.id, x: to % sc.w, y: Math.floor(to / sc.w), force: false });
+}
 const say = (text: string) => events.emit({ k: 'toast', to: 'all', text, tone: 'info' });
+
+/** Leva o personagem até o lado de um objeto. Falso = não dá para chegar agora. */
+function approach(g: GameState, sel: Creature, b: { x: number; y: number; w?: number; h?: number }, what: string) {
+  const sc = g.scenes[sel.sceneId];
+  if (atHand(sc, b, sel)) return true;
+  const m = moveBudget(app.get().game ?? g, sel.id);
+  if (!m.can) { say(m.why ?? 'Você não pode se mover agora.'); return false; }
+  const { cost } = getReach(g, sel.id, m.feet < 9999 ? m.feet : 400);
+  let best: { x: number; y: number; c: number } | null = null;
+  for (let y = b.y - 1; y <= b.y + (b.h ?? 1); y++) for (let x = b.x - 1; x <= b.x + (b.w ?? 1); x++) {
+    const c = x < 0 || y < 0 || x >= sc.w || y >= sc.h ? Infinity : cost[y * sc.w + x];
+    if (c < (best?.c ?? Infinity) && atHand(sc, b, { x, y })) best = { x, y, c };
+  }
+  if (!best) { say(m.feet < 9999 ? `${what} está longe demais para este turno.` : `Não há caminho até ${what.toLowerCase()}.`); return false; }
+  send({ t: 'move', id: sel.id, x: best.x, y: best.y, force: false });
+  return true;
+}
+
+/** Abre um baú ou móvel. O mestre só olha e mexe; o personagem vai até lá e abre (`force`: tenta a fechadura). */
+export function openBox(g: GameState, sel: Creature | null, b: Container, at?: { x: number; y: number; cell: { x: number; y: number } }) {
+  const dm = app.get().role === 'dm', actor = sel && !sel.dead && controllable(g, sel.id) ? sel : null;
+  if (dm && (!actor || b.kind === 'movel' || !!b.locked)) { send({ t: 'dm.look', container: b.id }); return; }
+  if (!actor) return;
+  if (!dm && !approach(g, actor, b, b.name)) return;
+  // trancado: com as ferramentas, pergunta antes de tentar (em combate custa a ação)
+  if (b.locked && !dm && at && !hasKey(actor) && hasTools(actor)) { ui.set({ contextMenu: at }); return; }
+  send({ t: 'openContainer', id: actor.id, container: b.id });
+}
+
+/** Acende ou apaga uma fonte de luz do mapa. */
+export function useLamp(g: GameState, sel: Creature | null, x: number, y: number, on: boolean) {
+  const f = fixtureAt(g.scenes[g.activeSceneId], x, y), dm = app.get().role === 'dm', actor = sel && !sel.dead && controllable(g, sel.id) ? sel : null;
+  if (!f || (!dm && (!actor || !approach(g, actor, { x, y }, f.name)))) return;
+  send({ t: 'lamp', id: actor?.id ?? '', x, y, on });
+}
 
 /** Clique numa porta: quem está ao lado abre; de longe, anda até ela e abre. */
 export function useDoor(g: GameState, sel: Creature | null, x: number, y: number) {
@@ -315,7 +379,7 @@ export function updateView(r: Renderer) {
     v.reach = cost; v.reachMax = 1; v.path = null; v.targetCell = null;
   }
   const aim = u.leap?.kind === 'aim' && u.hoverCell && lp?.cells.some((p) => p.x === u.hoverCell!.x && p.y === u.hoverCell!.y) ? u.leap.area?.(u.hoverCell.x, u.hoverCell.y) : undefined;
-  v.zones = [...(g.zones ?? []).filter((z) => z.sceneId === g.activeSceneId).map((z) => ({ cells: z.cells, tint: zoneTint(z.spell, z.type) })), ...(aim ? [{ cells: aim, tint: 7 }] : [])];
+  v.zones = [...(g.zones ?? []).filter((z) => z.sceneId === g.activeSceneId).map((z) => ({ cells: z.cells, tint: zoneTint(z.spell, z.type) })), ...(aim ? [{ cells: aim, tint: 7 }] : []), ...(u.tool === 'teleport' && u.teleAt ? [{ cells: u.teleAt.cells, tint: 7 }] : [])];
   // névoa de guerra: jogador vê só o que o personagem ativo vê; mestre vê tudo (com a luz marcada)
   applyVision(r);
   // câmera: jogador segue o próprio personagem; mestre tem câmera livre
@@ -380,6 +444,12 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
       send({ t: 'dm.spawn', templateId: u.npcTemplate, x, y, monster });
     }
     else if (u.tool === 'chest') send({ t: 'dm.placeChest', x, y });
+    else if (u.tool === 'teleport') {
+      const ids = u.teleIds.filter((id) => g.creatures[id]), cells = ids.length ? gatherCells(g, g.activeSceneId, ids, x, y) : [];
+      if (!ids.length) say('Escolha na lista quem vai ser teleportado.');
+      else if (cells.length < ids.length) say(cells.length ? 'Não cabem todos aí: escolha um lugar mais aberto.' : 'Não dá para chegar aí: escolha um piso livre.');
+      ui.set({ teleAt: cells.length && cells.length === ids.length ? { x, y, cells } : null });
+    }
     else if (u.tool === 'erase') send({ t: 'dm.removeAt', x, y });
     return;
   }
@@ -411,25 +481,16 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
     ui.set({ contextMenu: { x: p.clientX, y: p.clientY, cell: p.cell } });
     return;
   }
-  if (box && sel && controllable(g, sel.id)) {
-    if (dist(sel.x, sel.y, x, y) > 1 && !isDm) {
-      events.emit({ k: 'toast', to: 'all', text: 'Chegue ao lado para abrir.', tone: 'info' });
-      return;
-    }
-    send({ t: 'openContainer', id: sel.id, container: box.id });
-    return;
-  }
+  // luz: aparece o botão de acender ou apagar (a escrivaninha e o altar também se abrem ou se usam por ali)
+  const lamp = c ? null : lampAt(g, x, y), who = !!sel && controllable(g, sel.id);
+  if (lamp && !lamp.door && (isDm || who)) { ui.set({ contextMenu: { x: p.clientX, y: p.clientY, cell: p.cell } }); return; }
+  if (box && !c && (isDm || who)) { openBox(g, sel, box, { x: p.clientX, y: p.clientY, cell: p.cell }); return; }
   const here = g.scenes[g.activeSceneId], code = here.mapa ? tileAt(here, x, y) : '';
   if (code === 'D' && !c) { useDoor(g, sel && !sel.dead ? sel : null, x, y); return; }
   if (sel && !c && code) {
-    // escada: clicar nos degraus (ou na casa onde já se está) leva ao outro lado
-    const ix = townIndex(townOf(here)!), i = y * here.w + x, to = ix.run.get(i) ?? (sel.x === x && sel.y === y ? ix.links.get(i) : undefined);
-    if (to !== undefined && controllable(g, sel.id)) {
-      const b = moveBudget(app.get().game ?? g, sel.id);
-      if (!b.can) say(b.why ?? 'Você não pode se mover agora.');
-      else { if (u.casa) ui.set({ casa: null }); send({ t: 'move', id: sel.id, x: to % here.w, y: Math.floor(to / here.w), force: false }); }
-      return;
-    }
+    // escada: clicar na seta ou nos degraus já leva ao outro andar
+    const ix = townIndex(townOf(here)!), i = y * here.w + x, to = ix.run.get(i) ?? ix.links.get(i);
+    if (to !== undefined && controllable(g, sel.id)) { takeStairs(g, sel, ix.links.get(to)!, to); return; }
   }
   if (sel && controllable(g, sel.id) && !c) {
     // decide pelo estado atual, não pela tela segurada durante os dados (a vez pode já ter chegado)

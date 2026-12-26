@@ -9,6 +9,7 @@ interface Core {
   finish_walk(w: number, spent: number, deduct: boolean, facing: number): void;
   reach(w: number, h: number, start: number, budget: number, alternate: boolean): void;
   route(end: number): number;
+  fixture_lit?(off: number, flipped: number, sunlit: number, byHand: number): number;
   illuminate(w: number, h: number, ambient: number): void;
   vision(w: number, h: number, start: number, blind: boolean, dark: number, truth: number, sense: number): void;
   sight(w: number, h: number, x: number, y: number, tx: number, ty: number): number;
@@ -98,6 +99,7 @@ interface Core {
   accepts(welcomed: boolean, welcome: boolean, current: number, received: number): number;
   admission(owned: boolean, sheet: boolean, template: boolean): number;
   spawn_cell(w: number, h: number, x: number, y: number): number;
+  gather(w: number, h: number, x: number, y: number, count: number): number;
   chess(w: number, h: number, x: number, y: number, kind: number): number;
   carried_kg(gold: number, equipped: number): number;
   capacity(str: number, factor: number): void;

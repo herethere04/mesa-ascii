@@ -12,6 +12,7 @@ mod health;
 mod juice;
 mod magic;
 mod motion;
+mod moveis;
 mod powers;
 mod relief;
 mod session;

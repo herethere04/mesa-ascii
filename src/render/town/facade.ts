@@ -1,3 +1,4 @@
+import { roll } from '../../game/mapas';
 import type { House, Town, Wing } from '../../rust/town';
 import { cathedralTop, cathedralWall } from './cathedral';
 import { porch, signpost } from './porch';
@@ -15,7 +16,7 @@ const IRON: Skin = { t: TEX.plain, c: [0.05, 0.05, 0.055] };
 const STONE: Skin = { t: TEX.stone, c: [0.78, 0.76, 0.74] };
 
 /** Sorteio estável por construção. */
-export const roll = (seed: number, n: number) => { const s = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453; return s - Math.floor(s); };
+export { roll };
 
 const PLASTER: RGB[] = [[0.92, 0.82, 0.66], [0.78, 0.74, 0.68], [0.86, 0.68, 0.46], [0.74, 0.62, 0.5], [0.96, 0.9, 0.8], [0.7, 0.7, 0.66], [0.8, 0.58, 0.44]];
 const SHUTTERS: RGB[] = [[0.35, 0.5, 0.42], [0.55, 0.22, 0.16], [0.32, 0.4, 0.55], [0.8, 0.7, 0.55], [0.5, 0.42, 0.3]];

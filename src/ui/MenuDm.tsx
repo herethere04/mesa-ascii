@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bestiario } from './bestiario/Bestiario';
 import { app, useStore } from '../store';
-import { newBlankCampaign, newDemoCampaign } from '../game/demo';
+import { newBlankCampaign, newDemoCampaign, newTownCampaign } from '../game/demo';
 import { applyIntent } from '../game/engine';
 import { townOf, unpackMaps } from '../game/mapas';
 import type { GameState, SceneData, TileCode } from '../game/types';
@@ -13,7 +13,7 @@ import { Glifo } from './glifos';
 
 // Menu do mestre: campanhas > mapa da campanha > lugar > abrir a mesa.
 
-const AMBIENT: Record<SceneData['ambient'], string> = { night: 'Noite', dusk: 'Crepúsculo', day: 'Dia', dungeon: 'Masmorra' };
+const AMBIENT: Record<SceneData['ambient'], string> = { night: 'Noite', dusk: 'Crepúsculo', day: 'Dia' };
 const DM_CTX = { isDm: true, playerKey: 'dm' };
 
 /** Grava a campanha; sem espaço no navegador, avisa no menu em vez de quebrar a tela. */
@@ -123,23 +123,31 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
   );
 }
 
+/** Mapas de partida de uma campanha nova. */
+const STARTS = [
+  { id: 'vallaki', name: 'Vallaki', info: 'A cidade inteira em escala real, com casas de vários andares', campaign: 'Vallaki' },
+  { id: 'demo', name: 'Clareira e masmorra', info: 'Demonstração pronta para jogar, com inimigos e baús', campaign: 'A Clareira dos Ciprestes' },
+  { id: 'blank', name: 'Em branco', info: 'Um terreno vazio para você desenhar', campaign: 'Nova Campanha' },
+] as const;
+
 function NewCampaign({ onCancel, onCreate }: { onCancel: () => void; onCreate: (g: GameState) => void }) {
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<'demo' | 'blank'>('demo');
+  const [kind, setKind] = useState<(typeof STARTS)[number]['id']>('vallaki');
+  const start = STARTS.find((s) => s.id === kind)!;
   const create = () => {
-    const n = name.trim() || (kind === 'demo' ? 'A Clareira dos Ciprestes' : 'Nova Campanha');
-    onCreate(kind === 'demo' ? newDemoCampaign(n) : newBlankCampaign(n));
+    const n = name.trim() || start.campaign;
+    const g = kind === 'vallaki' ? newTownCampaign(n) : kind === 'demo' ? newDemoCampaign(n) : newBlankCampaign(n);
+    if (g) onCreate(g); else app.set({ error: 'O mapa de Vallaki não abriu neste navegador.' });
   };
   return (
     <div className="card">
       <h4>Nova campanha</h4>
       <label>Nome</label>
-      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="A Clareira dos Ciprestes" maxLength={48}
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={start.campaign} maxLength={48}
         onKeyDown={(e) => e.key === 'Enter' && create()} />
-      <label>Começar com</label>
-      <div className="row">
-        <button className={kind === 'demo' ? 'on' : ''} onClick={() => setKind('demo')}>Demonstração (clareira e masmorra)</button>
-        <button className={kind === 'blank' ? 'on' : ''} onClick={() => setKind('blank')}>Em branco</button>
+      <label>Mapa</label>
+      <div className="mapas">
+        {STARTS.map((s) => <button key={s.id} className={`mapa-pronto ${kind === s.id ? 'on' : ''}`} aria-pressed={kind === s.id} onClick={() => setKind(s.id)}><b>{s.name}</b><span>{s.info}</span></button>)}
       </div>
       <div className="row" style={{ marginTop: 8 }}>
         <button className="primary" style={{ marginTop: 0 }} onClick={create}>Criar campanha</button>

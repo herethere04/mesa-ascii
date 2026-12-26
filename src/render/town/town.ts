@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import type { House, Town } from '../../rust/town';
 import type { GroundUniforms } from '../materials';
 import { doors, exterior, OUTER_TOP } from './facade';
-import { drawnElev, FLOOR, interior, type Lamp } from './interior';
+import { drawnElev, FLOOR, interior, itemsOf, type Lamp } from './interior';
 import { loadTownTextures, townMaterials, townU } from './material';
 import { FACE, Mesher, OUT, TEX } from './mesh';
 import { sitePieces, type SitePiece } from './site';
 import { LAMPS, thing } from './things';
 import { buildMeadow } from './meadow';
 import { BUSH, Forest } from './trees';
+import { setHouses } from '../dentro';
 
 // A cidade na cena: lotes de construções em dois níveis de detalhe, construções abertas (andar à mostra),
 // interiores montados na hora, e a tradução entre a grade do jogo (andares numa faixa à parte) e o mundo.
@@ -17,7 +18,10 @@ const CHUNK = 48;
 /** Peças pequenas só existem de perto. */
 const SMALL = new Set([7, 8, 19, 27, 17, 24, 36, 50, 40, 64, 69, 76, 77, 80, 81]);
 
-interface Chunk { x: number; z: number; r: number; houses: House[]; site: SitePiece[]; items: Town['items']; far?: THREE.Mesh; near?: THREE.Mesh }
+/** Altura do corpo dos objetos que se clicam (móveis que abrem e fontes de luz). */
+const STANDS: Record<number, number> = { 3: 1.7, 4: 1.7, 7: 0.75, 8: 0.65, 10: 0.85, 16: 0.7, 26: 0.95, 27: 0.5, 30: 0.8, 31: 0.75, 40: 0.55, 45: 0.6, 64: 0.4, 65: 1.2, 81: 0.5, 18: 1, 73: 1.7, 9: 1.5, 33: 1.1, 21: 2.25, 63: 1, 12: 1, 5: 0.6, 6: 0.6, 61: 0.7 };
+
+interface Chunk { /** Alguma luz mudou: refaz quando der. */ old?: boolean; oldFar?: boolean; x: number; z: number; r: number; houses: House[]; site: SitePiece[]; items: Town['items']; far?: THREE.Mesh; near?: THREE.Mesh }
 interface Open { level: number; slice: number; grow: number; closing: boolean; meshes: Map<number, { mesh: THREE.Mesh; lamps: Lamp[] }> }
 export interface Spot { x: number; y: number; z: number }
 
@@ -30,7 +34,7 @@ export class TownView {
   private mats: ReturnType<typeof townMaterials>;
   private azimuth = NaN;
   readonly lights: THREE.PointLight[];
-  private streetLamps: Lamp[] = [];
+  private streetLamps: (Lamp & { key: number })[] = [];
   private lampKey = '';
   private forest: Forest;
   private meadow: ReturnType<typeof buildMeadow>;
@@ -38,7 +42,7 @@ export class TownView {
   /** Algum corte mudou: a sombra precisa ser refeita. */
   dirty = true;
 
-  constructor(private gl: THREE.WebGLRenderer, private ground: GroundUniforms, readonly town: Town, private tiles: string) {
+  constructor(private gl: THREE.WebGLRenderer, private ground: GroundUniforms, readonly town: Town, private tiles: string, private lit: (cell: number) => boolean = () => true) {
     this.ready = loadTownTextures(gl);
     this.mats = townMaterials(ground);
     const n = town.houses.length;
@@ -57,7 +61,7 @@ export class TownView {
     for (const p of sitePieces(town)) chunk(p.x, p.z).site.push(p);
     for (const it of town.items) if (it.house < 0 && it.kind !== BUSH) {
       chunk(it.x + it.w / 2, it.y + it.h / 2).items.push(it);
-      if (LAMPS[it.kind]) this.streetLamps.push({ kind: it.kind, x: it.x + it.w / 2, y: 0, z: it.y + it.h / 2 });
+      if (LAMPS[it.kind]) this.streetLamps.push({ key: it.y * town.w + it.x, kind: it.kind, x: it.x + it.w / 2, y: 0, z: it.y + it.h / 2 });
     }
     this.chunks = [...map.values()];
     this.lights = Array.from({ length: 10 }, () => { const l = new THREE.PointLight('#ffb35c', 0, 8, 1.4); l.userData.town = true; return l; });
@@ -66,6 +70,7 @@ export class TownView {
     this.meadow = buildMeadow(ground);
     this.group.add(this.forest.group, this.meadow.mesh);
     this.rebuildDoors();
+    setHouses(this.floorsGrid(), town.w, town.groundH, this.table);
   }
 
   private mesh(m: Mesher) {
@@ -79,10 +84,11 @@ export class TownView {
   private buildChunk(c: Chunk, near: boolean) {
     const m = new Mesher();
     m.soft = near;
-    for (const h of c.houses) exterior(m, this.town, this.tiles, h, near);
+    for (const h of c.houses) { m.unlit = !this.lit(this.doorCell(h)); exterior(m, this.town, this.tiles, h, near); }
+    m.unlit = false;
     m.frame();
     for (const p of c.site) p.draw(m, near);
-    for (const it of c.items) if (near || !SMALL.has(it.kind)) thing(m, it, it.x + it.w / 2, 0, it.y + it.h / 2, near);
+    for (const it of c.items) if (near || !SMALL.has(it.kind)) { m.unlit = !this.lit(it.y * this.town.w + it.x); thing(m, it, it.x + it.w / 2, 0, it.y + it.h / 2, near); m.unlit = false; }
     if (!m.n) return undefined;
     const o = this.mesh(m);
     this.group.add(o);
@@ -115,6 +121,18 @@ export class TownView {
     this.dirty = true;
   }
 
+  private doorCell(h: House) { const l = h.levels[h.ground]; return (l.y + h.door.y) * this.town.w + l.x + h.door.x; }
+  /** Luzes acesas ou apagadas: refaz só os lotes e interiores em que alguma mudou. */
+  setLights(lit: (cell: number) => boolean, all: boolean) {
+    const was = this.lit, t = this.town, moved = (cell: number) => was(cell) !== lit(cell);
+    this.lit = lit;
+    townU.uLamps.value = all ? 0 : 1;
+    for (const c of this.chunks) if (c.houses.some((h) => moved(this.doorCell(h))) || c.items.some((it) => moved(it.y * t.w + it.x))) c.old = c.oldFar = true;
+    for (const [id, o] of this.open) for (const k of [...o.meshes.keys()]) if (itemsOf(t, t.houses[id], k).some((it) => moved(it.y * t.w + it.x))) { this.drop(o, k); this.ensure(id, o, k); }
+    this.show();
+    this.dirty = true;
+  }
+
   // ---------------------------------------------------------------- andares
 
   private drop(o: Open, k: number) { const q = o.meshes.get(k); if (!q) return; this.group.remove(q.mesh); q.mesh.geometry.dispose(); o.meshes.delete(k); }
@@ -122,7 +140,7 @@ export class TownView {
     if (k < 0 || o.meshes.has(k)) return;
     const m = new Mesher();
     m.soft = true;
-    const lamps = interior(m, this.town, this.tiles, this.town.houses[id], k), mesh = this.mesh(m);
+    const lamps = interior(m, this.town, this.tiles, this.town.houses[id], k, this.lit), mesh = this.mesh(m);
     this.group.add(mesh);
     o.meshes.set(k, { mesh, lamps });
   }
@@ -164,18 +182,20 @@ export class TownView {
   /** Tabela lida pelo material: andar, fatia e altura de corte de cada parede conforme o lado da câmera. */
   private write() {
     const d = this.table.image.data as Float32Array, n = this.town.houses.length;
-    for (let i = 0; i < n; i++) d[i * 4 + 3] = 0;
+    for (let i = 0; i < n; i++) d[i * 4 + 3] = d[(3 * n + i) * 4] = 0;
     for (const [id, o] of this.open) {
       const h = this.town.houses[id], l = h.levels[o.level], e = drawnElev(l.elev), next = h.levels[o.level + 1], attic = l.kind === 'sotao', cellar = l.elev < 0;
       const top = cellar ? 0 : next && next.kind !== 'sotao' ? next.elev : e + (h.kind === 'igreja' && l.kind === 'terreo' ? 5.6 : 2.4);
       d.set([e, o.slice, attic ? 99 : top, 1], id * 4);
-      const tall = top - e > 3;
+      const tall = top - e > 3, nave = h.kind === 'igreja' && l.kind === 'terreo'; // na igreja a parede do fundo sobe até o alto dos vitrais
       for (let f = 0; f < 4; f++) {
-        const [ox, oz] = OUT[f], facing = -(ox * Math.sin(this.azimuth) + oz * Math.cos(this.azimuth)), back = THREE.MathUtils.smoothstep(-facing, -0.2, 0.25);
-        d[(n + id) * 4 + f] = cellar ? 0.9 : (THREE.MathUtils.lerp(attic ? 0.2 : 0.3, attic ? 1.3 : tall ? 3 : 1.72, back)) * o.grow;
+        const [ox, oz] = OUT[f], facing = -(ox * Math.sin(this.azimuth) + oz * Math.cos(this.azimuth)), back = THREE.MathUtils.smoothstep(-facing, nave ? -0.3 : -0.2, nave ? 0.12 : 0.25);
+        d[(n + id) * 4 + f] = cellar ? 0.9 : (THREE.MathUtils.lerp(attic ? 0.2 : 0.3, attic ? 1.3 : nave ? 4.95 : tall ? 3 : 1.72, back)) * o.grow;
       }
       const at = l.x - h.x, az = l.y - h.y;
       d.set([at, az, (cellar ? 0.9 : tall ? 1.1 : 0.78) * o.grow, attic ? 999 : l.elev < 0 ? -1 : e - 0.3], (2 * n + id) * 4);
+      d[(3 * n + id) * 4 + 1] = (1 << o.level) | (cellar ? 2 << o.level : 0); // do porão se vê o chão da casa em volta
+      d[(3 * n + id) * 4] = 1 - THREE.MathUtils.clamp((o.slice - e) / Math.max(0.5, OUTER_TOP(h) - e), 0, 1);
     }
     this.table.needsUpdate = true;
     this.dirty = true;
@@ -200,6 +220,12 @@ export class TownView {
     const l = p.house.levels[p.level];
     return out.set(p.house.x + x - l.x + 0.5, drawnElev(l.elev) + FLOOR, p.house.y + y - l.y + 0.5);
   }
+  /** Construção de cada quadrado e quais andares dela existem ali (dentro.ts). */
+  private floorsGrid() {
+    const t = this.town, g = new Int32Array(t.w * t.groundH).fill(-1);
+    for (const h of t.houses) h.levels.forEach((l, k) => { for (let j = 0; j < h.h; j++) for (let i = 0; i < h.w; i++) if (t.owner[(l.y + j) * t.w + l.x + i] === h.id * 8 + k + 1) { const c = (h.y + j) * t.w + h.x + i; g[c] = Math.max(g[c], h.id) | 512 << k; } });
+    return g;
+  }
   private houseGrid: Int16Array | null = null;
   /** Construção cujo terreno cobre este ponto do mundo (-1 = nenhuma). */
   houseOn(x: number, z: number) {
@@ -222,6 +248,27 @@ export class TownView {
     return { x: h.levels[best].x + x - h.x, y: h.levels[best].y + y - h.y };
   }
 
+  /** Altura do que se clica de pé (armário, barril, lampião...), para o clique no corpo do móvel valer a casa dele. */
+  private tall: Map<number, { h: number; r: number }> | null = null;
+  private body(cell: number) {
+    if (!this.tall) {
+      this.tall = new Map();
+      for (const it of this.town.items) { const h = STANDS[it.kind]; if (h) for (let b = 0; b < it.h; b++) for (let a = 0; a < it.w; a++) this.tall.set((it.y + b) * this.town.w + it.x + a, { h, r: it.kind === 21 || it.kind === 33 ? 0.24 : 0.46 }); }
+    }
+    return this.tall.get(cell);
+  }
+  /** Primeiro móvel que o raio atravessa antes de tocar o piso em `t` (`dx, dy`: do mundo para a grade). */
+  private stand(ray: THREE.Ray, t: number, dx: number, dy: number, inside: (cell: number) => boolean) {
+    const { origin: o, direction: d } = ray, y0 = o.y + d.y * t, w = this.town.w;
+    for (let up = 2.4; up > 0; up -= 0.06) {
+      const s = t - up / -d.y, x = o.x + d.x * s, z = o.z + d.z * s, i = Math.floor(x) + dx, j = Math.floor(z) + dy;
+      if (s < 0 || i < 0 || j < 0 || i >= w) continue;
+      const b = inside(j * w + i) ? this.body(j * w + i) : undefined;
+      if (b && up <= b.h && Math.max(Math.abs(x - Math.floor(x) - 0.5), Math.abs(z - Math.floor(z) - 0.5)) <= b.r) return { x: i, y: j, p: new THREE.Vector3(x, y0 + up, z), s };
+    }
+    return null;
+  }
+
   /** O que o raio do mouse toca: casa da grade (piso à mostra, rua, porta) ou uma construção fechada. */
   pick(ray: THREE.Ray): { cell: { x: number; y: number } | null; house: number | null; point: THREE.Vector3 } | null {
     const o = ray.origin, d = ray.direction, at = (t: number) => new THREE.Vector3(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t), t = this.town;
@@ -230,10 +277,14 @@ export class TownView {
       best = -o.y / d.y; point = at(best);
       const x = Math.floor(point.x), y = Math.floor(point.z);
       cell = x >= 0 && y >= 0 && x < t.w && y < t.groundH ? { x, y } : null;
+      const b = this.stand(ray, best, 0, 0, (c) => c < t.w * t.groundH && !t.owner[c]);
+      if (b) { cell = { x: b.x, y: b.y }; best = b.s; point = b.p; }
       // porão e térreo abertos têm piso próprio
       for (const [id, q] of this.open) {
         if (q.closing) continue;
         const h = t.houses[id], l = h.levels[q.level], s = (drawnElev(l.elev) + FLOOR - o.y) / d.y, p = at(s), i = Math.floor(p.x) - h.x, j = Math.floor(p.z) - h.y;
+        const b = this.stand(ray, s, l.x - h.x, l.y - h.y, (c) => t.owner[c] === id * 8 + q.level + 1);
+        if (b && (b.s < best || l.elev <= 0)) { best = b.s; point = b.p; cell = { x: b.x, y: b.y }; continue; }
         if (i < 0 || j < 0 || i >= h.w || j >= h.h || t.owner[(l.y + j) * t.w + l.x + i] !== id * 8 + q.level + 1) continue;
         if (s < best || l.elev <= 0) { best = s; point = p; cell = { x: l.x + i, y: l.y + j }; }
       }
@@ -280,9 +331,12 @@ export class TownView {
     let made = false;
     for (const c of this.chunks) {
       const d = Math.max(0, Math.hypot(c.x - focus.x, c.z - focus.z) - CHUNK * 0.5), near = d < reach && dist < 85;
-      if (near && !c.near && !made) { c.near = this.buildChunk(c, true); made = true; this.dirty = true; }
+      // luz que mudou: troca a malha pronta por outra, uma por quadro
+      if (near && c.near && c.old && !made) { this.group.remove(c.near); c.near.geometry.dispose(); c.near = undefined; }
+      if (c.far && c.oldFar && !near && !made) { this.group.remove(c.far); c.far.geometry.dispose(); c.far = undefined; }
+      if (near && !c.near && !made) { c.near = this.buildChunk(c, true); c.old = false; made = true; this.dirty = true; }
       if (!near && c.near && d > reach + 60) { this.group.remove(c.near); c.near.geometry.dispose(); c.near = undefined; }
-      if (!c.far && !c.near && !made && (near || Math.hypot(c.x - cam.x, c.z - cam.z) < 900)) { c.far = this.buildChunk(c, false); made = true; this.dirty = true; }
+      if (!c.far && !c.near && !made && (near || Math.hypot(c.x - cam.x, c.z - cam.z) < 900)) { c.far = this.buildChunk(c, false); c.oldFar = false; made = true; this.dirty = true; }
       const full = near && !!c.near;
       if (c.near) c.near.visible = full;
       if (c.far) c.far.visible = !full;
@@ -298,12 +352,14 @@ export class TownView {
     if (key === this.lampKey) return;
     this.lampKey = key;
     const all: { l: Lamp; d: number }[] = [];
-    if (night > 0.3) for (const l of this.streetLamps) { const d = Math.hypot(l.x - focus.x, l.z - focus.z); if (d < 60) all.push({ l, d }); }
+    if (night > 0.3) for (const l of this.streetLamps) { if (!this.lit(l.key)) continue; const d = Math.hypot(l.x - focus.x, l.z - focus.z); if (d < 60) all.push({ l, d }); }
     for (const [id, o] of this.open) if (!o.closing) for (const [k, q] of o.meshes) if (k === o.level || k === this.below(id, o.level)) for (const l of q.lamps) if (LAMPS[l.kind]) all.push({ l, d: Math.hypot(l.x - focus.x, l.z - focus.z) - 4 });
-    all.sort((a, b) => a.d - b.d);
+    // as da casa à mostra vêm antes dos postes, que não clareiam lá dentro
+    const far = (q: { l: Lamp; d: number }) => q.d - (q.l.home ? 14 : 0);
+    all.sort((a, b) => far(a) - far(b));
     this.lights.forEach((s, i) => {
       const l = all[i]?.l, p = l && LAMPS[l.kind];
-      s.userData.base = p ? p.power * (0.35 + 0.65 * night) * inside : 0;
+      s.userData.base = p ? p.power * (l.home ? 1 : 0.35 + 0.65 * night) * inside : 0;
       s.intensity = s.userData.base;
       if (!p) return;
       s.position.set(l.x, l.y + p.y + 0.15, l.z); s.color.set(p.color); s.distance = p.range;
@@ -322,6 +378,7 @@ export class TownView {
     for (const c of this.chunks) { c.near?.geometry.dispose(); c.far?.geometry.dispose(); }
     for (const o of this.open.values()) for (const q of o.meshes.values()) q.mesh.geometry.dispose();
     this.doors?.geometry.dispose();
+    setHouses();
     this.table.dispose();
     this.forest.dispose();
     this.meadow.dispose();

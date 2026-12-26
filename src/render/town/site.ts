@@ -74,9 +74,9 @@ function gate(m: Mesher, w: Extract<TownWall, { k: 'portao' }>, poly: [number, n
 function estateWall(m: Mesher, w: Extract<TownWall, { k: 'muro' }>) {
   const x0 = w.x + 0.5, z0 = w.y + 0.5, x1 = w.x + w.w - 0.5, z1 = w.y + w.h - 0.5, g = w.x + w.gate + 0.5, s: Skin = { t: TEX.stone, c: [0.85, 0.8, 0.76] }, cap: Skin = { t: TEX.ashlar, c: [1.05, 1, 0.95] }, t = 0.2;
   const seg = (a: number, b: number, c: number, d: number) => { m.box(a, -0.1, b, c, 1.35, d, s); m.box(a - 0.06, 1.35, b - 0.06, c + 0.06, 1.47, d + 0.06, cap, 0, ''); };
-  seg(x0 - t, z0 - t, x1 + t, z0 + t); seg(x0 - t, z0 - t, x0 + t, z1 + t); seg(x1 - t, z0 - t, x1 + t, z1 + t); seg(x0 - t, z1 - t, g - 1.6, z1 + t); seg(g + 1.6, z1 - t, x1 + t, z1 + t);
-  for (const x of [g - 1.75, g + 1.75, x0, x1]) { m.box(x - 0.32, -0.1, z1 - 0.32, x + 0.32, 1.95, z1 + 0.32, cap); m.box(x - 0.4, 1.95, z1 - 0.4, x + 0.4, 2.07, z1 + 0.4, cap, 0, ''); m.blob(x, 2.27, z1, 0.22, 0.22, 0.22, cap, 9, 6); }
-  for (const s2 of [-1, 1]) for (let i = 0; i <= 7; i++) { const z = z1 - i * 0.2, x = g + s2 * 1.42; m.bar([x, 0.1, z], [x, 1.55 + Math.sin(i / 7 * 1.5) * 0.25, z], 0.035, 0.035, IRON, false); if (i === 7) for (const y of [0.3, 1.4]) m.bar([x, y, z1], [x, y, z], 0.035, 0.06, IRON, false); }
+  seg(x0 - t, z0 - t, x1 + t, z0 + t); seg(x0 - t, z0 - t, x0 + t, z1 + t); seg(x1 - t, z0 - t, x1 + t, z1 + t); seg(x0 - t, z1 - t, g - 2.1, z1 + t); seg(g + 2.1, z1 - t, x1 + t, z1 + t);
+  for (const x of [g - 2.3, g + 2.3, x0, x1]) { m.box(x - 0.32, -0.1, z1 - 0.32, x + 0.32, 1.95, z1 + 0.32, cap); m.box(x - 0.4, 1.95, z1 - 0.4, x + 0.4, 2.07, z1 + 0.4, cap, 0, ''); m.blob(x, 2.27, z1, 0.22, 0.22, 0.22, cap, 9, 6); }
+  for (const s2 of [-1, 1]) for (let i = 0; i <= 7; i++) { const z = z1 - i * 0.27, x = g + s2 * 1.94; m.bar([x, 0.1, z], [x, 1.55 + Math.sin(i / 7 * 1.5) * 0.25, z], 0.035, 0.035, IRON, false); if (i === 7) for (const y of [0.3, 1.4]) m.bar([x, y, z1], [x, y, z], 0.035, 0.06, IRON, false); }
 }
 
 export interface SitePiece { x: number; z: number; draw(m: Mesher, near: boolean): void }

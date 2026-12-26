@@ -1,3 +1,4 @@
+import { templarSun } from './sol';
 import { BAROVIA } from '../game/visuals';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -8,6 +9,8 @@ import { MAT } from './glyphs';
 import { glow, lit, radiant, wallMaterial, type Pattern } from './materials';
 import { LAYER, sharedTextures } from './textures';
 import { fireCard } from './particles';
+import { bladeFire } from './chama';
+import { engrave } from './runas';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
 import { forestProp, modelPiece, pieceMesh } from './models';
 import { disposeCharacterModel, hasCharacterModel, hasColossalSword, hasItemFile, hasItemModel, hasItemProp, makeCharacterModel, makeColossalSword, makeItemModel, makeItemProp, makeSolarShield, makeSolarStaff } from './characterModels';
@@ -206,11 +209,14 @@ const BLADE_GLOW: Record<string, [string, number, number, number]> = {
   ember_blade: ['#ff5a14', 5, 0.9, 0.05],
   crusader_blade: ['#a9c8ff', 1.8, 1, 0.12],
   martyr_femur: ['#ffecd0', 2.6, 1.3, 0.05],
+  flame_tongue: ['#ff6a1c', 3.4, 1.1, 0.03],
 };
 
 /** Arma luminosa: a parte da malha com o material "lamina" (separada em `modelos3d/polir.py`) emite luz com a textura dela. */
 function lightBlade(own: THREE.Group, def: ItemDef) {
-  if (def.look?.material !== 'fire' && !def.glow) return;
+  const lamp = def.look?.material === 'fire' || !!def.glow;
+  engrave(own, def.id);
+  if (!lamp) return;
   own.userData.fire = true;
   own.userData.light = BLADE_LIGHT[def.id];
   const [color, power, contrast, base] = BLADE_GLOW[def.id] ?? [def.look?.color ?? '#ffffff', 1.5, 1.2, 0.1];
@@ -312,27 +318,36 @@ function weaponMesh(def: ItemDef): THREE.Group | null {
   return g;
 }
 
+/** Sol templário em malhas: raios, disco e traços do rosto. `z` acompanha a superfície onde ele fica. */
+function sunMesh(R: number, detail: 0 | 1 | 2, mats: { gold: THREE.Material; line: THREE.Material; ray?: THREE.Material }, z: (x: number, y: number) => number = () => 0): THREE.Group {
+  const g = new THREE.Group(), to = { ray: [] as number[], gold: [] as number[], line: [] as number[] };
+  templarSun((a, b, c, part, layer) => { const out = to[part === 'line' ? 'line' : part === 'disc' || part === 'cheek' ? 'gold' : 'ray']; for (const [x, y] of [a, b, c]) out.push(x, y, z(x, y) + layer * 0.0012); }, R, detail);
+  for (const k of ['ray', 'gold', 'line'] as const) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(to[k], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(to[k].flatMap((_, i) => i % 3 ? [] : [to[k][i], to[k][i + 1]]), 2));
+    geo.computeVertexNormals();
+    g.add(mesh(geo, mats[k] ?? mats.gold));
+  }
+  return g;
+}
+
 function shieldMesh(def: ItemDef): THREE.Group {
   const own = makeItemModel(def.id) ?? makeItemProp(def.look?.prop);
-  if (own) return own;
+  if (own) { lightBlade(own, def); return own; }
   const g = new THREE.Group();
   const face = lookMaterial(def.look?.material ?? 'wood', def.look?.color ?? '#5a4030');
   const rim = COMMON.iron();
   const heater = [[-0.17, 0.21], [0.17, 0.21], [0.17, 0.03], [0.12, -0.13], [0, -0.25], [-0.12, -0.13], [-0.17, 0.03]];
   g.add(mesh(extrude(heater, 0.024, 0.008), face));
   g.add(mesh(extrude(heater.map(([x, y]) => [x * 1.07, y * 1.07 + 0.003]), 0.012, 0.004), rim, 0, 0, -0.008));
-  // Sol de bronze sobre campo carmesim
+  // sol templário de bronze sobre campo carmesim
   const brass = COMMON.brass();
   const field = heater.map(([x,y]) => [x*0.83,y*0.85]);
   g.add(mesh(extrude(field,0.003,0.001),lit({color:'#731e26',mat:MAT.leather}),0,0,0.022));
-  const sun = Array.from({ length: 24 }, (_,i) => {
-    const angle = i * Math.PI / 12;
-    const radius = i%2 ? 0.053 : i%6 ? 0.086 : 0.119;
-    return [Math.sin(angle)*radius, Math.cos(angle)*radius];
-  });
-  g.add(mesh(extrude(sun,0.005,0.001),brass,0,0.019,0.028));
-  g.add(mesh(sph(0.043,16,10),rim,0,0.019,0.031));
-  g.add(mesh(new THREE.TorusGeometry(0.046,0.005,6,24),brass,0,0.019,0.035));
+  const sun = sunMesh(0.118, 1, { gold: brass, line: lit({ color: '#24120c', mat: MAT.default }) });
+  sun.position.set(0, 0.019, 0.029);
+  g.add(sun);
   g.add(studs(heater.map(([x,y]) => [x*0.93,y*0.93,0.022]),0.009,brass));
   return g;
 }
@@ -657,6 +672,8 @@ function addHeldEquipment(c: Creature, F: Figure, hands: THREE.Object3D[], shiel
       F.tip = new THREE.Object3D();
       F.tip.position.y = Math.max(0.1, top);
       w.add(F.grip, F.tip);
+      const fire = bladeFire(main.id, top);
+      if (fire) w.add(fire);
       if (staff) {
         F.solarStaff = staff;
         staff.position.set(0.01, -0.058, 0);
@@ -1276,7 +1293,7 @@ function branches(g: THREE.Group, from: THREE.Vector3, dir: THREE.Vector3, len: 
   }
 }
 
-export function buildProp(p: Prop, ambient: string): Built {
+export function buildProp(p: Prop, ambient: string, burning = true): Built {
   const g = new THREE.Group();
   const lights: THREE.PointLight[] = [];
   const flames: THREE.Object3D[] = [];
@@ -1383,12 +1400,13 @@ export function buildProp(p: Prop, ambient: string): Built {
       g.add(mesh(cyl(0.075, 0.045, 0.12, 8, true), iron, 0, 1.26, 0));
       for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; g.add(segment(new THREE.Vector3(Math.cos(a) * 0.07, 1.31, Math.sin(a) * 0.07), new THREE.Vector3(Math.cos(a) * 0.09, 1.45, Math.sin(a) * 0.09), 0.008, 0.008, iron)); }
       g.add(mesh(cyl(0.05, 0.05, 0.08, 8), M.cloth('#3a2a1a'), 0, 1.3, 0));
+      if (!burning) break;
       const f = flame(1.15);
       f.position.y = 1.33;
       g.add(f);
       flames.push(f);
       // alcance igual ao das regras: 6 m de luz plena + 6 m de penumbra (8 quadrados)
-      const l = new THREE.PointLight('#ffa050', ambient === 'dungeon' ? 5.5 : 4, 9, 1.25);
+      const l = new THREE.PointLight('#ffa050', ambient === 'night' ? 5.5 : 4, 9, 1.25);
       l.position.y = 1.55;
       g.add(l);
       lights.push(l);
@@ -1401,8 +1419,9 @@ export function buildProp(p: Prop, ambient: string): Built {
         const a = (i / 3) * Math.PI * 2;
         g.add(mesh(tube([[Math.cos(a) * 0.14, 0.48, Math.sin(a) * 0.14], [Math.cos(a) * 0.24, 0.25, Math.sin(a) * 0.24], [Math.cos(a) * 0.26, 0.0, Math.sin(a) * 0.26]], 0.022, 8, 5), metal));
       }
-      const coals = glow('#b8320a', MAT.fire);
+      const coals = burning ? glow('#b8320a', MAT.fire) : M.rock('#1c1a1a');
       for (let i = 0; i < 6; i++) { const a = rnd() * 6.28, rr = rnd() * 0.18; const coal = mesh(jitterGeom(new THREE.DodecahedronGeometry(0.06, 0), 0.03, seed + i), coals, Math.cos(a) * rr, 0.62, Math.sin(a) * rr); coal.castShadow = false; g.add(coal); }
+      if (!burning) { g.scale.setScalar(s); break; }
       for (let i = 0; i < 3; i++) { const f = flame(1.7 - i * 0.3); f.position.set((i - 1) * 0.1, 0.64, (i % 2) * 0.08); g.add(f); flames.push(f); }
       const l = new THREE.PointLight('#ff8a3a', 6.5, 9.5, 1.25);
       l.position.y = 1.1;
@@ -1530,11 +1549,19 @@ export function buildProp(p: Prop, ambient: string): Built {
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), y = pos.getY(i);
         const rag = y < -0.42 ? Math.abs(Math.sin(x * 25)) * 0.12 : 0;
-        pos.setXYZ(i, x, y + rag, Math.sin(y * 5 + x * 3) * 0.04);
+        pos.setXYZ(i, x, y + rag, Math.sin(y * 5 + x * 3) * 0.03);
       }
       cloth.computeVertexNormals();
-      g.add(mesh(cloth, M.cloth('#4a0f12'), 0, 1.53, 0.02));
-      g.add(mesh(extrude([[0, 0.09], [0.07, 0], [0, -0.12], [-0.07, 0]], 0.01, 0.004), lookMaterial('gold', '#b8963a'), 0, 1.6, 0.06));
+      g.add(mesh(cloth, M.cloth('#c8921c'), 0, 1.53, 0.075));
+const red = M.cloth('#7a1518'), sun = () => sunMesh(0.23, 2, { ray: red, gold: M.cloth('#e0b23c'), line: M.cloth('#3a0a0b') }, (x, y) => Math.sin((y + 0.03) * 5 + x * 3) * 0.03);
+      const front = sun();
+      front.position.set(0, 1.56, 0.081);
+      g.add(front);
+      for (const y of [0.485, -0.36]) { // barras carmesins
+        const bar = new THREE.PlaneGeometry(0.55, 0.035, 6, 1), q = bar.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < q.count; i++) q.setZ(i, Math.sin((q.getY(i) + y) * 5 + q.getX(i) * 3) * 0.03 + 0.004);
+        g.add(mesh(bar, red, 0, 1.53 + y, 0.075));
+      }
       break;
     }
   }

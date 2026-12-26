@@ -87,9 +87,9 @@ pub extern "C" fn dispatch(dm: bool) -> u32 {
         }
         match t {
             "move" | "attack" | "roll" | "useItem" | "steal" | "dm.startCombat"
-            | "dm.addToCombat" | "cast" | "act" | "power" | "auto" | "promote" | "leap" => 2,
-            "openContainer"
-            | "door"
+            | "dm.addToCombat" | "cast" | "act" | "power" | "auto" | "promote" | "leap" | "openContainer" => 2,
+            "door"
+            | "lamp"
             | "takeFromContainer"
             | "equip"
             | "attune"
@@ -120,6 +120,11 @@ pub extern "C" fn dispatch(dm: bool) -> u32 {
             | "dm.setScene"
             | "dm.newScene"
             | "dm.addMap"
+            | "dm.teleport"
+            | "dm.look"
+            | "dm.lock"
+            | "dm.takeOut"
+            | "dm.lights"
             | "dm.setWeather"
             | "dm.stress"
             | "dm.fear"

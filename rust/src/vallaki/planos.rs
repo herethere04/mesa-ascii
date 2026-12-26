@@ -38,12 +38,12 @@ pub const PLANS: &[Plan] = &[MANSION, CHURCH, INN, WACHTER, COFFIN];
 
 const MANSION: Plan = Plan {
     kind: MANSAO,
-    at: (290, 218),
+    at: (295, 217),
     size: (24, 14),
-    side: 1,
-    door: (23, 6),
+    side: 0,
+    door: (6, 13),
     roof: 1,
-    chimneys: &[(0, 7), (11, 2), (12, 11), (22, 3)],
+    chimneys: &[(0, 7), (11, 2), (12, 11), (23, 3)],
     floors: &[
         Floor {
             kind: TERREO,
@@ -56,14 +56,14 @@ const MANSION: Plan = Plan {
                 "#...#.....#......#..#D##",
                 "##D##.....#......#.....#",
                 "j...###D######D###.....#",
-                "#...D..................D",
-                "#...#..................D",
-                "#...###D######D###.....#",
+                "#...D..................j",
+                "#...#..................j",
+                "#...##DD######D###.....#",
                 "#...#....#.......####D##",
                 "D...D....#.......#.....j",
                 "#...#....D.......#.....#",
                 "#...#....#.......#.....#",
-                "#######j###j###j###j####",
+                "######DD###j###j###j####",
             ],
             items: &[
                 (ESTANTE, 1, 1, 0, 2, 1), (BANCADA, 1, 3, 2, 1, 1), (TONEL, 3, 1, 3, 1, 1),
@@ -72,7 +72,7 @@ const MANSION: Plan = Plan {
                 (ARMARIO, 21, 1, 0, 2, 1),
                 (TAPETE, 6, 6, 0, 16, 2), (VELAS, 5, 6, 1, 1, 1), (VELAS, 19, 8, 2, 1, 1), (VELAS, 11, 6, 0, 1, 1), (VELAS, 16, 7, 2, 1, 1),
                 (LAREIRA, 1, 7, 1, 1, 1), (MESA, 2, 9, 0, 2, 1), (BANCADA, 1, 6, 1, 1, 1), (TONEL, 3, 5, 3, 1, 1),
-                (MESA, 5, 9, 0, 3, 1), (MESA, 5, 12, 0, 3, 1),
+                (TAPETE, 6, 9, 0, 2, 4), (VELAS, 5, 9, 1, 1, 1), (VELAS, 8, 9, 3, 1, 1), (MESINHA, 5, 12, 0, 1, 1), (ESTATUETA, 8, 12, 3, 1, 1),
                 (TAPETE, 11, 10, 0, 5, 2), (MESA_FARTA, 11, 10, 0, 5, 2), (ARMARIO, 10, 12, 2, 2, 1), (VELAS, 16, 9, 0, 1, 1),
                 (SOFA, 20, 12, 2, 2, 1), (POLTRONA, 18, 10, 1, 1, 1), (POLTRONA, 18, 12, 1, 1, 1), (MESINHA, 22, 12, 3, 1, 1), (TAPETE, 19, 10, 0, 3, 2),
             ],
@@ -95,7 +95,7 @@ const MANSION: Plan = Plan {
                 "#...#.######.#####.....#",
                 "#####..................#",
                 "##.....................#",
-                "########j###j###j##j####",
+                "######jj####j###j##j####",
             ],
             items: &[
                 (CAMA_CASAL, 3, 1, 0, 2, 2), (POLTRONA, 1, 1, 0, 1, 1), (ARMARIO, 1, 4, 1, 1, 1), (VELAS, 5, 1, 0, 1, 1),
@@ -135,7 +135,7 @@ const MANSION: Plan = Plan {
     ],
     steps: &[(0, 18, 5, 2, 3), (0, 19, 5, 2, 3), (0, 1, 12, 1, 2), (1, 2, 3, 1, 1)],
     // corpo comprido e dois frontões que cruzam a cumeeira, como na prancha da casa senhorial
-    wings: &[(0., 0., 24., 14., 4.3, 5.6, 0, 0), (2., 0., 7., 14., 4.3, 5., 1, 0), (15., 0., 7., 14., 4.3, 5., 1, 0)],
+    wings: &[(0., 0., 24., 14., 4.3, 5.6, 0, 0), (3., 0., 8., 14., 4.3, 5., 1, 0), (13., 0., 8., 14., 4.3, 5., 1, 0)],
 };
 
 const CHURCH: Plan = Plan {
@@ -214,12 +214,12 @@ const CHURCH: Plan = Plan {
                 "            ______",
             ],
             items: &[
-                (ALTAR, 10, 2, 0, 1, 1), (ALTAR, 19, 2, 0, 1, 1), (VELAS, 9, 3, 0, 1, 1), (VELAS, 20, 3, 0, 1, 1), (VITRAL, 10, 2, 0, 2, 2), (VITRAL, 14, 1, 0, 2, 2), (VITRAL, 18, 2, 3, 2, 2),
-                (ESTRADO, 12, 5, 0, 6, 5), (ALTAR, 14, 8, 0, 2, 1), (VELAS, 12, 8, 0, 1, 1), (VELAS, 17, 8, 0, 1, 1),
+                (ALTAR, 10, 2, 0, 1, 1), (ALTAR, 19, 2, 0, 1, 1), (VELAS, 9, 3, 0, 1, 1), (VELAS, 20, 3, 0, 1, 1),
+                (ESTATUETA, 13, 1, 0, 1, 1), (ESTATUETA, 16, 1, 0, 1, 1), (TAPETE, 14, 1, 1, 2, 7),
+                (ESTRADO, 12, 5, 0, 6, 5), (ALTAR, 14, 8, 0, 2, 1), (VELAS, 12, 8, 0, 1, 1), (VELAS, 17, 8, 0, 1, 1), (BANCO, 12, 5, 1, 1, 2), (BANCO, 17, 5, 3, 1, 2),
                 (ESTANTE, 9, 5, 0, 1, 1), (BANCO, 10, 5, 3, 1, 1),
                 (TAPETE, 14, 11, 1, 2, 4), (TAPETE, 14, 24, 1, 2, 12), (TAPETE, 1, 19, 0, 8, 2), (MOSAICO, 12, 17, 0, 6, 6),
                 (ORGAO, 9, 12, 1, 2, 4),
-                (VITRAL, 9, 28, 1, 2, 3), (VITRAL, 9, 30, 1, 2, 3), (VITRAL, 9, 33, 1, 2, 3), (VITRAL, 19, 23, 3, 2, 3), (VITRAL, 19, 25, 3, 2, 3), (VITRAL, 19, 28, 3, 2, 3), (VITRAL, 19, 32, 3, 2, 3), (VITRAL, 23, 12, 3, 2, 3), (VITRAL, 22, 15, 1, 2, 2),
                 (BANCO, 12, 13, 2, 2, 1), (BANCO, 16, 13, 2, 2, 1), (BANCO, 12, 15, 2, 2, 1), (BANCO, 16, 15, 2, 2, 1),
                 (BANCO, 12, 24, 2, 2, 1), (BANCO, 16, 24, 2, 2, 1), (BANCO, 12, 26, 2, 2, 1), (BANCO, 16, 26, 2, 2, 1), (BANCO, 12, 28, 2, 2, 1), (BANCO, 16, 28, 2, 2, 1),
                 (BANCO, 12, 30, 2, 2, 1), (BANCO, 16, 30, 2, 2, 1), (BANCO, 12, 32, 2, 2, 1), (BANCO, 16, 32, 2, 2, 1), (BANCO, 12, 34, 2, 2, 1), (BANCO, 16, 34, 2, 2, 1),
@@ -292,8 +292,8 @@ const INN: Plan = Plan {
     kind: ESTALAGEM,
     at: (268, 247),
     size: (26, 15),
-    side: 1,
-    door: (21, 8),
+    side: 2,
+    door: (15, 0),
     roof: 1,
     chimneys: &[(11, 0)],
     floors: &[
@@ -302,7 +302,7 @@ const INN: Plan = Plan {
             elev: 0.,
             tile: b'm',
             rows: &[
-                "        ####jj####j#E",
+                "        ####jj#D#j##E",
                 "        D.....#....#",
                 "####D####.....#....#",
                 "#;;#;#;;#.....D....#",
@@ -368,10 +368,10 @@ const INN: Plan = Plan {
 
 const WACHTER: Plan = Plan {
     kind: SOLAR,
-    at: (664, 267),
+    at: (664, 264),
     size: (22, 15),
-    side: 0,
-    door: (13, 12),
+    side: 2,
+    door: (13, 0),
     roof: 1,
     chimneys: &[(6, 6), (19, 8)],
     floors: &[
@@ -472,8 +472,8 @@ const COFFIN: Plan = Plan {
     kind: FUNERARIA,
     at: (340, 230),
     size: (11, 15),
-    side: 1,
-    door: (10, 2),
+    side: 0,
+    door: (7, 14),
     roof: 1,
     chimneys: &[],
     floors: &[
@@ -496,7 +496,7 @@ const COFFIN: Plan = Plan {
                 "#...#.#...j",
                 "#...#.#...#",
                 "#...D.....#",
-                "##D#####j##",
+                "##D####D#j#",
             ],
             items: &[
                 (CAIXAO, 1, 1, 1, 2, 1), (CAIXAO, 4, 1, 1, 2, 1), (CAIXAO, 7, 1, 1, 2, 1), (CAIXAO, 1, 3, 1, 2, 1), (CAIXAO, 4, 3, 1, 2, 1), (CAIXAO, 9, 4, 2, 1, 2), (CAIXAO, 7, 7, 2, 1, 2), (CAIXAO, 9, 7, 2, 1, 2), (VELAS, 5, 5, 1, 1, 1),

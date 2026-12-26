@@ -168,6 +168,8 @@ export interface Creature {
   weaponProfs?: string[];
   /** Proficiências com armaduras e escudos (mesma regra: sem a lista, sabe usar todas). */
   armorProfs?: string[];
+  /** Proficiências com ferramentas ("ferramentas de ladrão"...). */
+  toolProfs?: string[];
   /** Invocações místicas da ficha (Explosão Agonizante). */
   invocations?: string[];
   /** Talentos da ficha (ids de FEAT: dual_wielder...). */
@@ -394,7 +396,8 @@ export interface Prop {
 export interface Container {
   id: string;
   name: string;
-  kind: 'chest' | 'corpse' | 'sack';
+  /** `movel`: móvel do próprio mapa (armário, barril...), que já tem desenho e ocupa a casa dele. */
+  kind: 'chest' | 'corpse' | 'sack' | 'movel';
   sceneId: string;
   x: number;
   y: number;
@@ -403,6 +406,11 @@ export interface Container {
   gold: number;
   open: boolean;
   locked?: boolean;
+  /** CD da fechadura (15 se faltar). */
+  dc?: number;
+  /** Tamanho em casas (móveis grandes). */
+  w?: number;
+  h?: number;
 }
 
 export interface SceneData {
@@ -412,10 +420,12 @@ export interface SceneData {
   h: number;
   tiles: string; // w*h caracteres TileCode
   props: Prop[];
-  ambient: 'night' | 'dusk' | 'day' | 'dungeon';
+  ambient: 'night' | 'dusk' | 'day';
   /** Noite de lua cheia brilhante: penumbra em vez de escuridão. */
   moonlight?: boolean;
   weather: 'clear' | 'rain';
+  /** Luzes apagadas: `off` = todas; `flip` = casas que fogem à regra geral; `dia` = as da rua acesas à mão de dia (ver luzes.ts). */
+  luzes?: { off: boolean; flip: number[]; dia?: number[] };
   spawn: { x: number; y: number };
   /** Mapa pronto gerado em Rust: os pisos não vão para o salvamento nem para a rede (ver mapas.ts). */
   mapa?: 'vallaki';
@@ -628,9 +638,17 @@ export type Intent =
   | { t: 'dm.removeAt'; x: number; y: number }
   | { t: 'dm.placeChest'; x: number; y: number }
   | { t: 'dm.addItemToContainer'; container: string; itemId: string; qty?: number }
+  | { t: 'dm.look'; container: string }
+  | { t: 'dm.lock'; container: string; on: boolean; dc?: number }
+  | { t: 'dm.takeOut'; container: string; itemUid: string }
   | { t: 'dm.setScene'; sceneId: string; movePlayers: boolean }
   | { t: 'dm.addMap'; mapa: 'vallaki' }
+  /** Leva as criaturas para junto de (x, y) na cena aberta, uma em cada casa. */
+  | { t: 'dm.teleport'; ids: string[]; x: number; y: number }
   | { t: 'door'; id: string; x: number; y: number }
+  /** Acender ou apagar uma fonte de luz do mapa. */
+  | { t: 'lamp'; id: string; x: number; y: number; on: boolean }
+  | { t: 'dm.lights'; on: boolean }
   | { t: 'dm.newScene'; name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] }
   | { t: 'dm.setWeather'; weather: SceneData['weather'] }
   | { t: 'dm.stress'; ids: string[]; delta: number }

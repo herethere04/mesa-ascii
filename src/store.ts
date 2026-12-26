@@ -22,7 +22,7 @@ export function useStore<T extends object, R>(store: ReturnType<typeof createSto
   return useSyncExternalStore(store.subscribe, () => sel(store.get()));
 }
 
-export type Tool = 'select' | 'paint' | 'prop' | 'npc' | 'chest' | 'erase';
+export type Tool = 'select' | 'paint' | 'prop' | 'npc' | 'chest' | 'erase' | 'teleport';
 
 export interface AppState {
   screen: 'menu' | 'game';
@@ -51,6 +51,9 @@ export interface UiState {
   stealTargetId: string | null;
   contextMenu: { x: number; y: number; cell: { x: number; y: number } } | null;
   combatPreselect: string[];
+  /** Teleporte do mestre: quem vai, e o ponto clicado esperando confirmação (com as casas de chegada). */
+  teleIds: string[];
+  teleAt: { x: number; y: number; cells: number[] } | null;
   /** Mestre: ver a mesa pela visão desta criatura (névoa e luz como o jogador). */
   dmVisionId: string | null;
   /** Mestre em modo streaming: a tela fica como a dos jogadores (visão do grupo, sem PV dos inimigos). */
@@ -113,6 +116,8 @@ export const ui = createStore<UiState>({
   stealTargetId: null,
   contextMenu: null,
   combatPreselect: [],
+  teleIds: [],
+  teleAt: null,
   dmVisionId: null,
   stream: localStorage.getItem('mesa-stream') === '1',
   leap: null,

@@ -207,7 +207,8 @@ def imagem(vetor, lado=1024, q=88):
 def gravar(destino, nome, v, tri, cor, orm, brilho):
     grupos = [('', tri)]
     if brilho is not None:
-        acesa = v[tri, 1].mean(1) > brilho
+        # altura em que a parte acesa começa, ou a marca de cada triângulo (forjar.py)
+        acesa = brilho if isinstance(brilho, np.ndarray) else v[tri, 1].mean(1) > brilho
         grupos = [('', tri[~acesa]), ('lamina', tri[acesa])]
     bin_, vistas, campos, prims, mats = bytearray(), [], [], [], []
 

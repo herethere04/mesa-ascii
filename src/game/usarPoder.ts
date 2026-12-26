@@ -38,17 +38,17 @@ const around = (s: GameState, c: Creature, squares: number, test: (o: Creature) 
 // ------------------------------------------------------------------ testes de atributo e perícia
 
 /** Rola um teste de perícia ou atributo com tudo o que mexe nele: condições, magias, Talento Confiável e Orientação. */
-export function skillRoll(s: GameState, c: Creature, what: Skill | Ability, o: { adv?: string; dis?: string } = {}) {
+export function skillRoll(s: GameState, c: Creature, what: Skill | Ability, o: { adv?: string; dis?: string; prof?: number } = {}) {
   const ab = SKILL_ABILITY[what as Skill] ?? (what as Ability), skill = what !== ab, on = (l?: string[]) => !!l?.some((k) => k === ab || k === what || k === 'all');
   const adv = [o.adv, what === 'stealth' && bears(c, 'cloak_elvenkind') && 'Capa Élfica', what === 'stealth' && bears(c, 'boots_elvenkind') && 'Botas Élficas', raging(c) && ab === 'str' && 'Fúria', what === 'stealth' && effect(c, 'trickBless')?.name, ...(c.effects ?? []).filter((e) => on(e.checkAdv)).map((e) => e.name)].filter(Boolean);
   const dis = [o.dis, c.darkGift === 'watchers' && ['deception', 'performance', 'persuasion'].includes(what) && !effect(c, 'scatter') && 'Presença Terrível', (ab === 'str' || ab === 'dex') && clumsy(c) && 'armadura sem proficiência', what === 'stealth' && item(c.equipment.chest)?.armor?.noisy && !(feat(c, 'medium_armor_master') && wearing(c) === 'medium') && 'armadura barulhenta', ...['envenenado', 'amedrontado'].filter((k) => c.conditions.includes(k)), (c.exhaustion ?? 0) >= 1 && 'exaustão', ...(c.effects ?? []).filter((e) => on(e.checkDis)).map((e) => e.name)].filter(Boolean);
   const side = advantage(adv.length, dis.length);
   let r = d20(side);
   if (r.value === 1 && c.raceId === 'halfling') { const v = rnd(20); r = { value: v, rolls: [...r.rolls, v] }; }
-  const trained = skill && (c.skills.includes(what as Skill) || !!c.expertise?.includes(what as Skill));
+  const trained = !!o.prof || skill && (c.skills.includes(what as Skill) || !!c.expertise?.includes(what as Skill));
   const face = checkFace(r.value, lv(c, 'rogue') >= 11 && trained, ab === 'cha' && !!effect(c, 'glibness'));
   const notes = [...(side ? [`${side === 'adv' ? 'vantagem' : 'desvantagem'}, ${(side === 'adv' ? adv : dis).join(', ')}: ${r.rolls.join('/')}`] : []), ...(face > r.value ? [`conta como ${face}`] : [])];
-  let b = skill ? skillBonus(c, what as Skill) : am(c, ab);
+  let b = skill ? skillBonus(c, what as Skill) : am(c, ab) + (o.prof ?? 0);
   const guide = c.effects?.find((e) => e.boost && e.boostFor === 'check');
   if (guide) { const v = rnd(guide.boost!); b += v; notes.push(`${guide.name} +${v}`); dropEffect(c, guide); settleConcentration(s, guide.by, guide.spell); }
   return { r, bonus: b, total: face + b, text: `${r.value}${fmtMod(b)}${notes.length ? ` (${notes.join('; ')})` : ''}` };

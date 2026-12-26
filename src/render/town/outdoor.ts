@@ -1,5 +1,6 @@
 import { roll } from './facade';
 import { FACE, FLAG, type Mesher, type RGB, shade, type Skin, TEX, type V3 } from './mesh';
+import { templarSun } from '../sol';
 import { barrel, CLOTHS, crate, OAK, plain, sack, STRAW, wood } from './kit';
 
 // O que enche a rua, a feira e os quintais. Tudo montado de frente para +z, centro na origem,
@@ -80,6 +81,7 @@ export function stall(m: Mesher, W: number, D: number, seed: number, near: boole
 
 /** Chama em gomos (o brilho sai do vértice). */
 const fire = (m: Mesher, y: number, r: number, h: number, seed: number) => {
+  if (m.unlit) { m.blob(0, y, 0, r * 0.75, 0.05, r * 0.75, plain(0.035, 0.03, 0.028), 8, 3); return; }
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4 + seed, d = i ? r * (0.3 + 0.5 * roll(seed, i + 9)) : 0, k = i ? 0.35 + roll(seed, i) * 0.5 : 1, x = Math.sin(a) * d, z = Math.cos(a) * d, q = r * (i ? 0.2 : 0.3);
     m.cyl(x, z, y - 0.03, y + h * 0.3 * k, q * 0.6, q, 5, plain(1, 0.2, 0.03, 0.55), { top: null }); m.cyl(x, z, y + h * 0.3 * k, y + h * k, q, 0, 5, plain(1, 0.45, 0.1, 0.7), { top: null });
@@ -153,7 +155,8 @@ export function outdoor(m: Mesher, kind: number, W: number, D: number, seed: num
       m.blob(0, cy, 0, R * 0.86, R * 0.86, R * 0.86, shade(S, 0.55), 16, 10);
       for (let i = 0; i < n; i++) for (let j = 0; j < 10; j++) { const a = i / n * 6.2832, b0 = -1.5 + j * 0.3, b1 = b0 + 0.3; m.bar(P(a, b0), P(a, b1), 0.07, 0.06, S, false); }
       for (let j = 0; j < 7; j++) for (let i = 0; i < 16; i++) { const b = -1.15 + j * 0.383; m.bar(P(i / 16 * 6.2832, b, R * 1.02), P((i + 1) / 16 * 6.2832, b, R * 1.02), 0.05, 0.06, shade(S, 0.8), false); }
-      for (let i = 0; i < 22; i++) { const b = Math.asin(1 - 2 * (i + 0.5) / 22), a = i * 2.4; if (b < -1) continue; m.bar(P(a, b, R), P(a, b, R * 1.36), 0.07, 0.07, shade(S, 1.1)); } if (near) for (let i = 0; i < 9; i++) { const a = i * 0.7; m.bar([Math.sin(a) * 1.1, 0.06, Math.cos(a) * 1.1], [Math.sin(a + 0.5) * 0.6, 0.12, Math.cos(a + 0.5) * 0.6], 0.09, 0.09, wood(0.8)); } return true;
+      for (let i = 0; i < 22; i++) { const b = Math.asin(1 - 2 * (i + 0.5) / 22), a = i * 2.4; if (b < -1) continue; m.bar(P(a, b, R), P(a, b, R * 1.36), 0.07, 0.07, shade(S, 1.1)); } for (const q of [1, -1]) templarSun((a, b, c, part, layer) => { if (part !== 'line' && part !== 'cheek') return; const on = ([u, v]: readonly [number, number]): V3 => { const y = v + 0.12, k = R * 1.1 + layer * 0.004; return [u * q, cy + y, Math.sqrt(Math.max(0, k * k - u * u - y * y)) * q]; }, C = on(c); m.quad(on(a), on(b), C, C, part === 'line' ? plain(0.022, 0.012, 0.005) : shade(S, 1.25)); }, R * 1.7, near ? 2 : 1);
+      if (near) for (let i = 0; i < 9; i++) { const a = i * 0.7; m.bar([Math.sin(a) * 1.1, 0.06, Math.cos(a) * 1.1], [Math.sin(a + 0.5) * 0.6, 0.12, Math.cos(a + 0.5) * 0.6], 0.09, 0.09, wood(0.8)); } return true;
     }
     case 79: return field(m, box, seed, near); // roça: leiras com a planta da estação
     case 80: { const w = W / 2 - 0.1; m.bar([-w, 0.16, 0.05], [w, 0.2, -0.05], 0.36, 0.34, wood(0.65)); m.bar([w * 0.3, 0.25, 0], [w * 0.5, 0.6, 0.2], 0.1, 0.1, wood(0.6)); if (near) for (let i = 0; i < 4; i++) m.blob(-w * 0.6 + i * 0.3, 0.34, 0.03, 0.15, 0.04, 0.11, plain(0.06, 0.1, 0.03), 7, 3, 0.2); return true; }

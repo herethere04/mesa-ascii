@@ -12,7 +12,7 @@ import { warmPortraits } from '../render/portrait';
 import { send } from '../net/session';
 import { preloadImages, preloadPortraits } from './preload';
 import { StealCard } from './StealCard';
-import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, ContextMenu, Toasts, HelpOverlay, RemovedNotice } from './Hud';
+import { TopBar, DmPanel, LogPanel, InitiativeTable, CharPanel, Decisions, TeleportAsk, ContextMenu, Toasts, HelpOverlay, RemovedNotice } from './Hud';
 import { SheetModal, LootModal, StealModal, CombatStartModal, RulesModal, SceneModal } from './Modals';
 
 export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: () => void }) {
@@ -135,6 +135,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
     const un2 = ui.subscribe(() => { if (!switching) updateView(r); });
     const un3 = shownEvents.on((e) => {
       if (e.k === 'move') r.animateMove(e.id, e.path);
+      else if (e.k === 'warp') r.warp(e.id, e.x, e.y);
       else if (e.k === 'hit') r.hit(e.id, e.amount, e.crit);
       else if (e.k === 'miss') r.miss(e.id);
       else if (e.k === 'heal') r.heal(e.id, e.amount);
@@ -142,7 +143,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       else if (e.k === 'aspect') { r.smite(e.id, true); r.floatText(e.id, 'Aspecto Terrível', 'miss el-necrotic'); }
       else if (e.k === 'attack') fxClock.impact = r.lunge(e.id, e.target, fxClock.next);
       else if (e.k === 'spell') fxClock.impact = r.spellFx(e);
-      else if (e.k === 'openLoot') ui.set({ lootId: e.container, lootAt: performance.now() + (e.wait ?? 0) * 1000 });
+      else if (e.k === 'openLoot') ui.set({ lootId: e.container, lootAt: performance.now() + Math.max(e.wait ?? 0, app.get().role === 'dm' ? 0 : r.walkTime(ui.get().selectedId ?? '')) * 1000 });
       else if (e.k === 'combatPrompt' && app.get().role === 'dm') {
         // com combate em andamento, quem falta entra na ordem (iniciar de novo zeraria a rodada)
         const cb = app.get().game?.combat;
@@ -168,6 +169,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
       const gg = shownGame();
       if (gg && gg.activeSceneId !== lastScene) {
         lastScene = gg.activeSceneId;
+        if (ui.get().teleAt) ui.set({ teleAt: null });
         // saque e furto abertos eram da cena anterior
         if (ui.get().lootId || ui.get().stealTargetId) ui.set({ lootId: null, stealTargetId: null });
         const mine = myCreatures(gg).find((c) => c.sceneId === gg.activeSceneId);
@@ -223,6 +225,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
           </div>
           <CharPanel renderer={rRef.current} />
           {role === 'dm' && <Decisions />}
+          {role === 'dm' && <TeleportAsk />}
           <ContextMenu />
           <Toasts />
           <StealCard />

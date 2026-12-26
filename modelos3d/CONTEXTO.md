@@ -12,8 +12,8 @@ Feito em React, Three.js e Rust (WASM). Site: https://herethere04.github.io/mesa
 - **Cinco miniaturas** de personagem já foram feitas com o TripoSG local e o Blender: é o mesmo caminho daqui.
 - **Armas**: os 55 modelos deste pedido já estão no jogo, polidos pelo `polir.py`.
 - **Já têm modelo e não estão no pedido**: Espada Colossal, Espada Sombria, Escudo Sombrio, Espada Enferrujada, Escudo Lascado, Pá de Coveiro, Remo e Rede de Pesca.
-- **Versões +1** (espada longa, adaga e escudo) usam sozinhas o modelo da comum.
-- **Língua Flamejante** ainda não tem imagem e fica para depois.
+- **Versões +1** (espada longa, adaga e escudo) usam sozinhas o modelo da comum; as runas verdes são gravadas pelo jogo (`src/render/runas.ts`).
+- **Língua Flamejante** é esculpida pelo `forjar.py`, segundo a descrição do ícone, sem passar pelo Tripo. A chama em volta da lâmina é do jogo (`src/render/chama.ts`).
 
 ## O que o código espera
 O lugar já está pronto: um GLB em `src/assets/armas3d/<id>.glb` aparece na mão de quem equipar o item, sem mexer em código. Enquanto o arquivo não existe, vale o desenho antigo, então dá para entregar aos poucos.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from '../glyphs';
+import { inside } from '../dentro';
 import { ZONE_GLSL, type GroundUniforms } from '../materials';
 
 // Grama da cidade: um tapete só de folhas que acompanha o foco. Cada folha tem um lugar fixo num
@@ -28,6 +29,7 @@ export function buildMeadow(u: GroundUniforms) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u, { uAt });
+    inside(sh);
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', 'attribute vec4 aLeaf; varying float vH; varying vec3 vWPos, vTone; uniform float uTime; uniform vec2 uTown; uniform vec4 uAt; uniform highp sampler2D tTiles;\nvoid main() {')
       .replace('#include <begin_vertex>', /* glsl */ `

@@ -177,7 +177,7 @@ export function CampaignMap({ game, selected, onSelect, onMove }: {
             }}
             onPointerCancel={() => setDrag(null)}
           >
-            <span className="ic">{sc.ambient === 'dungeon' ? '▣' : '◆'}</span>
+            <span className="ic">◆</span>
             <span className="nm">{sc.name}{party && <span className="party"> ⚑</span>}</span>
           </button>
         );

@@ -493,7 +493,7 @@ export function checkCombatRules(engine, instance, arena) {
       assert.equal(sip.creatures[drink.a.id].hp - 1, 200 - sip.creatures[drink.t.id].hp);
       // luz própria
       const lamp = stage(), dark = lamp.s.scenes[lamp.a.sceneId];
-      dark.ambient = 'dungeon';
+      dark.ambient = 'night';
       wear(lamp.a, 'mainHand', 'flame_tongue');
       assert.equal(engine.lightGrid(lamp.s, lamp.a.sceneId)[lamp.a.y * dark.w + lamp.a.x], 2);
       // virote prateado só contra quem teme prata

@@ -25,8 +25,11 @@ import { carriedLight } from '../game/vision';
 import { loading } from './loading';
 import { hpParts } from './hpbar';
 import { townOf } from '../game/mapas';
+import { fixtureAt, isLit, lightsKey } from '../game/luzes';
 import { TownView } from './town/town';
 import { townU } from './town/material';
+import { insideU } from './dentro';
+import { flameU } from './chama';
 
 // Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> acabamento (post.ts) na tela.
 
@@ -526,6 +529,12 @@ export class Renderer {
     }
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.plane, hit)) return null;
+    // tocha e braseiro ficam de pé: o clique no corpo deles vale a casa deles, não o chão atrás
+    const { origin: o, direction: d } = this.raycaster.ray;
+    for (let up = 1.5; up > 0.1 && this.sceneData; up -= 0.05) {
+      const s = (up - o.y) / d.y, px = o.x + d.x * s, pz = o.z + d.z * s, i = Math.floor(px), j = Math.floor(pz);
+      if (Math.hypot(px - i - 0.5, pz - j - 0.5) < 0.24 && fixtureAt(this.sceneData, i, j)) return { x: i, y: j };
+    }
     const x = Math.floor(hit.x), y = Math.floor(hit.z);
     if (!this.sceneData || x < 0 || y < 0 || x >= this.sceneData.w || y >= this.sceneData.h) return null;
     return { x, y };
@@ -614,12 +623,13 @@ export class Renderer {
     }
     const d = img.data, mark = (i: number) => (grid ? (grid[i] ? (grid[i] + 1) * 60 : 60) : light[i] * 60);
     for (let i = 0; i < W * H; i++) d[i] = mark(i);
-    // parede e móvel não se "veem" pela regra: pegam a luz do piso visto ao lado (parede sem nada à vista fica na penumbra)
+    // parede que a regra não "vê" pega a luz do piso visto ao lado. Cômodo que ninguém viu fica todo preto, com os
+    // móveis e as paredes dele; só a que se vê da rua continua na penumbra
+    const wall = (i: number) => 'MjDO'.includes(sc.tiles[i]);
     const edge = (i: number) => {
-      const c = sc.tiles[i], wall = 'MjDO'.includes(c);
-      if (!wall && c !== 'x' && c !== 'f') return 0;
-      let best = wall ? 60 : 0;
-      for (const q of [-1, 1, -W, W, -W - 1, 1 - W, W - 1, W + 1]) if (grid![i + q] && t.owner[i + q] === t.owner[i]) best = Math.max(best, mark(i + q));
+      if (!wall(i)) return 0;
+      let best = [-1, 1, -W, W].some((q) => !t.owner[i + q] && grid![i + q]) ? 60 : 0;
+      for (const q of [-1, 1, -W, W, -W - 1, 1 - W, W - 1, W + 1]) if (grid![i + q] && !wall(i + q) && t.owner[i + q] === t.owner[i]) best = Math.max(best, mark(i + q));
       return best;
     };
     for (const h of t.houses) {
@@ -728,7 +738,9 @@ export class Renderer {
     this.applyAmbient(sc);
     // pintar arrastando manda uma casa por vez: refaz o chão no máximo a cada 0,25 s (o resto sai em `frame`)
     if (sceneChanged || performance.now() - this.worldAt > 250) this.syncWorld(sc);
-    const pk = sc.props.map((p) => p.id).join(',') + sc.ambient;
+    const lk = lightsKey(sc);
+    if (this.town && this.lightsKey !== lk) { this.lightsKey = lk; this.town.setLights(this.litNow(sc), !!sc.luzes?.off); }
+    const pk = sc.props.map((p) => p.id).join(',') + sc.ambient + lk;
     if (this.propsKey !== pk) {
       this.propsKey = pk;
       this.buildProps(sc);
@@ -736,16 +748,17 @@ export class Renderer {
     this.syncContainers(g, sc);
     this.syncCreatures(g, sc);
     this.lightPool.collect(this.scene);
-    this.rainOn = sc.weather === 'rain' && sc.ambient !== 'dungeon';
+    this.rainOn = sc.weather === 'rain';
     this.post.u.uMist.value = this.mistBase * (this.town ? 0.28 : 1) + (this.rainOn ? 0.25 : 0);
     this.post.u.uRain.value = this.rainOn ? 1 : 0;
-    this.groundU.uWet.value = this.rainOn && sc.ambient !== 'dungeon' ? 1 : 0;
+    this.groundU.uWet.value = this.rainOn ? 1 : 0;
     this.post.u.uGrid.value = g.combat ? 0.45 : sc.mapa ? 0.09 : 0.13;
     if (this.town) this.post.u.uExposure.value = this.exposure * (sc.ambient === 'day' ? 1 : 1.12);
   }
 
   private applyAmbient(sc: SceneData) {
-    const a = sc.ambient;
+    // noite sem lua: breu, só as luzes e o que cada um enxerga (era o ambiente de masmorra)
+    const a = sc.ambient, dark = a === 'night' && !sc.moonlight;
     // paleta dark fantasy: dia nublado, crepúsculo cor de sangue, noite fria de lua pálida
     // névoa rasteira, cor dela e poeira no ar, por ambiente
     const atm = (mist: number, mc: [number, number, number], dust: number, dc: [number, number, number]) => {
@@ -756,7 +769,7 @@ export class Renderer {
     };
     if (a === 'day') atm(0.25, [0.34, 0.36, 0.38], 0.25, [0.9, 0.86, 0.75]);
     else if (a === 'dusk') atm(0.45, [0.22, 0.12, 0.11], 0.45, [1.2, 0.6, 0.4]);
-    else if (a === 'dungeon') atm(0.3, [0.03, 0.032, 0.04], 0.6, [0.45, 0.45, 0.5]);
+    else if (dark) atm(0.3, [0.03, 0.032, 0.04], 0.6, [0.45, 0.45, 0.5]);
     else atm(0.5, [0.07, 0.085, 0.11], 0.5, [0.5, 0.56, 0.7]);
     const set = (sky: string, gr: string, hi: number, sun: string, si: number, exp: number, fog: number, dungeon: number, fogColor: string, rim: string, ri: number) => {
       this.hemi.color.set(sky); this.hemi.groundColor.set(gr); this.hemi.intensity = hi;
@@ -769,10 +782,10 @@ export class Renderer {
       f.color.set(fogColor);
       this.groundU.uDungeon.value = dungeon;
     };
-    const rain = sc.weather === 'rain' && a !== 'dungeon', town = !!sc.mapa;
+    const rain = sc.weather === 'rain', town = !!sc.mapa;
     if (a === 'day') set('#bacce7', '#735343', 0.88, '#ffe2b4', 3.35, 1.02, 0.013, 0, '#535865', '#afcfff', 0.45);
     else if (a === 'dusk') set('#aaa6da', '#603639', 0.6, '#ff9860', 3.65, 1.09, 0.017, 0, '#52262f', '#929ffa', 0.58);
-    else if (a === 'dungeon') set('#637394', '#381f14', 0.28, '#000000', 0, 1.34, 0.03, 1, '#0a0d16', '#8cacf3', 0.19);
+    else if (dark) set('#637394', '#381f14', 0.28, '#000000', 0, 1.34, 0.03, 1, '#0a0d16', '#8cacf3', 0.19);
     else set('#6987b9', '#363146', 0.58, '#b0d2ff', 1.82, 1.18, 0.021, 0, '#15243e', '#8878bf', 0.38);
     // Baróvia: sol baixo e dourado entre nuvens, sombra funda e fria, pouca luz de ambiente
     if (town && a === 'day') set('#aabdd8', '#5a4c42', 0.72, '#ffe6c8', 4.9, 1.2, 0.013, 0, '#4a4f5a', '#a9c4ee', 0.3);
@@ -782,9 +795,9 @@ export class Renderer {
       atm(0.28, [0.27, 0.2, 0.22], 0.4, [1.2, 0.75, 0.45]);
       this.post.u.uDusk.value = 0.35;
     }
-    if (town && a === 'night') set('#5f7db0', '#2b2a3a', 0.5, '#a9cbff', 1.7, 1.18, 0.018, 0, '#142036', '#7f86c4', 0.32);
+    if (town && a === 'night' && !dark) set('#5f7db0', '#2b2a3a', 0.5, '#a9cbff', 1.7, 1.18, 0.018, 0, '#142036', '#7f86c4', 0.32);
 
-    const dusk = a === 'dusk', day = a === 'day', indoor = a === 'dungeon';
+    const dusk = a === 'dusk', day = a === 'day', indoor = dark;
     this.scene.environmentIntensity = indoor ? 0.062 : day ? (town ? 0.2 : 0.29) : dusk ? 0.19 : 0.115;
     this.moon.shadow.radius = rain ? 3.1 : day ? 1.7 : 2.2;
     if (rain) {
@@ -808,6 +821,8 @@ export class Renderer {
     this.rim.position.set(x + 16, 9, z - 14);
     // A luz secundária separa as silhuetas da floresta sem clarear a névoa de guerra.
     this.rim.intensity *= indoor ? 1.16 : dusk ? 1.24 : 1.12;
+    // dentro das casas fica só uma penumbra, um pouco mais clara de dia pelas janelas
+    insideU.uInsideLight.value.set((day ? 0.72 : dusk ? 0.55 : 0.34) / this.hemi.intensity, 0.18 / this.rim.intensity, (day ? 0.13 : 0.07) / this.scene.environmentIntensity);
     this.post.u.uBloom.value = indoor ? 0.56 : day ? 0.32 : 0.48;
     this.post.u.uShafts.value = indoor ? 0 : rain ? 0.036 : dusk ? 0.13 : day ? 0.085 : 0.053;
     this.post.u.uSun.value.copy(this.moon.color);
@@ -873,7 +888,9 @@ export class Renderer {
     this.ground = new THREE.Mesh(geo, groundMaterial(this.groundU, this.tex, townU));
     this.ground.receiveShadow = true;
     this.world.add(this.ground);
-    this.town = new TownView(this.gl, this.groundU, t, sc.tiles);
+    this.town = new TownView(this.gl, this.groundU, t, sc.tiles, this.litNow(sc));
+    townU.uLamps.value = sc.luzes?.off ? 0 : 1;
+    this.lightsKey = lightsKey(sc);
     this.scene.add(this.town.group);
     this.focus(sc.spawn.x, sc.spawn.y, true);
     this.town.prepare(this.target);
@@ -949,13 +966,17 @@ export class Renderer {
     if (this.views.size === 0) this.focus(sc.spawn.x, sc.spawn.y, true);
   }
 
+  private lightsKey = '';
+  /** Quais luzes estão acesas agora (o estado da cena pode mudar depois). */
+  private litNow(sc: SceneData) { const now = { ...sc }; return (cell: number) => isLit(now, cell); }
+
   private buildProps(sc: SceneData) {
     freeGeometry(this.propGroup);
     this.propGroup.clear();
     this.flames = [];
     this.flickerLights = this.flickerLights.filter((f) => !f.l.userData.prop);
     for (const p of sc.props) {
-      const b = buildProp(p, sc.ambient);
+      const b = buildProp(p, sc.ambient, isLit(sc, p.y * sc.w + p.x));
       this.propGroup.add(b.obj);
       if (this.town) { const w = this.spot(p.x, p.y); b.obj.position.add(new THREE.Vector3(w.x - p.x - 0.5, w.y, w.z - p.y - 0.5)); }
       this.flames.push(...b.flames);
@@ -975,7 +996,8 @@ export class Renderer {
   private syncContainers(g: GameState, sc: SceneData) {
     const seen = new Set<string>();
     for (const b of Object.values(g.containers)) {
-      if (b.sceneId !== sc.id) continue;
+      // os móveis já estão desenhados no mapa
+      if (b.sceneId !== sc.id || b.kind === 'movel') continue;
       seen.add(b.id);
       const key = `${b.kind}|${b.x}|${b.y}`;
       let v = this.boxes.get(b.id);
@@ -1057,12 +1079,13 @@ export class Renderer {
   /** Acende/apaga a luz carregada conforme a fonte (raio = luz plena + penumbra, em quadrados). */
   private setCarry(v: CreatureView, c: Creature, sc: SceneData) {
     if (!v.carry) return;
-    const src = !c.dead && sc.ambient !== 'day' ? carriedLight(c) : null;
+    // de dia a tocha só faz diferença dentro das casas
+    const src = !c.dead && (sc.ambient !== 'day' || !!this.town?.placeAt(c.x, c.y)) ? carriedLight(c) : null;
     if (!src) { v.carry.intensity = 0; v.carry.userData.on = false; return; }
     const reach = (src.bright + src.dim) / 5;
     v.carry.color.set(c.light === 'light_spell' ? '#dfe8ff' : '#ffbf85');
     // alcance da luz 3D = luz plena + penumbra das regras (o acabamento ainda clareia conforme o nível de luz)
-    v.carry.intensity = (sc.ambient === 'dungeon' ? 4.5 : 3.2) * Math.min(1.2, reach / 8);
+    v.carry.intensity = (sc.ambient === 'night' && !sc.moonlight ? 4.5 : 3.2) * Math.min(1.2, reach / 8);
     v.carry.distance = reach + 1;
     v.carry.decay = 1.25;
     v.carry.userData.on = true;
@@ -1118,6 +1141,14 @@ export class Renderer {
 
   // ------------------------------------------------------------------ eventos visuais
 
+  /** Segundos até a figura terminar de andar o caminho dela. */
+  walkTime(id: string) {
+    const v = this.views.get(id);
+    let d = 0;
+    if (v) { let p = v.pos; for (const q of v.queue) { d += Math.hypot(q.x - p.x, q.z - p.z); p = q; } }
+    return Math.min(8, d / 4.2);
+  }
+
   animateMove(id: string, path: { x: number; y: number }[]) {
     const v = this.views.get(id);
     if (!v || path.length < 1) return;
@@ -1127,6 +1158,20 @@ export class Renderer {
     if (!v.queue.length) v.queue = [this.spot(path[0].x, path[0].y)];
     const last = path[path.length - 1];
     v.last = { ...v.last, x: last.x, y: last.y };
+  }
+
+  /** Aparece direto em (x, y), numa névoa, sem atravessar o mapa andando. */
+  warp(id: string, x: number, y: number) {
+    const v = this.views.get(id);
+    if (!v) return;
+    const to = this.spot(x, y), cell = { x: to.x - 0.5, y: to.z - 0.5 };
+    v.queue = [];
+    v.last = { ...v.last, x, y };
+    v.pos.copy(to);
+    v.tele = { hideAt: this.fxTime.value, at: this.fxTime.value + 0.3, to };
+    // a câmera do jogador vai junto, sem varrer a cidade inteira
+    if (this.followId === id) { this.tTarget.copy(to); this.target.copy(to); }
+    this.spellfx.play({ k: 'spell', id, spell: 'misty_step', level: 2, targets: [], src: cell, dst: cell }, { get: () => ({ p: this.fxAt(v), h: v.fig.height, facing: v.facing }) });
   }
 
   /**
@@ -1653,9 +1698,9 @@ export class Renderer {
     this.elapsedScene += dt;
     const t = this.elapsedScene;
     this.groundU.uTime.value = t;
-    this.fxTime.value = t;
+    this.fxTime.value = flameU.uTime.value = t;
     // relâmpagos de vez em quando na chuva (ao ar livre)
-    if (this.rainOn && this.groundU.uDungeon.value < 0.5) {
+    if (this.rainOn) {
       this.nextBolt -= dt;
       if (this.nextBolt <= 0) { this.bolt = 1; this.nextBolt = 14 + Math.random() * 30; }
     }
@@ -1820,7 +1865,7 @@ export class Renderer {
     const a = this.sceneData!.ambient;
     // mestre de câmera livre: a altura do olhar acompanha o andar à mostra
     if (!this.followId) this.tTarget.y = T.floorAt(this.tTarget.x, this.tTarget.z);
-    T.update(dt, this.target, d, this.az, c, a === 'day' ? 0.24 : a === 'dusk' ? 0.6 : 1, a === 'dungeon' ? 1.2 : 1);
+    T.update(dt, this.target, d, this.az, c, a === 'day' ? 0 : a === 'dusk' ? 0.6 : 1, a === 'night' && !this.sceneData!.moonlight ? 1.2 : 1);
   }
   private shadowKey = '';
 

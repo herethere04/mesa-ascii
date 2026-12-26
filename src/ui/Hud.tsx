@@ -18,8 +18,9 @@ import { findMonster, listMonsters } from '../net/bestiary';
 import { BUILTIN_MONSTER } from '../game/dnd/bestiario';
 import { crLabel } from '../game/dnd/monstros';
 import { Bestiario } from './bestiario/Bestiario';
-import { dist } from '../game/grid';
-import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe, useDoor } from './controller';
+import { dist, isWalkableTile, tileAt } from '../game/grid';
+import { containerAt, controllable, creatureAt, lampAt, moveBudget, myCreatures, openBox, screenLight, useDoor, useLamp, visibleToMe } from './controller';
+import { hasKey, hasTools } from '../game/moveis';
 import { LIGHT_LABEL, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState, PropKind, TileCode } from '../game/types';
@@ -109,7 +110,7 @@ export const PROPS: [PropKind, string][] = [['cypress', 'Cipreste'], ['tree', '�
 
 type DmMenu = 'tools' | 'move' | 'combat' | 'scene' | 'rest' | 'horror' | 'items';
 
-const TOOL_LABEL: Record<Tool, string> = { select: 'Selecionar', paint: 'Terreno', prop: 'Objetos', npc: 'Criaturas', chest: 'Baú', erase: 'Apagar' } as Record<Tool, string>;
+const TOOL_LABEL: Record<Tool, string> = { select: 'Selecionar', paint: 'Terreno', prop: 'Objetos', npc: 'Criaturas', chest: 'Baú', erase: 'Apagar', teleport: 'Selecionar' } as Record<Tool, string>;
 
 export function DmPanel() {
   const g = useGame();
@@ -119,7 +120,6 @@ export function DmPanel() {
   const npcTemplate = useStore(ui, (s) => s.npcTemplate);
   const brush = useStore(ui, (s) => s.brush);
   const selectedId = useStore(ui, (s) => s.selectedId);
-  const dmVisionId = useStore(ui, (s) => s.dmVisionId);
   const [menu, setMenu] = useState<DmMenu | null>(null);
   useEffect(() => {
     if (!menu) return;
@@ -127,6 +127,8 @@ export function DmPanel() {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [menu]);
+  // fechou o menu Cena: o clique no mapa volta a ser o normal
+  useEffect(() => { if (menu !== 'scene' && ui.get().tool === 'teleport') ui.set({ tool: 'select', teleAt: null }); }, [menu]);
   if (!g) return null;
   const sc = g.scenes[g.activeSceneId];
   const pcs = Object.values(g.creatures).filter((c) => c.kind === 'pc');
@@ -144,7 +146,7 @@ export function DmPanel() {
       <span className="dm-arrow">›</span>
     </button>
   );
-  const AMBIENT: Record<string, string> = { night: 'noite', dusk: 'entardecer', day: 'dia', dungeon: 'masmorra' };
+  const AMBIENT: Record<string, string> = { night: 'noite', dusk: 'entardecer', day: 'dia' };
 
   let fly: ReactNode = null;
   // ferramentas: os botões numa caixa; as opções da ferramenta escolhida abrem numa caixa à parte, ao lado
@@ -236,9 +238,15 @@ export function DmPanel() {
         {Object.values(g.scenes).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
       {pcs.some((c) => c.sceneId !== g.activeSceneId) && <button onClick={() => send({ t: 'dm.setScene', sceneId: g.activeSceneId, movePlayers: true })}>trazer os jogadores para cá</button>}
+      <TeleportPick g={g} sel={sel} />
+      <SeeAs g={g} />
       <div className="dim small">Ambiente</div>
-      <div className="grid2">
+      <div className="grid2 tres">
         {Object.entries(AMBIENT).map(([k, n]) => <button key={k} className={sc.ambient === k ? 'on' : ''} onClick={() => send({ t: 'dm.setAmbient', ambient: k as typeof sc.ambient })}>{n}</button>)}
+      </div>
+      <div className="grid2 luzes" title="Clique numa tocha, lampião, lareira ou vela do mapa para mexer só nela">
+        <button disabled={!!sc.luzes?.off && !sc.luzes.flip.length} onClick={() => send({ t: 'dm.lights', on: false })}>apagar luzes</button>
+        <button disabled={!sc.luzes} onClick={() => send({ t: 'dm.lights', on: true })}>acender luzes</button>
       </div>
       <div className="row">
         <button className={sc.weather === 'rain' ? 'on' : ''} onClick={() => send({ t: 'dm.setWeather', weather: sc.weather === 'rain' ? 'clear' : 'rain' })}>chuva</button>
@@ -246,11 +254,6 @@ export function DmPanel() {
           <button className={sc.moonlight ? 'on' : ''} title="Lua cheia brilhante: a noite fica em penumbra em vez de escuridão" onClick={() => send({ t: 'dm.setMoonlight', on: !sc.moonlight })}>lua cheia</button>
         )}
       </div>
-      <button className={`wide ${dmVisionId ? 'on' : ''}`} disabled={!dmVisionId && !selectedId}
-        title="Mostra a mesa como a criatura selecionada enxerga (névoa, penumbra, visão no escuro)"
-        onClick={() => ui.set({ dmVisionId: dmVisionId ? null : selectedId })}>
-        {dmVisionId ? `vendo como ${g.creatures[dmVisionId]?.name ?? '?'} (voltar)` : 'ver pela visão do selecionado'}
-      </button>
       <div className="row">
         <button onClick={() => ui.set({ panel: 'scenes' })}>+ nova cena</button>
         <button onClick={() => ui.set({ panel: 'rules' })}>regras da casa</button>
@@ -301,6 +304,99 @@ export function DmPanel() {
           {sub}
         </div>
       )}
+    </div>
+  );
+}
+
+const andList = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}` : l[0] ?? '');
+
+/** Teleporte, dentro do menu Cena: escolhe quem vai; o clique no mapa escolhe o lugar. */
+function TeleportPick({ g, sel }: { g: GameState; sel: Creature | null }) {
+  const on = useStore(ui, (s) => s.tool) === 'teleport', ids = useStore(ui, (s) => s.teleIds);
+  // personagens e companheiros dos jogadores; outra criatura entra quando está selecionada no mapa ou já marcada
+  const list = Object.values(g.creatures).filter((c) => c.kind === 'pc' || c.ownerKey || c.id === sel?.id || ids.includes(c.id))
+    .sort((a, b) => Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
+  const all = list.length > 0 && list.every((c) => ids.includes(c.id));
+  const pick = (next: string[]) => ui.set({ teleIds: next, teleAt: null });
+  return (
+    <div className={`tele ${on ? 'on' : ''}`}>
+      <button className={`wide ${on ? 'on' : ''}`} aria-expanded={on} onClick={() => ui.set(on ? { tool: 'select', teleAt: null } : { tool: 'teleport', teleIds: [], teleAt: null })}>
+        <Glifo id="faisca" /> Teleporte
+      </button>
+      {on && (
+        <div className="tele-box">
+          {!list.length && <div className="hint">Nenhum personagem na mesa. Para levar outra criatura, selecione-a no mapa antes.</div>}
+          {list.length > 1 && <button className="link" onClick={() => pick(all ? [] : list.map((c) => c.id))}>{all ? 'desmarcar todos' : 'marcar todos'}</button>}
+          {list.map((c) => {
+            const mark = ids.includes(c.id), away = c.sceneId !== g.activeSceneId ? g.scenes[c.sceneId]?.name : '';
+            return (
+              <button key={c.id} className={`tele-pc ${mark ? 'on' : ''}`} aria-pressed={mark} onClick={() => pick(mark ? ids.filter((i) => i !== c.id) : [...ids, c.id])}>
+                <i>{mark ? '✓' : ''}</i><span>{c.name}{c.dead ? ' (morto)' : ''}{away && <small>em {away}</small>}</span>
+              </button>
+            );
+          })}
+          {list.length > 0 && <div className="hint">{ids.length ? 'Agora clique no lugar do mapa. Para dentro de uma casa, clique nela para abrir e depois no piso.' : 'Marque quem vai.'}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Ver a mesa pelos olhos de alguém da cena: jogadores, PdM e inimigos em grupos. */
+function SeeAs({ g }: { g: GameState }) {
+  const id = useStore(ui, (s) => s.dmVisionId), who = id ? g.creatures[id] : null, here = who && who.sceneId === g.activeSceneId && !who.dead;
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }); }, [open]);
+  const all = Object.values(g.creatures).filter((c) => c.sceneId === g.activeSceneId && !c.dead).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const player = (c: Creature) => c.kind === 'pc' || !!c.ownerKey;
+  const groups: [string, string, Creature[]][] = [
+    ['Players', 'pc', all.filter(player)], ['NPCs', 'npc', all.filter((c) => !player(c) && !c.hostile)], ['Mobs', 'mob', all.filter((c) => !player(c) && c.hostile)],
+  ];
+  const pick = (v: string | null) => ui.set({ dmVisionId: v });
+  return (
+    <div ref={box} className={`tele ver ${open ? 'on' : ''}`}>
+      <button className={`wide ${here ? 'on' : ''}`} aria-expanded={open} title="Mostra a mesa como essa criatura enxerga (névoa, penumbra, visão no escuro)" onClick={() => setOpen(!open)}>
+        <Glifo id="olho" /> {here ? <>Vendo como <b>{who.name}</b></> : 'Ver como…'}
+      </button>
+      {open && (
+        <div className="tele-box">
+          <button className={`tele-pc ${here ? '' : 'on'}`} aria-pressed={!here} onClick={() => pick(null)}><i>{here ? '' : '✓'}</i><span>Visão do mestre<small>vê tudo</small></span></button>
+          {groups.map(([label, cls, list]) => (
+            <div key={cls} className={`ver-g ${cls}`}>
+              <div className="ver-h">{label}<small>{list.length || 'nenhum'}</small></div>
+              {list.map((c) => <button key={c.id} className={`tele-pc ${here && c.id === id ? 'on' : ''}`} aria-pressed={!!here && c.id === id} onClick={() => pick(c.id === id ? null : c.id)}><i>{here && c.id === id ? '✓' : ''}</i><span>{c.name}</span></button>)}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Confirmação do teleporte, depois do clique no mapa. */
+export function TeleportAsk() {
+  const g = useGame();
+  const at = useStore(ui, (s) => s.teleAt), on = useStore(ui, (s) => s.tool) === 'teleport', ids = useStore(ui, (s) => s.teleIds);
+  const open = on && !!at;
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); ui.set({ teleAt: null }); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [open]);
+  const who = ids.filter((id) => g?.creatures[id]);
+  if (!g || !open || !at || !who.length) return null;
+  const yes = () => { send({ t: 'dm.teleport', ids: who, x: at.x, y: at.y }); ui.set({ tool: 'select', teleIds: [], teleAt: null }); };
+  return (
+    <div className="decisions tele-ask" role="dialog" aria-label="Confirmar teleporte">
+      <div className="decision">
+        <div className="dt">Quer trazer {andList(who.map((id) => g.creatures[id].name))} para cá?</div>
+        <div className="row">
+          <button className="primary" autoFocus onClick={yes}>Sim, trazer</button>
+          <button onClick={() => ui.set({ teleAt: null })}>Não</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -723,7 +819,7 @@ export function ContextMenu() {
   }, [cm]);
   if (!g || !cm) return null;
   const t = creatureAt(g, cm.cell.x, cm.cell.y);
-  const box = containerAt(g, cm.cell.x, cm.cell.y);
+  const box = containerAt(g, cm.cell.x, cm.cell.y), lamp = t ? null : lampAt(g, cm.cell.x, cm.cell.y);
   const sel = selectedId ? g.creatures[selectedId] : null;
   const actor = sel && controllable(g, sel.id) ? sel : null;
   const close = () => ui.set({ contextMenu: null });
@@ -735,7 +831,14 @@ export function ContextMenu() {
       items.push([`Furtar (Prestidigitação)${d > 1 ? ' — chegue ao lado' : ''}`, () => ui.set({ stealTargetId: t.id }), '', 'inventario']);
     } else if (g.rules.corpsesLootable) items.push(['Saquear corpo', () => send({ t: 'openContainer', id: actor.id, container: t.id }), '', 'inventario']);
   }
-  if (box && actor) items.push([`Abrir ${box.name}`, () => send({ t: 'openContainer', id: actor.id, container: box.id }), '', 'inventario']);
+  if (lamp && (actor || isDm)) items.push([lamp.lit ? 'Apagar' : 'Acender', () => useLamp(g, actor, cm.cell.x, cm.cell.y, !lamp.lit), 'luz', 'magias']);
+  if (lamp && actor && isWalkableTile(tileAt(g.scenes[g.activeSceneId], cm.cell.x, cm.cell.y)) && moveBudget(g, actor.id).can) items.push(['Andar até aqui', () => send({ t: 'move', id: actor.id, x: cm.cell.x, y: cm.cell.y, force: false }), '', 'fechar']);
+  const locked = !!box?.locked, pick = locked && !isDm && !hasKey(actor ?? undefined);
+  if (box && (actor || isDm)) {
+    if (pick && !hasTools(actor ?? undefined)) items.push(['Trancado: precisa das Ferramentas de Ladrão', () => {}, 'dim', 'fechar']);
+    else items.push([pick ? 'Abrir a fechadura (Ferramentas de Ladrão)' : isDm ? `Ver ${box.name}` : `Abrir ${box.name}`, () => openBox(g, actor, box), '', 'inventario']);
+    if (isDm) items.push([locked ? 'Destrancar' : 'Trancar', () => send({ t: 'dm.lock', container: box.id, on: !locked }), '', 'fechar']);
+  }
   if (t && (isDm || controllable(g, t.id))) items.push(['Ver ficha', () => ui.set({ panel: 'sheet', sheetId: t.id }), '', 'ficha']);
   if (t && isDm) {
     if (!t.dead && sel?.id !== t.id) items.push(['Selecionar / controlar', () => ui.set({ selectedId: t.id }), '', 'magias']);
@@ -745,7 +848,7 @@ export function ContextMenu() {
   }
   const door = g.scenes[g.activeSceneId].tiles[cm.cell.y * g.scenes[g.activeSceneId].w + cm.cell.x];
   if ((door === 'O' || door === 'D') && (actor || isDm)) items.push([door === 'O' ? 'Fechar a porta' : 'Abrir a porta', () => useDoor(g, actor, cm.cell.x, cm.cell.y), '', 'inventario']);
-  if (isDm && box) items.push(['Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger', 'fechar']);
+  if (isDm && box && box.kind !== 'movel') items.push([box.kind === 'sack' ? 'Remover saquinho' : 'Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger', 'fechar']);
   if (!items.length) {
     if (!actor) items.push(['Selecione um personagem seu primeiro.', () => {}]);
     else return null;
@@ -753,7 +856,7 @@ export function ContextMenu() {
   return (
     <div ref={box_} className="ctxmenu" style={pos ?? { left: 0, top: 0, visibility: 'hidden' }} onMouseLeave={close}>
       {t && <div className="ctitle">{t.name}{t.dead ? ' (morto)' : ''} <span className="dim">{t.className}</span></div>}
-      {!t && box && <div className="ctitle">{box.name}</div>}
+      {!t && (box || lamp) && <div className="ctitle">{lamp && !box ? lamp.name : box!.name}{box?.locked && isDm ? <span className="dim"> trancado</span> : ''}{lamp && <span className="dim"> luz {lamp.lit ? 'acesa' : 'apagada'}</span>}</div>}
       {t && isDm && (
         // vida no topo, sempre à vista (antes ficava no fim da lista e saía da tela)
         <div className="ctx-hp">

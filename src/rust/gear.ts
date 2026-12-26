@@ -4,6 +4,7 @@ import { ITEMS, inst, item } from '../game/items';
 import { attuneBlock, carried, instantAttune, isAttuned } from '../game/sintonia';
 import { LIGHT_SOURCES } from '../game/vision';
 import { roll } from '../game/dice';
+import { atHand, boxCell, boxOf, hasKey, hasTools, keepBox, pickLock, quickHands } from '../game/moveis';
 import { core, request } from './core';
 import { canAct } from './stance';
 
@@ -20,6 +21,12 @@ interface Plan {
   cancel?: boolean;
   finish?: boolean;
   open?: boolean;
+  /** Fechadura: rola o teste e pergunta de novo com o resultado. */
+  pick?: boolean;
+  unlock?: boolean;
+  lock?: boolean;
+  dc?: number;
+  discard?: number[];
   take?: number[];
   gold?: boolean;
   remove?: boolean;
@@ -47,7 +54,7 @@ interface Effects {
 
 const commands = new Set<Intent['t']>([
   'equip','unequip','swapHands','attune','unattune','attuneDone','attuneCancel',
-  'openContainer','takeFromContainer','dropItem','useItem','dm.giveItem','dm.addItemToContainer',
+  'openContainer','takeFromContainer','dropItem','useItem','dm.giveItem','dm.addItemToContainer','dm.look','dm.lock','dm.takeOut',
 ]);
 
 // O Rust decide a transação. Mantém as instâncias em JS para preservar os
@@ -55,9 +62,9 @@ const commands = new Set<Intent['t']>([
 export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): Result | undefined {
   if (!core?.gear || !commands.has(intent.t)) return;
   const c = 'id' in intent ? s.creatures[intent.id] : undefined;
-  const box = 'container' in intent ? s.containers[intent.container] : undefined;
+  const box = 'container' in intent ? boxOf(s, intent.container) : undefined;
   const corpse = 'container' in intent && !box ? s.creatures[intent.container] : undefined;
-  const source = box ?? corpse;
+  const source = box ?? corpse, spot = source && c ? boxCell(box ?? source, c) : source;
   const eq = c?.equipment;
   const att = c?.attuning;
   let it: ItemInstance | null | undefined;
@@ -74,9 +81,9 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
   const combat = !!c && !!cb?.order.some(o => o.creatureId === c.id);
   const player = ctx.playerKey;
   const items = box?.items ?? (corpse ? carried(corpse) : []);
-  const input = {
+  const input: Record<string, unknown> = {
     intent, player, name: c?.name, x: c?.x, y: c?.y, dead: c?.dead, able: !!c && !c.dead && (ctx.isDm || canAct(c)),
-    exists: intent.t === 'dm.addItemToContainer' ? !!box : !!c,
+    exists: intent.t.startsWith('dm.') && 'container' in intent ? !!box : !!c,
     owned: !!c?.ownerKey && c.ownerKey === player,
     combat, turn: !!c && cb?.order[cb.turn]?.creatureId === c.id,
     action: cb?.actionUsed, bonus: cb?.bonusUsed,
@@ -92,15 +99,22 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
     attuned: !!c && !!it && isAttuned(c,it.uid),
     instant: !!c && instantAttune(c),
     block: c && it && (intent.t === 'attune' || (intent.t === 'equip' && d?.attune)) ? attuneBlock(c,it) : null,
-    source: source && { name:source.name, x:source.x, y:source.y, sameScene: !!c && source.sceneId === c.sceneId, kind:box?.kind, locked:box?.locked,
+    source: source && { name:source.name, x:spot!.x, y:spot!.y, sameScene: !!c && source.sceneId === c.sceneId, kind:box?.kind, locked:box?.locked, dc:box?.dc,
       open:box?.open, gold:source.gold, corpse:!!corpse, dead:corpse?.dead, uids:items.map(i => i.uid) },
     lootable:s.rules.corpsesLootable,
     purse: intent.t === 'dm.addItemToContainer' ? box?.gold : c?.gold,
-    key: !!box?.locked && c?.inventory.some(i => i.itemId === 'key_rusty' || i.itemId === 'thieves_tools'),
+    key: !!box?.locked && hasKey(c), tools: !!box?.locked && hasTools(c), quick: quickHands(c),
   };
-  const plan = request<Plan>(JSON.stringify(input), e => e.gear(ctx.isDm));
+  // móvel encostado na quina de uma parede não se alcança do outro lado
+  if (box && c && !ctx.isDm && box.sceneId === c.sceneId && Math.max(Math.abs(spot!.x - c.x), Math.abs(spot!.y - c.y)) <= 1 && !atHand(s.scenes[c.sceneId], box, c)) return { ok:false, error:'Chegue mais perto.', events:[] };
+  let plan = request<Plan>(JSON.stringify(input), e => e.gear(ctx.isDm));
   if (plan.error) return { ok:false, error:plan.error, events:[] };
   const events: GameEvent[] = [];
+  if (plan.pick && box && c) {
+    input.rolled = pickLock(s, c, box, events);
+    plan = request<Plan>(JSON.stringify(input), e => e.gear(ctx.isDm));
+  }
+  keepBox(s, box);
   if (plan.event) events.push(plan.event);
   const ok = {ok:true,events};
   if (plan.give === 'box' && box && intent.t === 'dm.addItemToContainer') {
@@ -108,12 +122,26 @@ export function applyGear(s: GameState, intent: Intent, ctx: Ctx, fx: Effects): 
     for (let k = 0; k < (plan.copies ?? 1); k++) box.items.push(inst(intent.itemId, plan.each ?? 1));
     return ok;
   }
+  if (plan.lock !== undefined && box) {
+    box.dc = plan.dc;
+    box.locked = plan.lock || undefined;
+    if (plan.lock) box.open = false;
+    return ok;
+  }
+  if (plan.discard && box) {
+    const out = new Set(plan.discard);
+    box.items = box.items.filter((_, i) => !out.has(i));
+    if (plan.gold) box.gold = 0;
+    return ok;
+  }
+  if (intent.t === 'dm.look') return ok;
   if (!c) return {ok:false, error:'Inválido.', events:[]};
   if (plan.cost === 'action' && cb) { cb.actionUsed = true; cb.attacksLeft = 0; }
   if (plan.cost === 'bonus' && cb) cb.bonusUsed = true;
   if (plan.give === 'actor' && intent.t === 'dm.giveItem' && plan.purse != null) c.gold = plan.purse;
   else if (plan.give === 'actor' && intent.t === 'dm.giveItem')
     for (let k = 0; k < (plan.copies ?? 1); k++) fx.addToInventory(c,inst(intent.itemId,plan.each ?? 1));
+  if (plan.unlock && box) box.locked = undefined;
   if (plan.open && box) box.open = true;
   if (plan.take && source) {
     if (plan.gold) {

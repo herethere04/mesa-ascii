@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from './glyphs';
+import { inside } from './dentro';
 import { TEX_GLSL, type TexSet } from './textures';
 import { reliefGLSL, reliefU, RELIEF_LIGHTS_GLSL, RELIEF_SOLID_GLSL, trackRelief } from './relief';
 
@@ -33,6 +34,7 @@ export interface LitOpts {
 function inject(shader: THREE.WebGLProgramParametersWithUniforms, matId: number, pattern: Pattern, hasNormal: boolean, flag: { value: number }, emit = 1, transparent = false, painted = false) {
   shader.uniforms.uMatId = { value: matId };
   shader.uniforms.uObjFlag = flag; // 128 = criatura
+  if (hasNormal) inside(shader);
   // As texturas das peças giram com os ossos em vez de deslizarem sobre eles.
   shader.vertexShader = shader.vertexShader.replace('void main() {',
     'varying vec3 vLocal;\nvoid main() {\n vLocal = position;');
@@ -234,6 +236,7 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet, town?: { tTownC: 
   if (town) m.defines = { ...m.defines, TOWN: '' };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u, texUniforms(tex), reliefU, town && { tTownC: town.tTownC, tTownN: town.tTownN });
+    if (town) inside(sh);
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', 'varying vec3 vWPos;\nvoid main() {')
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');

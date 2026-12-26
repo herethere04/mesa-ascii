@@ -24,6 +24,13 @@ function guessWeaponProfs(c: Creature): string[] | undefined {
 }
 
 export function migrateState(g: GameState) {
+  // a cidade pronta pode ter mudado de versão: quem ficou dentro de uma parede volta para a entrada
+  for (const c of Object.values(g.creatures)) {
+    const sc = g.scenes[c.sceneId];
+    if (sc?.mapa && 'Mj '.includes(sc.tiles[c.y * sc.w + c.x] ?? ' ')) Object.assign(c, sc.spawn);
+  }
+  // a masmorra virou a noite padrão
+  for (const sc of Object.values(g.scenes)) if ((sc.ambient as string) === 'dungeon') { sc.ambient = 'night'; sc.weather = 'clear'; delete sc.moonlight; }
   // o crítico em dobro era o padrão antigo ('doubleDice'); agora o padrão é máximo + rolagem
   // e o dobro virou regra da casa com outro nome, para não confundir com a escolha antiga
   if (g.rules && (g.rules.crit as string) === 'doubleDice') g.rules.crit = 'maxPlusRoll';
@@ -87,6 +94,7 @@ export function migrateState(g: GameState) {
 export function refreshFromSheet(c: Creature, fresh: Creature) {
   c.weaponProfs = fresh.weaponProfs;
   c.armorProfs = fresh.armorProfs;
+  c.toolProfs = fresh.toolProfs;
   c.feats = fresh.feats;
   c.styles = fresh.styles;
   c.invocations = fresh.invocations;

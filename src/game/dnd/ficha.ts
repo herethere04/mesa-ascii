@@ -705,6 +705,7 @@ export function sheetToCreature(s: CharacterSheet, ownerKey: string, sceneId: st
     used: Object.fromEntries([0, 1, 2].slice(0, s.classes.some((e) => e.subclass === 'divination') ? level('wizard') >= 14 ? 3 : level('wizard') >= 2 ? 2 : 0 : 0).map((i) => [`portent${i}`, rnd(20)])),
     weaponProfs: [...new Set([...proficiencies(s).weapons, ...gifts.weapons, ...(race?.weaponProfs ?? []), ...(raceOf(s).sub?.weaponProfs ?? [])])],
     armorProfs: proficiencies(s).armor,
+    toolProfs: [...new Set([...proficiencies(s).tools, ...(BACKGROUND[s.background]?.tools ?? [])])],
     feats: feats.map((f) => f.id),
     raceName: [race?.name, raceOf(s).sub?.id !== 'padrao' ? raceOf(s).sub?.name : null].filter(Boolean).join(' · '),
     // sentidos da raça (Visão no Escuro 18 m, Superior 36 m...); humanos ficam com visão normal

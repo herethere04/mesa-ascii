@@ -37,3 +37,6 @@ export { ITEMS } from '../src/game/items';
 export { BAROVIA } from '../src/game/visuals';
 export { isAttuned, magicActive } from '../src/game/sintonia';
 export { newTownScene, packMaps, unpackMaps, placeAt, townOf, townIndex } from '../src/game/mapas';
+export { boxAt, boxOf, furnitureAt, atHand, LOCK_DC } from '../src/game/moveis';
+export { fixtureAt, isLit, townLamps } from '../src/game/luzes';
+export { connectTown } from '../src/rust/town';

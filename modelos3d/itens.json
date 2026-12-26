@@ -53,5 +53,6 @@
   {"id": "torch_item", "nome": "Tocha", "imagem": "imagens/torch_item.png", "categoria": "luz", "comprimento": 0.44, "punho": 0.25, "giro": 0, "triangulos": 12000, "nota": "sem fogo: a chama é do jogo"},
   {"id": "lantern", "nome": "Lanterna Coberta", "imagem": "imagens/lantern.png", "categoria": "luz", "comprimento": 0.3, "punho": 0.95, "giro": 0, "triangulos": 18000, "nota": "segura pela argola de cima; vidro opaco com a vela pintada na textura"},
   {"id": "lamp", "nome": "Lâmpada", "imagem": "imagens/lamp.png", "categoria": "luz", "comprimento": 0.15, "punho": 0.4, "giro": -90, "triangulos": 15000, "nota": "comprimento = altura; o bico fica para a frente"},
-  {"id": "candle", "nome": "Vela", "imagem": "imagens/candle.png", "categoria": "luz", "comprimento": 0.14, "punho": 0.3, "giro": 0, "triangulos": 12000, "nota": "comprimento = altura; sem chama"}
+  {"id": "candle", "nome": "Vela", "imagem": "imagens/candle.png", "categoria": "luz", "comprimento": 0.14, "punho": 0.3, "giro": 0, "triangulos": 12000, "nota": "comprimento = altura; sem chama"},
+  {"id": "flame_tongue", "nome": "Língua Flamejante", "imagem": "imagens/flame_tongue.png", "categoria": "lamina", "comprimento": 0.85, "punho": 0.15, "giro": 0, "triangulos": 11000, "nota": "esculpida por forjar.py; brasa no sulco, a chama é do jogo"}
 ]

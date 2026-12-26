@@ -6,6 +6,9 @@ import { buildTown, type House, type HouseLevel, type Town } from '../rust/town'
 
 export type MapaId = 'vallaki';
 
+/** Sorteio fixo dos detalhes do mapa: o mesmo número para a mesma semente. */
+export const roll = (seed: number, n: number) => { const s = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453; return s - Math.floor(s); };
+
 /** A cidade desta cena, ou null nas cenas comuns. */
 export const townOf = (sc: SceneData | undefined): Town | null => (sc?.mapa === 'vallaki' ? buildTown() : null);
 
@@ -41,9 +44,10 @@ export const unpackMaps = (g: GameState) => eachScene(g, (sc) => {
   const { edits, ...rest } = sc;
   let tiles = t.tiles;
   if (edits && Object.keys(edits).length) {
-    // o mapa pode ter mudado de versão: só valem as casas que ainda existem
+    // o mapa pode ter mudado de versão: porta aberta ou fechada só vale onde ainda há porta
+    const door = (v: string) => v === 'D' || v === 'O';
     const a = t.tiles.split('');
-    for (const [i, c] of Object.entries(edits)) if (+i < a.length && typeof c === 'string' && c.length === 1) a[+i] = c;
+    for (const [i, c] of Object.entries(edits)) if (+i < a.length && typeof c === 'string' && c.length === 1 && (!door(c) || door(a[+i]))) a[+i] = c;
     tiles = a.join('');
   }
   return { ...rest, w: t.w, h: t.h, tiles };
@@ -53,14 +57,14 @@ export const unpackMaps = (g: GameState) => eachScene(g, (sc) => {
 
 export interface Place { house: House; level: number; info: HouseLevel }
 
-interface Index { house: Int16Array; level: Int8Array; links: Map<number, number>; run: Map<number, number>; cap: Uint8Array; lamps: { x: number; y: number }[] }
+interface Index { house: Int16Array; level: Int8Array; links: Map<number, number>; run: Map<number, number>; cap: Uint8Array }
 const indexes = new WeakMap<Town, Index>();
 /** Índices por casa da grade: de que construção e andar ela é, escadas, luz máxima do dia e lampiões. */
 export function townIndex(t: Town): Index {
   let ix = indexes.get(t);
   if (ix) return ix;
   const n = t.w * t.h;
-  ix = { house: new Int16Array(n).fill(-1), level: new Int8Array(n), links: new Map(), run: new Map(), cap: new Uint8Array(n).fill(2, 0, t.w * t.groundH), lamps: [] };
+  ix = { house: new Int16Array(n).fill(-1), level: new Int8Array(n), links: new Map(), run: new Map(), cap: new Uint8Array(n).fill(2, 0, t.w * t.groundH) };
   for (const h of t.houses) h.levels.forEach((l, k) => {
     const cap = l.kind === 'porao' ? 0 : l.kind === 'sotao' ? 1 : 2;
     for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w; x++) {
@@ -79,7 +83,6 @@ export function townIndex(t: Town): Index {
       ix.run.set((s.by - dy * k) * t.w + s.bx - dx * k, a);
     }
   }
-  for (let i = 0; i < n; i++) { const c = t.tiles[i]; if (c === 'l' || c === 'f') ix.lamps.push({ x: i % t.w, y: Math.floor(i / t.w) }); }
   indexes.set(t, ix);
   return ix;
 }

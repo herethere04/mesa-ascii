@@ -154,6 +154,9 @@ transmite o novo `GameState` → todos re-renderizam.
 - A Espada Colossal é um montante próprio com o GLB do Hyper3D. O motor exige os dois espaços vazios para empunhá-la e bloqueia outros itens de mão até guardá-la. A animação mantém as duas mãos no mesmo cabo.
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-26 | Arma +1 usa o modelo da comum com runas gravadas pelo material, sem arquivo próprio | Pedido do dono: é a mesma espada que ficou mágica; e não pesa no carregamento. |
+| 2026-12-26 | Escudo +1 e Língua Flamejante ficam diferentes do ícone (sem a águia; sem a caveira e a fita) | O dono preferiu os modelos assim. |
+| 2026-12-26 | Dentro de casa não há sol, só uma penumbra e as luzes do cômodo, mesmo com a casa aberta para ver por dentro | O jogador vê através da parede, mas a luz não atravessa. |
 | 2026-12-26 | Vallaki é gerada em Rust, sempre igual, a partir do traçado do mapa; nada dela vai para o save nem para a rede, só as casas que mudaram | Mapa enorme sem pesar na memória, no save nem na conexão. |
 | 2026-12-26 | Andares de cima, sótãos e porões ficam na mesma grade, numa faixa abaixo do mapa; só a escada os liga | Caminho, visão, alcance e magias valem dentro das casas sem regra nova. |
 | 2026-12-26 | Igreja de Vallaki: por fora, catedral gótica em toda a volta, com sóis nos vitrais e telhado cinza; por dentro, a planta de referência | Pedido do dono. |
@@ -305,6 +308,22 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Saída do Rust com tamanho próprio usa `reply()`** — quem grava na área de troca sem o JS ter reservado antes não pode supor o tamanho: um estouro derruba o núcleo inteiro.
 
 ## Diário
+
+### 2026-12-26: exploração de Vallaki, luz de dentro das casas e todos os ícones
+- **Nova campanha** pergunta em que mapa começar; Vallaki entra na lista.
+- **Menu Cena:** teleporte de personagens, "Ver como" (jogadores, NPCs e monstros em listas separadas) e botão que acende ou apaga todas as luzes.
+  Cada luz também acende e apaga com um clique.
+- **Exploração:** clicar na seta da escada leva o personagem ao outro andar. Armário, estante, escrivaninha, barril e caixa abrem como o baú, com
+  tranca e ferramentas de ladrão (`rust/src/moveis.rs`). O jogador não vê, em terceira pessoa, o cômodo que o personagem ainda não viu.
+- **Painel de andares** com X para voltar à vista de fora; todas as caixas usam a mesma moldura.
+- **Vallaki:** portas principais viradas para a rua, nada em cima das ruas, lampiões apagados de dia, bandeiras amarelas e o sol templário com
+  rosto em todo lugar. Igreja por dentro refeita, com os vitrais sempre acesos. A noite padrão ganhou o visual da antiga masmorra.
+- **Luz de dentro:** o sol não entra mais no cômodo aberto para ver por dentro, e a luz de uma casa não passa para a vizinha nem para a rua
+  (`src/render/dentro.ts`). De dia, vela, lareira e tocha clareiam o interior.
+- **Ícones:** entraram os 62 que faltavam (19 itens, 26 condições, 17 da interface). As etiquetas de condição mostram a arte maior.
+- **Armas:** Língua Flamejante com modelo próprio (`modelos3d/forjar.py`) e fogo leve; Espada Solar com chama forte (`src/render/chama.ts`);
+  Espada Longa, Adaga e Escudo +1 são a peça comum com runas verdes gravadas (`src/render/runas.ts`).
+- **Corrigido:** piso listrado nas casas depois do quadrado 256 e linhas horizontais no chão com a câmera perto (sombra de contato).
 
 ### 2026-12-26: Vallaki em escala real e efeitos explicados no HUD
 - **Mapa novo: Vallaki** inteira, do mapa de referência (as imagens de terceiros não entram no repositório). Dá para entrar em todas as
@@ -1229,7 +1248,6 @@ transmite o novo `GameState` → todos re-renderizam.
       carregador de `models.ts`; o baú precisa da tampa separada para abrir.
 - [ ] Revisar as deformações das capas e as proporções das miniaturas em uma sessão com os jogadores.
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
-- [ ] Gerar os 62 ícones de `ICONES_PENDENTES.md` (itens, condições e interface).
 - [ ] Vallaki: conferir a fluidez num PC real; se engasgar ao atravessar a cidade depressa, montar os lotes em segundo plano.
 - [ ] Conferir num PC de verdade se a moldura e o retrato do HUD aparecem sem atraso no primeiro clique.
 - [ ] Se o dono quiser: bolsa com cada tipo de moeda separado (pc, pp, pe, po, pl), como na ficha do livro.
@@ -1262,7 +1280,7 @@ transmite o novo `GameState` → todos re-renderizam.
 - [ ] Persistência: IndexedDB, `migrate()`, cópias automáticas; ficha separada da peça na mesa,
       aprovação do mestre na entrada e código do personagem para trocar de PC.
 - [ ] Save na nuvem com Neon (Data API + Neon Auth com RLS; SQL em `db/schema.sql`).
-- [ ] Falta a imagem (e o modelo) da Língua Flamejante. Depois, um objeto de cenário pelo mesmo caminho.
+- [ ] Fazer um objeto de cenário pelo mesmo caminho dos modelos de itens.
 - [ ] Conferir numa placa de vídeo de verdade o brilho das lâminas mágicas.
 - [ ] Os PNGs originais dos ícones (1024 px ou mais) não têm mais branch: `icones-originais` foi apagado e o último commit é `9a42e98`,
       que o GitHub pode descartar. Guardar uma cópia fora do repositório.

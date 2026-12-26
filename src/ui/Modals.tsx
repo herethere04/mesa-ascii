@@ -12,7 +12,9 @@ import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { DEFAULT_RULES, RULE_FIELDS, getPath, setPath } from '../game/rules';
 import { controllable } from './controller';
-import type { ItemDef, ItemInstance, Rules, TileCode } from '../game/types';
+import { boxCell, LOCK_DC } from '../game/moveis';
+import { DarItem } from './DarItem';
+import type { Container, ItemDef, ItemInstance, Rules, TileCode } from '../game/types';
 import { Inventario } from './Inventario';
 import { Ficha } from './Ficha';
 import { Coin, Ic } from './icones';
@@ -123,6 +125,7 @@ export function LootModal() {
   const selectedId = useStore(ui, (s) => s.selectedId);
   const [hover, setHover] = useState<ItemDef | null>(null);
   const lootAt = useStore(ui, (s) => s.lootAt);
+  const isDm = useIsDm();
   const [, wake] = useState(0);
   // baú fechado: espera a abertura terminar (tempo vindo do Rust); até lá quem abriu fica parado
   const waiting = !!lootId && performance.now() < lootAt;
@@ -137,20 +140,24 @@ export function LootModal() {
   const box = g.containers[lootId];
   const corpse = g.creatures[lootId];
   const actor = selectedId ? g.creatures[selectedId] : null;
-  if ((!box && !corpse) || !actor) return null;
+  if ((!box && !corpse) || (!actor && !(isDm && box))) return null;
   const items: ItemInstance[] = box ? box.items : [...corpse.inventory, ...Object.values(corpse.equipment).filter((x): x is ItemInstance => !!x)];
   const gold = box ? box.gold : corpse.gold;
   const name = box ? box.name : `Corpo de ${corpse.name}`;
-  const tx = box ? box.x : corpse.x, ty = box ? box.y : corpse.y;
-  const far = (box ?? corpse).sceneId !== actor.sceneId || dist(actor.x, actor.y, tx, ty) > 1;
+  const at = actor ? boxCell(box ?? corpse, actor) : null;
+  const far = !!actor && ((box ?? corpse).sceneId !== actor.sceneId || dist(actor.x, actor.y, at!.x, at!.y) > 1);
+  const take = (uid: string) => actor && send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: uid });
+  // o mestre tira direto do baú; e só saqueia quando está com uma criatura ao lado
+  const drop = (uid: string) => (isDm && box ? <button className="danger" title="tirar daqui" onClick={() => send({ t: 'dm.takeOut', container: box.id, itemUid: uid })}>remover</button> : null);
+  const canTake = !!actor && (!isDm || !far);
   return (
     <Modal title={name} onClose={close}>
       <div className="loot">
-        <div className="dim small">{actor.name} está saqueando{far ? ' (longe demais!)' : ''}</div>
+        {isDm && box ? <LockRow box={box} /> : actor && <div className="dim small">{actor.name} está saqueando{far ? ' (longe demais!)' : ''}</div>}
         {gold > 0 && (
           <div className="item">
             <span className="ic gold"><Coin /></span><span className="nm">{gold.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} po em moedas</span>
-            <span className="acts"><button onClick={() => send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: 'gold' })}>pegar</button></span>
+            <span className="acts">{canTake && <button onClick={() => take('gold')}>pegar</button>}{drop('gold')}</span>
           </div>
         )}
         {items.map((it) => {
@@ -159,18 +166,33 @@ export function LootModal() {
             <div key={it.uid} className="item" onMouseEnter={() => setHover(d)} onMouseLeave={() => setHover(null)}>
               <span className="ic"><Ic d={d} /></span>
               <span className="nm">{d.name}{it.qty > 1 ? <span className="dim"> x{it.qty}</span> : ''}</span>
-              <span className="acts"><button onClick={() => send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: it.uid })}>pegar</button></span>
+              <span className="acts">{canTake && <button onClick={() => take(it.uid)}>pegar</button>}{drop(it.uid)}</span>
             </div>
           );
         })}
         {!items.length && gold <= 0 && <div className="dim">vazio</div>}
         <div className="tipbox">{hover ? <ItemTip d={hover} /> : null}</div>
+        {isDm && box && <DarItem box={box} />}
         <div className="row">
-          <button className="primary" disabled={!items.length && gold <= 0} onClick={() => send({ t: 'takeFromContainer', id: actor.id, container: lootId, itemUid: 'all' })}>pegar tudo</button>
+          {canTake && <button className="primary" disabled={!items.length && gold <= 0} onClick={() => take('all')}>pegar tudo</button>}
+          {isDm && box && <button disabled={!items.length && gold <= 0} onClick={() => send({ t: 'dm.takeOut', container: box.id, itemUid: 'all' })}>esvaziar</button>}
           <CloseBtn onClick={close} />
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Fechadura do baú ou móvel: o mestre tranca, destranca e escolhe a dificuldade. */
+function LockRow({ box }: { box: Container }) {
+  const dc = box.dc ?? LOCK_DC;
+  const step = (n: number) => send({ t: 'dm.lock', container: box.id, on: !!box.locked, dc: Math.max(1, Math.min(30, dc + n)) });
+  return (
+    <div className={`lockrow ${box.locked ? 'on' : ''}`}>
+      <button className={box.locked ? 'on' : ''} aria-pressed={!!box.locked} onClick={() => send({ t: 'dm.lock', container: box.id, on: !box.locked, dc })}>{box.locked ? 'Trancado' : 'Destrancado'}</button>
+      {box.locked ? <span className="lockdc">CD <button aria-label="menos" onClick={() => step(-1)}>−</button><b>{dc}</b><button aria-label="mais" onClick={() => step(1)}>+</button></span> : <span className="dim small">clique para trancar</span>}
+      {box.locked && <div className="hint">só abre com as Ferramentas de Ladrão e o teste de Destreza</div>}
+    </div>
   );
 }
 
@@ -324,7 +346,7 @@ export function SceneModal() {
   const [w, setW] = useState(30);
   const [h, setH] = useState(24);
   const [base, setBase] = useState<TileCode>('g');
-  const [ambient, setAmbient] = useState<'night' | 'dusk' | 'day' | 'dungeon'>('night');
+  const [ambient, setAmbient] = useState<'night' | 'dusk' | 'day'>('night');
   const close = () => ui.set({ panel: 'none' });
   return (
     <Modal title="Nova cena" onClose={close}>
@@ -342,7 +364,7 @@ export function SceneModal() {
         </select>
         <label>Ambiente</label>
         <select value={ambient} onChange={(e) => setAmbient(e.target.value as typeof ambient)}>
-          <option value="night">noite</option><option value="dusk">entardecer</option><option value="day">dia</option><option value="dungeon">masmorra</option>
+          <option value="night">noite</option><option value="dusk">entardecer</option><option value="day">dia</option>
         </select>
         <div className="dim small">A cena nova fica ativa, mas sem os jogadores: use “trazer os jogadores para cá” no menu Cena.</div>
         <div className="row">

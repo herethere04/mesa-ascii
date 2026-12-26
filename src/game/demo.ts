@@ -4,6 +4,7 @@ import { creatureFromTemplate } from './templates';
 import { BUILTIN_MONSTER } from './dnd/bestiario';
 import { monsterToCreature } from './dnd/monstros';
 import { inst, newUid } from './items';
+import { newTownScene } from './mapas';
 
 // Campanha de demonstração: uma clareira noturna com rio e acampamento de bandidos,
 // e uma masmorra (templo submerso) com esqueletos e um chefe.
@@ -102,7 +103,7 @@ function outdoor(): SceneData {
 }
 
 function dungeon(): SceneData {
-  const s = makeScene('templo', 'Templo Submerso', 36, 30, ' ', 'dungeon');
+  const s = makeScene('templo', 'Templo Submerso', 36, 30, ' ', 'night');
   s.mapPos = { x: 0.68, y: 0.62 };
   const r = seeded(42);
   const arr = s.tiles.split('') as TileCode[];
@@ -201,6 +202,16 @@ export function newDemoCampaign(name = 'Campanha de Demonstração'): GameState 
     decisions: [],
     nextLogId: 2,
   };
+}
+
+/** Campanha que já começa em Vallaki; null se o navegador não monta o mapa. */
+export function newTownCampaign(name: string): GameState | null {
+  const st = newBlankCampaign(name), sc = newTownScene(newUid('s'));
+  if (!sc) return null;
+  sc.mapPos = { x: 0.5, y: 0.5 };
+  st.scenes = { [sc.id]: sc };
+  st.activeSceneId = sc.id;
+  return st;
 }
 
 export function newBlankCampaign(name: string): GameState {

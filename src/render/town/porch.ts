@@ -1,12 +1,13 @@
 import { eaveAt, type Look, Plane, roll, type Run } from './facade';
 import { ALONG, FACE, type Mesher, OUT, type RGB, shade, type Skin, TEX, type V3 } from './mesh';
 import type { House } from '../../rust/town';
+import { standard } from './kit';
+import { LANTERN as HAS } from '../../game/luzes';
 
 // O que enfeita a porta: alpendre de duas águas, lanterna de ferro, placa pendurada e, na mansão, estandartes.
 // Tudo some junto com o telhado quando a casa abre.
 
 const IRON: Skin = { t: TEX.plain, c: [0.05, 0.05, 0.055] }, FLAME: Skin = { t: TEX.plain, c: [1, 0.55, 0.16], e: 0.5 }, GOLD: Skin = { t: TEX.plain, c: [0.5, 0.33, 0.08] };
-const HAS: Record<string, number> = { casa: 0.6, eleL: 0.6, casarao: 0.7, geminada: 0.3, estalagem: 1, solar: 1, funeraria: 1, mansao: 1 };
 const BOARDS: RGB[] = [[0.3, 0.07, 0.05], [0.06, 0.13, 0.24], [0.08, 0.17, 0.09], [0.32, 0.22, 0.08]];
 
 function lantern(m: Mesher, P: Plane, s: number, y: number, near: boolean) {
@@ -33,12 +34,11 @@ function sign(m: Mesher, h: House, P: Plane, s: number, y: number, wood: Skin) {
   }
 }
 
-/** Estandarte vermelho com o sol dourado. */
-function banner(m: Mesher, P: Plane, s: number, y: number, k = 1) {
-  const cloth: Skin = { t: TEX.plain, c: [0.2, 0.014, 0.016] }, w = 0.32 * k, H = 1.5 * k, o = 0.12;
+/** Estandarte amarelo do Senhor da Manhã na fachada. */
+function banner(m: Mesher, P: Plane, s: number, y: number, near: boolean, k = 1) {
+  const w = 0.36 * k, o = 0.13;
   m.bar(P.p(s - w - 0.1, y, o), P.p(s + w + 0.1, y, o), 0.05, 0.05, GOLD, false);
-  m.quad(P.p(s - w, y - H, o + 0.03), P.p(s, y - H - 0.22, o), P.p(s, y, o), P.p(s - w, y, o), cloth); m.quad(P.p(s, y - H - 0.22, o), P.p(s + w, y - H, o + 0.03), P.p(s + w, y, o), P.p(s, y, o), cloth);
-  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.2832, c = y - H * 0.48, q = (t: number, r: number): V3 => P.p(s + Math.sin(t) * r * k, c + Math.cos(t) * r * k, o + 0.035); m.quad(q(a + 0.7854, 0.11), q(a, 0.11), P.p(s, c, o + 0.035), P.p(s, c, o + 0.035), GOLD); m.quad(q(a + 0.65, 0.12), q(a + 0.39, 0.23), q(a + 0.13, 0.12), q(a + 0.13, 0.12), GOLD); }
+  standard(m, (a, b, c) => P.p(s + a, y + b, o + c), w, 1.45 * k, near, 0.02);
 }
 
 /** Poste com a placa pendurada, na calçada em frente à porta. */
@@ -66,6 +66,6 @@ export function porch(m: Mesher, h: House, L: Look, r: Run, P: Plane, a: number,
     lantern(m, P, mid + w + 0.02, y - 0.5, near);
   } else lantern(m, P, b + 0.24, Math.min(top + 0.05, high - 0.5), near);
   if (high > 2.6 && (h.kind === 'estalagem' || h.kind === 'funeraria' || (h.kind === 'casarao' || h.kind === 'geminada') && roll(h.seed, 62) < 0.4)) sign(m, h, P, mid + (mid + w + 0.75 < r.len ? w + 0.55 : -w - 0.55), 1.62, shade(wood, 1.4));
-  if (h.kind === 'mansao') { for (const q of [-1, 1]) banner(m, P, mid + q * (w + 1.15), 3.9, 1.25); }
+  if (h.kind === 'mansao') { for (const q of [-1, 1]) banner(m, P, mid + q * (w + 1.15), 3.9, near, 1.25); }
   m.face = face; m.eave = eave; m.soft = soft;
 }

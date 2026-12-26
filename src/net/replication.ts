@@ -5,7 +5,7 @@ type Change =
   | { kind: 'log' }
   | { kind: 'move'; id: string; x: number; y: number; facing: number }
   | { kind: 'light'; id: string; light: Creature['light'] | null }
-  | { kind: 'scene'; id: string; ambient: SceneData['ambient']; weather: SceneData['weather']; moonlight?: boolean }
+  | { kind: 'scene'; id: string; ambient: SceneData['ambient']; weather: SceneData['weather']; moonlight?: boolean; luzes?: SceneData['luzes'] }
   | { kind: 'permissions'; canMove: GameState['canMove'] }
   | { kind: 'rules'; rules: GameState['rules'] };
 
@@ -41,8 +41,8 @@ function changeFor(mode: number, g: GameState, intent: Intent): Change | undefin
       return { kind: 'light', id, light: light ?? null };
     }
     case 4: {
-      const { id, ambient, weather, moonlight } = g.scenes[g.activeSceneId];
-      return { kind: 'scene', id, ambient, weather, moonlight };
+      const { id, ambient, weather, moonlight, luzes } = g.scenes[g.activeSceneId];
+      return { kind: 'scene', id, ambient, weather, moonlight, luzes };
     }
     case 5: return { kind: 'permissions', canMove: g.canMove };
     case 6: return { kind: 'rules', rules: g.rules };
@@ -84,7 +84,8 @@ export function receiveDelta(g: GameState, d: Delta): GameState | 'sync' | 'igno
     case 'scene': {
       const old = g.scenes[c.id];
       if (!old || c.id !== g.activeSceneId) return 'sync';
-      const scene = { ...old, ambient: c.ambient, weather: c.weather };
+      const scene = { ...old, ambient: c.ambient, weather: c.weather, luzes: c.luzes };
+      if (!c.luzes) delete scene.luzes;
       if (c.moonlight !== undefined) scene.moonlight = c.moonlight;
       next.scenes = { ...g.scenes, [c.id]: scene };
       break;

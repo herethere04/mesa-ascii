@@ -2,7 +2,7 @@ import { core } from './core';
 
 // Ponte com `rust/src/vallaki.rs`: a cidade é montada uma vez e copiada para fora do WASM.
 
-type TownCore = { memory: WebAssembly.Memory; town_len(part: number): number; town_data(part: number): number; town_free(): void };
+type TownCore = { memory: WebAssembly.Memory; town_len(part: number): number; town_data(part: number): number; town_free(): void; furnish(kind: number, seed: number): number; output(): number };
 let maker: TownCore | undefined;
 /** No modo `?motor=ts` o resto do jogo fica sem o núcleo, mas a cidade só existe em Rust. */
 export function connectTown(instance: WebAssembly.Instance) { maker = instance.exports as unknown as TownCore; }
@@ -40,6 +40,12 @@ export interface Town {
   houses: House[]; items: TownItem[]; stairs: TownStair[]; walls: TownWall[];
   /** Dono de cada casa da grade: casa * 8 + andar + 1 (0 na rua). */
   owner: Int16Array;
+}
+
+/** O que há dentro de um móvel (nome, itens e moedas), ou null se o objeto não se abre. */
+export function furnish(kind: number, seed: number): { name: string; items: string[]; gold: number } | null {
+  const m = (core as unknown as TownCore | undefined) ?? maker, n = m?.furnish(kind, seed);
+  return n ? JSON.parse(new TextDecoder().decode(new Uint8Array(m!.memory.buffer, m!.output(), n))) : null;
 }
 
 let town: Town | null = null;

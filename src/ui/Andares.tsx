@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { HOUSE_NAMES, levelName, placeAt, townOf } from '../game/mapas';
 import { app, shownGame, ui, useStore } from '../store';
+import { CloseBtn } from './botoes';
 import { climb, controllable, goToFloor } from './controller';
 
 // Painel de andares da cidade: aparece quando há uma construção aberta e deixa ver ou visitar os andares.
@@ -22,15 +23,15 @@ export function Andares() {
   }, []);
   const g = shownGame(), sc = g?.scenes[g.activeSceneId], t = townOf(sc);
   if (!g || !sc || !t) return null;
-  const tip = hover !== null && hover !== floor?.id ? t.houses[hover] : null;
+  const tip = hover !== null && (hover !== floor?.id || (isDm && floor!.level < 0)) ? t.houses[hover] : null;
   const h = floor ? t.houses[floor.id] : null, sel = selected ? g.creatures[selected] : null, at = sel && sel.sceneId === sc.id && controllable(g, sel.id) ? placeAt(sc, sel.x, sel.y) : null;
   return (
     <>
       {tip && <div className="casa-dica"><b>{HOUSE_NAMES[tip.kind]}</b><span>{isDm ? 'clique para olhar dentro' : 'clique para ir até a porta'}</span></div>}
-      {h && floor && (
+      {h && floor && (!isDm || floor.level >= 0) && (
         <div className="andares" role="group" aria-label="Andares">
           <div className="andares-nome">{HOUSE_NAMES[h.kind]}</div>
-          {isDm && <button className={floor.level < 0 ? 'on' : ''} onClick={() => goToFloor(h.id, -1)}>Telhado</button>}
+          {isDm && <CloseBtn className="dm-x" title="Sair e ver por fora" onClick={() => goToFloor(h.id, -1)} />}
           {h.levels.map((_, k) => h.levels.length - 1 - k).map((k) => {
             const here = at?.house.id === h.id && at.level === k;
             return (

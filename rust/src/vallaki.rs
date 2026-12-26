@@ -44,41 +44,41 @@ const TORRE: i8 = 4;
 // Objetos (o desenho tem um modelo para cada).
 const CAMA: u8 = 1;
 const CAMA_CASAL: u8 = 2;
-const ARMARIO: u8 = 3;
-const ESTANTE: u8 = 4;
+pub(crate) const ARMARIO: u8 = 3;
+pub(crate) const ESTANTE: u8 = 4;
 const MESA: u8 = 5;
 const MESINHA: u8 = 6;
-const BARRIL: u8 = 7;
-const CAIXOTE: u8 = 8;
+pub(crate) const BARRIL: u8 = 7;
+pub(crate) const CAIXOTE: u8 = 8;
 const LAREIRA: u8 = 9;
-const BALCAO: u8 = 10;
+pub(crate) const BALCAO: u8 = 10;
 const BANCO: u8 = 11;
-const ALTAR: u8 = 12;
+pub(crate) const ALTAR: u8 = 12;
 const TAPETE: u8 = 14;
-const ESCRIVANINHA: u8 = 16;
+pub(crate) const ESCRIVANINHA: u8 = 16;
 const FENO: u8 = 17;
-const CARROCA: u8 = 18;
+pub(crate) const CARROCA: u8 = 18;
 const LENHA: u8 = 19;
 const POCO: u8 = 20;
 const POSTE: u8 = 21;
 const BANCA: u8 = 22;
 const CERCA: u8 = 23;
 const TUMULO: u8 = 24;
-const TONEL: u8 = 26;
-const SACO: u8 = 27;
+pub(crate) const TONEL: u8 = 26;
+pub(crate) const SACO: u8 = 27;
 const SINO: u8 = 29;
-const SARCOFAGO: u8 = 30;
-const BANCADA: u8 = 31;
+pub(crate) const SARCOFAGO: u8 = 30;
+pub(crate) const BANCADA: u8 = 31;
 const VELAS: u8 = 33;
 const HORTA: u8 = 36;
 const PELOURINHO: u8 = 38;
 const MENIR: u8 = 39;
-const BAU: u8 = 40;
+pub(crate) const BAU: u8 = 40;
 const COLUNA: u8 = 41;
 const MOSAICO: u8 = 42;
 const ORGAO: u8 = 43;
 const GRADE: u8 = 44;
-const CAIXAO: u8 = 45;
+pub(crate) const CAIXAO: u8 = 45;
 const SOFA: u8 = 46;
 const POLTRONA: u8 = 47;
 const PALCO: u8 = 48;
@@ -88,7 +88,6 @@ const MAUSOLEU: u8 = 51;
 const CIRCULO: u8 = 52;
 const BANHEIRA: u8 = 53;
 const TABUAS: u8 = 54;
-const VITRAL: u8 = 55;
 const VARAL: u8 = 56;
 const TAPETE_URSO: u8 = 57;
 const ESTATUETA: u8 = 58;
@@ -98,28 +97,28 @@ const MESA_FARTA: u8 = 61;
 // de fora: a moita e a roça não atrapalham o passo; o resto ocupa a casa
 const ARBUSTO: u8 = 62;
 const BRASEIRO: u8 = 63;
-const CESTOS: u8 = 64;
-const PILHA: u8 = 65;
+pub(crate) const CESTOS: u8 = 64;
+pub(crate) const PILHA: u8 = 65;
 const VARAL_ROUPA: u8 = 67;
 const GALINHEIRO: u8 = 68;
 const COCHO: u8 = 69;
 const MEDA: u8 = 70;
 const TENDA: u8 = 72;
-const CARROCAO: u8 = 73;
+pub(crate) const CARROCAO: u8 = 73;
 const TELHEIRO: u8 = 74;
 const PEDRAS: u8 = 76;
 const TOCO: u8 = 77;
 const SOL_VIME: u8 = 78;
 const LAVOURA: u8 = 79;
 const TRONCO: u8 = 80;
-const VASOS: u8 = 81;
+pub(crate) const VASOS: u8 = 81;
 const CALCADA: u8 = 82;
 const TELHEIRO_CELEIRO: u8 = 83;
 
 /// Sorteio próprio: igual em qualquer navegador.
-struct Rng(u32);
+pub(crate) struct Rng(u32);
 impl Rng {
-    fn new(seed: u32) -> Self {
+    pub(crate) fn new(seed: u32) -> Self {
         let mut r = Rng(seed.wrapping_mul(0x9E37_79B9) ^ 0x5EED_1234);
         r.next();
         r.next();
@@ -134,7 +133,7 @@ impl Rng {
         }
         self.0
     }
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         if n == 0 {
             0
         } else {
@@ -949,7 +948,7 @@ fn planned(p: &'static Plan, seed: u32) -> House {
         let mut parts = b.parts(l);
         for &(kind, x, y, rot, w, h) in f.items {
             let code = match kind {
-                TAPETE | TAPETE_URSO | MOSAICO | VITRAL | ESTRADO | CIRCULO | CORDA => None,
+                TAPETE | TAPETE_URSO | MOSAICO | ESTRADO | CIRCULO | CORDA => None,
                 LAREIRA | VELAS => Some(b'f'),
                 _ => Some(b'x'),
             };
@@ -983,15 +982,21 @@ fn indoors(p: &Plan, level: usize, x: i32, y: i32) -> bool {
 }
 
 /// Quintal murado do burgomestre e cemitério da igreja: (x, y, largura, fundo).
-const ESTATE: (i32, i32, i32, i32) = (286, 214, 33, 22);
+const ESTATE: (i32, i32, i32, i32) = (291, 214, 31, 21);
+/// Posição da rua principal, de portão a portão, na lista de ruas.
+const MAIN_STREET: usize = 1;
 const CHURCH_AT: (i32, i32) = (610, 212);
-const GRAVEYARD: (i32, i32, i32, i32) = (587, 214, 23, 36);
+const GRAVEYARD: (i32, i32, i32, i32) = (587, 214, 23, 24);
+/// Até onde, em quadrados, uma casa ainda é "da rua" e vira a porta para ela.
+const FRONTAGE: i32 = 8;
 
 #[derive(Default)]
 struct Town {
     w: i32,
     h: i32,
     tiles: Vec<u8>,
+    /// Leito das ruas, antes de qualquer construção: 0 nada, 1 terra, 2 calçada, 3 rua principal e praças.
+    street: Vec<u8>,
     houses: Vec<f64>,
     items: Vec<f64>,
     links: Vec<f64>,
@@ -1001,6 +1006,11 @@ struct Town {
     /// De que construção é cada casa da grade: casa * 8 + andar + 1 (0 na rua).
     owner: Vec<i16>,
     extra: Vec<f64>,
+}
+
+type Rect = (i32, i32, i32, i32);
+fn overlap(a: Rect, b: Rect) -> bool {
+    a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1
 }
 
 fn curve(points: &[(i32, i32)]) -> Vec<(f64, f64)> {
@@ -1051,8 +1061,18 @@ impl Town {
         matches!(self.at(x, y), b'g' | b'd')
     }
 
+    fn road(&self, x: i32, y: i32) -> u8 {
+        if x < 0 || y < 0 || x >= self.w || y >= H as i32 { 0 } else { self.street[(y * self.w + x) as usize] }
+    }
+    fn claim(&mut self, x: i32, y: i32, rank: u8) {
+        let i = (y * self.w + x) as usize;
+        self.street[i] = self.street[i].max(rank);
+    }
+
     fn roads(&mut self) {
-        for (kind, w, pts) in ROADS {
+        self.street = vec![0; W * H];
+        for (n, (kind, w, pts)) in ROADS.iter().enumerate() {
+            let rank = if n == MAIN_STREET { 3 } else if *kind == b's' { 2 } else { 1 };
             let c = curve(pts);
             for s in c.windows(2) {
                 let r = *w as f64 / 2.;
@@ -1060,8 +1080,11 @@ impl Town {
                 let (y0, y1) = (s[0].1.min(s[1].1) - r - 1., s[0].1.max(s[1].1) + r + 1.);
                 for y in y0.max(0.) as i32..=(y1 as i32).min(H as i32 - 1) {
                     for x in x0.max(0.) as i32..=(x1 as i32).min(self.w - 1) {
-                        let old = self.at(x, y);
-                        if segment((x as f64 + 0.5, y as f64 + 0.5), s[0], s[1]) <= r && !(old == b's' && *kind == b'd') {
+                        if segment((x as f64 + 0.5, y as f64 + 0.5), s[0], s[1]) > r {
+                            continue;
+                        }
+                        self.claim(x, y, rank);
+                        if !(self.at(x, y) == b's' && *kind == b'd') {
                             self.set(x, y, *kind);
                         }
                     }
@@ -1091,6 +1114,9 @@ impl Town {
                     }
                     if inside && (*kind != b'w' || self.at(x, y) == b'g') {
                         self.set(x, y, if *kind == b'w' && edge < 1.2 { b'd' } else { *kind });
+                        if *kind == b's' {
+                            self.claim(x, y, 3);
+                        }
                     }
                 }
             }
@@ -1208,13 +1234,19 @@ impl Town {
             all.push(planned(p, all.len() as u32 + 77));
         }
         self.estate(e.0, e.1, e.2, e.3);
-        for (n, &(kind, x, y, w, h, side, roof)) in HOUSES.iter().enumerate() {
-            let (x, y, w, h) = (x as i32, y as i32, w as i32, h as i32);
-            // o que tem planta própria toma o lugar das casas que estariam ali
-            let hit = |t: &(i32, i32, i32, i32)| x < t.0 + t.2 && x + w > t.0 && y < t.1 + t.3 && y + h > t.1;
-            if matches!(kind, IGREJA | MANSAO | ESTALAGEM | SOLAR) || taken.iter().any(hit) {
-                continue;
-            }
+        // o que tem planta própria toma o lugar das casas que estariam ali
+        let lots: Vec<_> = HOUSES.iter().enumerate().filter_map(|(n, &(kind, x, y, w, h, side, roof))| {
+            let lot = (x as i32, y as i32, w as i32, h as i32);
+            (!matches!(kind, IGREJA | MANSAO | ESTALAGEM | SOLAR) && !taken.iter().any(|t| overlap(*t, lot))).then_some((n, kind, lot, side, roof))
+        }).collect();
+        let first = taken.len();
+        taken.extend(lots.iter().map(|l| l.2));
+        for i in first..taken.len() {
+            taken[i] = self.off_street(i, &taken);
+        }
+        for (i, &(n, kind, _, side, roof)) in lots.iter().enumerate() {
+            let (x, y, w, h) = taken[first + i];
+            let side = self.facing(first + i, &taken).unwrap_or(side);
             let seed = (n as u32 + 7).wrapping_mul(7919);
             let mut r = Rng::new(seed ^ 0xA5A5);
             let (mut cut, mut cw, mut ch) = (0, 0, 0);
@@ -1310,15 +1342,64 @@ impl Town {
         }
     }
 
-    /// Muro, portão e jardim da casa do burgomestre. O portão dá para o sul; a porta da casa, para leste.
+    /// Terreno de uma casa fora do leito da rua: se invade, recua para o lugar livre mais perto.
+    fn off_street(&self, i: usize, lots: &[Rect]) -> Rect {
+        let (x, y, w, h) = lots[i];
+        let clear = |q: Rect| {
+            (q.1..q.1 + h).all(|b| (q.0..q.0 + w).all(|a| self.road(a, b) == 0 && self.at(a, b) != b'M'))
+                && lots.iter().enumerate().all(|(k, t)| k == i || !overlap((t.0 - 1, t.1 - 1, t.2 + 2, t.3 + 2), q))
+        };
+        if (y..y + h).all(|b| (x..x + w).all(|a| self.road(a, b) == 0)) {
+            return lots[i];
+        }
+        let mut near: Vec<(i32, i32)> = (-12..=12).flat_map(|b| (-12..=12).map(move |a| (a, b))).collect();
+        near.sort_by_key(|(a, b)| (a * a + b * b, *b, *a));
+        near.into_iter().map(|(a, b)| (x + a, y + b, w, h)).find(|q| clear(*q)).unwrap_or(lots[i])
+    }
+
+    /// Para que lado a casa abre a porta: a rua principal ganha das calçadas, e estas das de terra.
+    /// `None` quando nenhuma rua passa por perto sem outra casa no meio.
+    fn facing(&self, i: usize, lots: &[Rect]) -> Option<u8> {
+        let (x, y, w, h) = lots[i];
+        (0..4u8).filter_map(|side| {
+            let (dx, dy) = DIRS[side as usize];
+            let from = (
+                match dx { 1 => x + w - 1, -1 => x, _ => x + w / 2 },
+                match dy { 1 => y + h - 1, -1 => y, _ => y + h / 2 },
+            );
+            let (k, rank) = (1..=FRONTAGE).find_map(|k| {
+                let (a, b) = (from.0 + dx * k, from.1 + dy * k);
+                let built = lots.iter().any(|t| overlap(*t, (a, b, 1, 1))) || self.at(a, b) == b'M';
+                if built { Some((k, 0)) } else { Some((k, self.road(a, b))).filter(|r| r.1 > 0) }
+            })?;
+            (rank > 0).then_some((k + FRONTAGE * (3 - rank as i32), side))
+        }).min().map(|v| v.1)
+    }
+
+    /// Caminho calçado reto de um portão até a rua.
+    fn drive(&mut self, x: i32, y: i32, w: i32) {
+        for a in x..x + w {
+            for b in y..y + 14 {
+                if self.road(a, b) > 0 {
+                    break;
+                }
+                if matches!(self.at(a, b), b'g' | b'd') {
+                    self.set(a, b, b's');
+                }
+            }
+        }
+    }
+
+    /// Muro, portão e jardim da casa do burgomestre. O portão fica de frente para a porta, virado para a rua.
     fn estate(&mut self, x: i32, y: i32, w: i32, h: i32) {
-        let gate = w / 2 + 2;
+        let (door, base) = (PLANS[0].at.0 + PLANS[0].door.0 - x, PLANS[0].at.1 + PLANS[0].size.1 - y);
+        let gate = door - 1..=door + 2;
         for a in 0..w {
             for b in 0..h {
                 let edge = a == 0 || b == 0 || a == w - 1 || b == h - 1;
                 let c = if edge {
-                    if b == h - 1 && (a - gate).abs() <= 1 { b'O' } else { b'M' }
-                } else if (a - gate).abs() <= 1 && b == h - 2 || b == h - 3 && a >= gate - 1 || a >= w - 4 && (9..h - 2).contains(&b) {
+                    if b == h - 1 && gate.contains(&a) { b'O' } else { b'M' }
+                } else if gate.contains(&a) && b >= base || b == base + 1 && (3..door).contains(&a) || a == 3 && (base - 4..=base + 1).contains(&b) {
                     b's'
                 } else {
                     b'g'
@@ -1326,13 +1407,16 @@ impl Town {
                 self.set(x + a, y + b, c);
             }
         }
-        self.walls.extend([3., gate as f64, 2., x as f64, y as f64, w as f64, h as f64]);
+        // o vão tem quatro casas: o meio cai na emenda das duas folhas da porta
+        self.walls.extend([3., door as f64 + 0.5, 2., x as f64, y as f64, w as f64, h as f64]);
+        self.drive(x + door - 1, y + h, 4);
         for k in 0..5 {
-            for (a, b) in [(1, 5 + 3 * k), (2, 5 + 3 * k), (5 + 5 * k, 2)] {
+            for (a, b) in [(1, 5 + 3 * k), (2, 5 + 3 * k), (5 + 5 * k, 2), (w - 2, 5 + 3 * k)] {
                 self.set(x + a, y + b, b'y');
             }
             self.item(HORTA, x + 1, y + 5 + 3 * k, 0, 2, 1);
             self.item(HORTA, x + 5 + 5 * k, y + 2, 0, 1, 1);
+            self.item(HORTA, x + w - 2, y + 5 + 3 * k, 0, 1, 1);
         }
     }
 
@@ -1342,7 +1426,7 @@ impl Town {
         let mut r = Rng::new(1331);
         let path = |a: i32, b: i32| {
             let inner = (3..=w - 4).contains(&a) && (3..=h - 4).contains(&b);
-            inner && (matches!(a, 3 | 11 | 19) || matches!(b, 3 | 10 | 17 | 18 | 25 | 32)) || a > w - 5 && matches!(b, 17 | 18) || a == 11 && b > h - 5
+            inner && (matches!(a, 3 | 11 | 19) || matches!(b, 3 | 10 | 17 | 18)) || a > w - 5 && matches!(b, 17 | 18) || a == 11 && b > h - 5
         };
         for b in 0..h {
             for a in 0..w {
@@ -1354,7 +1438,7 @@ impl Town {
         for a in [3, 11, 19] {
             self.item(CALCADA, x + a, y + 3, 0, 1, h - 6);
         }
-        for (b, d) in [(3, 1), (10, 1), (17, 2), (25, 1), (32, 1)] {
+        for (b, d) in [(3, 1), (10, 1), (17, 2)] {
             for a in [4, 12] {
                 self.item(CALCADA, x + a, y + b, 0, 7, d);
             }
@@ -1362,6 +1446,7 @@ impl Town {
         self.item(CALCADA, x + 20, y + 17, 0, 3, 2);
         self.item(CALCADA, x + 11, y + h - 3, 0, 1, 3);
         self.set(x + 11, y + 17, b't');
+        self.drive(x + 11, y + h, 1);
         // adro calçado, dos degraus da porta principal até a rua
         let (cx, cy) = (CHURCH_AT.0 + 13, CHURCH_AT.1 + 38);
         for b in 0..3 {
@@ -1370,7 +1455,7 @@ impl Town {
             }
         }
         self.item(CALCADA, cx, cy, 0, 4, 3);
-        for (a, b, rot) in [(6, 6, 0), (14, 21, 0), (6, 28, 3)] {
+        for (a, b, rot) in [(6, 6, 0), (14, 19, 0), (6, 13, 3)] {
             let (mw, mh) = if rot == 0 { (2, 3) } else { (3, 2) };
             self.solid(MAUSOLEU, x + a, y + b, mw, mh);
             let k = self.items.len() - 5;
@@ -1485,7 +1570,7 @@ impl Town {
                 let off = *w as f64 / 2. + 0.9;
                 for flip in [side, -side] {
                     let (x, y) = ((s[1].0 - dy / len * off * flip) as i32, (s[1].1 + dx / len * off * flip) as i32);
-                    if self.open_ground(x, y) && !DIRS.iter().any(|d| matches!(self.at(x + d.0, y + d.1), b'D' | b'O')) {
+                    if self.open_ground(x, y) && self.road(x, y) == 0 && !DIRS.iter().any(|d| matches!(self.at(x + d.0, y + d.1), b'D' | b'O')) {
                         self.set(x, y, b'l');
                         self.item(POSTE, x, y, usize::from(dx.abs() < dy.abs()), 1, 1);
                         walked = 0.;
@@ -1612,7 +1697,7 @@ impl Town {
         for (x, y) in [(655, 283), (655, 286), (657, 288), (643, 288)] {
             self.solid(MESA, x, y, 2, 1);
         }
-        for (x, y) in [(662, 278), (639, 290), (665, 285), (632, 291), (670, 299)] {
+        for (x, y) in [(662, 278), (639, 290), (665, 285), (670, 299)] {
             self.solid(PILHA, x, y, 2, 2);
         }
         for _ in 0..46 {
@@ -1640,6 +1725,7 @@ impl Town {
         let (dx, dy) = DIRS[side];
         let way = |c: u8| matches!(c, b'g' | b'd' | b's');
         way(self.at(x, y))
+            && self.road(x, y) == 0
             && (1..=3).all(|k| (-1..=1).all(|j| way(self.at(x + dx * k + dy * j, y + dy * k + dx * j))))
             && (-1..=1).all(|b| (-1..=1).all(|a| !matches!(self.at(x + a, y + b), b'D' | b'O' | b'l')))
     }
@@ -1887,7 +1973,10 @@ impl Town {
                     }
                 }
             }
-            // um lampião ilumina a entrada
+            // um lampião ilumina a entrada, se o da rua já não ilumina
+            if (0..=8).any(|k| (-5..=5).any(|s| self.at(x + dx * k + dy * s, y + dy * k + dx * s) == b'l')) {
+                continue;
+            }
             for (k, s) in [(3, -3), (4, -3), (3, 3), (4, 3), (5, -4), (5, 4), (2, -4), (2, 4)] {
                 let (a, b) = (x + dx * k + dy * s, y + dy * k + dx * s);
                 if matches!(self.at(a, b), b'g' | b'd' | b's') {
@@ -2059,6 +2148,62 @@ mod tests {
             for f in p.floors {
                 assert!(f.rows.len() <= p.size.1 as usize && f.rows.iter().all(|r| r.len() <= p.size.0 as usize), "planta {} maior que o terreno", p.kind);
             }
+        }
+    }
+
+    /// Casa, muro, cerca ou poste nunca pega a rua; só os portões da paliçada e a feira da praça ficam nela.
+    #[test]
+    fn nothing_is_built_on_the_streets() {
+        let t = Town::build();
+        let lots: Vec<Rect> = t.houses.chunks_exact(RECORD).map(|h| (h[1] as i32, h[2] as i32, h[3] as i32, h[4] as i32)).chain([ESTATE, GRAVEYARD]).collect();
+        let square: Rect = (632, 258, 42, 52);
+        for y in 0..H as i32 {
+            for x in 0..t.w {
+                if t.road(x, y) == 0 {
+                    continue;
+                }
+                let c = t.at(x, y);
+                assert!(matches!(c, b's' | b'd') || lots.iter().all(|l| !overlap(*l, (x, y, 1, 1))), "construção na rua em {x},{y}");
+                assert!(overlap(square, (x, y, 1, 1)) || !matches!(c, b'y' | b'l' | b't'), "objeto na rua em {x},{y}");
+            }
+        }
+        // o muro do burgomestre e a grade do cemitério deixam uma beira livre
+        for l in [ESTATE, GRAVEYARD] {
+            assert!((l.1 - 1..=l.1 + l.3).all(|y| (l.0 - 1..=l.0 + l.2).all(|x| t.road(x, y) == 0)), "muro encostado na rua: {l:?}");
+        }
+    }
+
+    /// Quem tem a rua principal ao alcance abre a porta para ela.
+    #[test]
+    fn main_street_doors_face_the_street() {
+        let t = Town::build();
+        let lots: Vec<Rect> = t.houses.chunks_exact(RECORD).map(|h| (h[1] as i32, h[2] as i32, h[3] as i32, h[4] as i32)).collect();
+        let view = |l: Rect, side: usize| {
+            let (dx, dy) = DIRS[side];
+            let (x, y) = (match dx { 1 => l.0 + l.2 - 1, -1 => l.0, _ => l.0 + l.2 / 2 }, match dy { 1 => l.1 + l.3 - 1, -1 => l.1, _ => l.1 + l.3 / 2 });
+            (1..=FRONTAGE).map(|k| (x + dx * k, y + dy * k)).take_while(|p| lots.iter().all(|o| !overlap(*o, (p.0, p.1, 1, 1))) && t.at(p.0, p.1) != b'M').any(|p| t.road(p.0, p.1) == 3)
+        };
+        let mut facing = 0;
+        for (n, h) in t.houses.chunks_exact(RECORD).enumerate() {
+            if (0..4).any(|s| view(lots[n], s)) {
+                assert!(view(lots[n], h[5] as usize), "casa {n} de costas para a rua principal: {:?}", lots[n]);
+                facing += 1;
+            }
+        }
+        assert!(facing > 30, "casas na rua principal: {facing}");
+    }
+
+    /// Da porta do burgomestre sai um caminho calçado reto, pelo meio do portão, até a rua.
+    #[test]
+    fn estate_gate_is_in_front_of_the_door() {
+        let (t, p) = (Town::build(), &PLANS[0]);
+        let (x, y) = (p.at.0 + p.door.0, p.at.1 + p.door.1);
+        for a in [x, x + 1] {
+            assert_eq!(t.at(a, y), b'D');
+            let gate = ESTATE.1 + ESTATE.3 - 1;
+            assert_eq!(t.at(a, gate), b'O');
+            let street = (y + 1..H as i32).find(|b| t.road(a, *b) > 0).unwrap();
+            assert!(street - gate < 14 && (y + 1..street).all(|b| b == gate || t.at(a, b) == b's'), "caminho do portão interrompido");
         }
     }
 }

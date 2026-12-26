@@ -75,6 +75,31 @@ const LINK = 1000;
  * Dijkstra com custos de D&D. Estado inclui paridade da diagonal (regra 5-10-5).
  * Água é terreno difícil (custo dobrado).
  */
+/** Casas em que `ids` chegam juntas em volta de (x, y), na ordem delas; menos casas que ids = não cabem todas. */
+export function gatherCells(state: GameState, sceneId: string, ids: string[], x: number, y: number): number[] {
+  const s = state.scenes[sceneId], moving = new Set(ids);
+  // quem vai ser levado não ocupa lugar
+  const block = blockGrid({ ...state, creatures: Object.fromEntries(Object.entries(state.creatures).filter(([id]) => !moving.has(id))) }, sceneId);
+  if (core) {
+    numbers(block.length).set(block);
+    const n = core.gather(s.w, s.h, x, y, moving.size);
+    return Array.from(numbers(n));
+  }
+  const R = 12, open = (c: number, r: number) => c >= 0 && r >= 0 && c < s.w && r < s.h && (block[r * s.w + c] === 0 || block[r * s.w + c] === 2);
+  if (!open(x, y)) return [];
+  const queue: [number, number][] = [[x, y]], seen = new Set([y * s.w + x]), found: [number, number][] = [];
+  for (const [c, r] of queue) {
+    const i = r * s.w + c;
+    if (!block[i]) found.push([(c - x) ** 2 + (r - y) ** 2, i]);
+    for (const [nc, nr] of [[c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]]) {
+      if (Math.abs(nc - x) > R || Math.abs(nr - y) > R || !open(nc, nr) || seen.has(nr * s.w + nc)) continue;
+      seen.add(nr * s.w + nc);
+      queue.push([nc, nr]);
+    }
+  }
+  return found.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, moving.size).map(([, i]) => i);
+}
+
 export function reachable(state: GameState, sceneId: string, fromX: number, fromY: number, maxFeet: number, rules: Rules, ignoreId?: string): Reach {
   const s = state.scenes[sceneId];
   const W = s.w, H = s.h, N = W * H;

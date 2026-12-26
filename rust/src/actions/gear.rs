@@ -132,6 +132,32 @@ fn equip(v: &V, dm: bool, kind: &str) -> V {
     result
 }
 
+/// CD de uma fechadura quando o mestre não escolhe outra.
+const LOCK_DC: f64 = 15.;
+
+/// O mestre mexe no baú ou no móvel sem precisar de personagem: olhar, trancar, esvaziar.
+fn stash(v: &V, kind: &str) -> V {
+    if v["exists"] != true {
+        return fail("Não há nada aqui.");
+    }
+    let i = &v["intent"];
+    match kind {
+        "dm.lock" => {
+            let dc = i["dc"].as_f64().or(v["source"]["dc"].as_f64()).unwrap_or(LOCK_DC);
+            if dc.fract() != 0. || !(1. ..=30.).contains(&dc) {
+                return fail("A CD da fechadura vai de 1 a 30.");
+            }
+            object! {lock: i["on"] == true, dc: dc}
+        }
+        "dm.takeOut" => {
+            let wanted = text(&i["itemUid"]);
+            let out: Vec<usize> = v["source"]["uids"].members().enumerate().filter(|(_, u)| wanted == "all" || *u == wanted).map(|(k, _)| k).collect();
+            object! {discard: out, gold: matches!(wanted, "gold" | "all")}
+        }
+        _ => object! {event: {k: "openLoot", to: "dm", container: i["container"].clone(), wait: 0}},
+    }
+}
+
 fn loot(v: &V, dm: bool, open: bool) -> V {
     let b = &v["source"];
     // recipiente de outra cena nunca está "aqui", mesmo que caia nas mesmas coordenadas
@@ -153,11 +179,37 @@ fn loot(v: &V, dm: bool, open: bool) -> V {
     }
     let mut result = V::new_object();
     if open {
-        if b["locked"] == true && v["key"] != true {
-            return fail("Está trancado.");
-        }
         if b["corpse"] != true && b["open"] != true {
             result["message"] = format!("{} abriu {}.", text(&v["name"]), text(&b["name"])).into();
+        }
+        // trancado: o mestre e quem tem a chave abrem; os outros precisam das ferramentas de ladrão e do teste
+        if b["locked"] == true && !dm && v["key"] != true {
+            if v["tools"] != true {
+                return fail("Está trancado: só dá para abrir com as Ferramentas de Ladrão.");
+            }
+            if v["able"] != true {
+                return fail(&format!("{} não consegue agir agora.", text(&v["name"])));
+            }
+            if v["combat"] == true {
+                if v["turn"] != true {
+                    return fail("Não é o seu turno.");
+                }
+                // Mãos Rápidas do ladrão: ferramentas de ladrão com a ação bônus
+                let quick = v["quick"] == true && v["bonus"] != true;
+                if !quick && v["action"] == true {
+                    return fail("Você já usou a ação neste turno.");
+                }
+                result["cost"] = if quick { "bonus" } else { "action" }.into();
+            }
+            let Some(rolled) = v["rolled"].as_f64() else {
+                return object! {pick: true};
+            };
+            if rolled < b["dc"].as_f64().unwrap_or(LOCK_DC) {
+                result["message"] = format!("{} tenta abrir {}, mas a fechadura resiste.", text(&v["name"]), text(&b["name"])).into();
+                return result;
+            }
+            result["message"] = format!("{} venceu a fechadura e abriu {}.", text(&v["name"]), text(&b["name"])).into();
+            result["unlock"] = true.into();
         }
         let to = if dm { "dm" } else { text(&v["player"]) };
         // baú fechado: a tela toca a abertura e só depois mostra o saque (quem abriu espera)
@@ -208,6 +260,9 @@ fn decide(v: &V, dm: bool) -> V {
     if kind.starts_with("dm.") {
         if !dm {
             return fail("Só o mestre pode fazer isso.");
+        }
+        if matches!(kind, "dm.lock" | "dm.takeOut" | "dm.look") {
+            return stash(v, kind);
         }
         if v["exists"] != true || d.is_null() {
             return fail("?");
@@ -418,6 +473,44 @@ mod tests {
         assert_eq!(out["event"]["wait"], crate::chestfx::REVEAL);
         assert_eq!(out["message"], "Ana abriu Baú.");
         assert_eq!(decide(&chest(true), false)["event"]["wait"], 0.);
+    }
+    #[test]
+    fn a_lock_asks_for_tools_and_a_check() {
+        let ask = |extra: V| {
+            let mut v = object! {intent:object!{t:"openContainer",container:"b1"},exists:true,owned:true,name:"Ana",player:"p1",x:1,y:1,able:true,
+            source:object!{name:"Armário",x:1,y:2,sameScene:true,kind:"movel",open:false,locked:true,dc:17,corpse:false,uids:json::array![]}};
+            for (k, x) in extra.entries() {
+                v[k] = x.clone();
+            }
+            v
+        };
+        assert!(decide(&ask(object! {}), false)["error"].as_str().unwrap().starts_with("Está trancado"));
+        assert_eq!(decide(&ask(object! {tools:true}), false)["pick"], true);
+        let miss = decide(&ask(object! {tools:true,rolled:16}), false);
+        assert!(!miss.has_key("open") && !miss.has_key("event") && miss["message"].as_str().unwrap().contains("resiste"));
+        let hit = decide(&ask(object! {tools:true,rolled:17}), false);
+        assert!(hit["unlock"] == true && hit["open"] == true && hit["event"]["wait"] == 0);
+        // chave e mestre dispensam o teste
+        assert_eq!(decide(&ask(object! {key:true}), false)["open"], true);
+        assert_eq!(decide(&ask(object! {}), true)["open"], true);
+        // em combate gasta a ação, ou a ação bônus de quem tem Mãos Rápidas
+        let fight = |more: V| {
+            let mut e = object! {tools:true,rolled:20,combat:true,turn:true};
+            for (k, x) in more.entries() {
+                e[k] = x.clone();
+            }
+            decide(&ask(e), false)
+        };
+        assert_eq!(fight(object! {})["cost"], "action");
+        assert_eq!(fight(object! {quick:true,action:true})["cost"], "bonus");
+        assert!(fight(object! {action:true}).has_key("error"));
+        assert!(fight(object! {turn:false}).has_key("error"));
+        // o mestre tranca, esvazia e olha sem personagem
+        let dm = |i: V| decide(&object! {intent:i,exists:true,source:object!{uids:json::array!["a","b"]}}, true);
+        assert_eq!(dm(object! {t:"dm.lock",on:true})["dc"], 15);
+        assert!(dm(object! {t:"dm.lock",on:true,dc:40}).has_key("error"));
+        assert_eq!(dm(object! {t:"dm.takeOut",itemUid:"b"})["discard"], json::array![1]);
+        assert_eq!(dm(object! {t:"dm.look",container:"b1"})["event"]["to"], "dm");
     }
     #[test]
     fn loot_needs_same_scene_open_chest_and_lootable_corpse() {

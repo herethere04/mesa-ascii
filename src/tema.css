@@ -28,10 +28,11 @@
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
 }
 .dmpanel, .dm-fly { border-width: 9px; border-image-width: 26.5px; border-image-outset: 4.9px; }
-/* caixas pequenas: só o filete de bronze */
-.ctxmenu, .toast, .decision, .w3-card {
-  background: var(--pedra); border: 1px solid var(--bronze);
-  box-shadow: 0 0 0 1px #0a0605, 0 0 0 2px #4b3427, 0 8px 26px rgba(0, 0, 0, 0.75);
+/* caixas pequenas (avisos, menus de contexto, dicas): a mesma moldura, mais fina */
+.ctxmenu, .toast, .decision, .w3-card, .casa-dica, .andares, .hud .fx-pop {
+  background: var(--pedra); background-clip: padding-box; border-radius: 0;
+  border: 8px solid transparent; border-image: url('./assets/tema/painel.webp') 96 / 23px / 4px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.75);
 }
 
 /* ---------------------------------------------------------------- títulos */
@@ -188,7 +189,6 @@ h4 .link { font: 14px var(--font); margin-left: 4px; }
 .w3-cats { flex-wrap: nowrap; gap: 0; }
 .w3-cats > button { flex: none; width: 36px; font-size: 21px; }
 .w3-sort { white-space: nowrap; gap: 2px; }
-.w3-card { background: #17110e; }
 .w3-card-h { background: linear-gradient(#3a271c, #1e140e); border-bottom-color: var(--bronze); }
 .w3-card-n, .w3-card-t, .w3-rar { text-transform: none; }
 .w3-card-n { font-family: var(--serif); font-weight: 700; font-size: 19px; }
@@ -204,8 +204,8 @@ h4 .link { font: 14px var(--font); margin-left: 4px; }
 .dicestage .doutcome { letter-spacing: 0.1em; font-weight: 800; }
 .turnbanner .tb-text { letter-spacing: 0.04em; font-weight: 800; }
 .turnbanner .tb-round { letter-spacing: 0.08em; font-size: 16px; }
-.decision { background: linear-gradient(rgba(92, 18, 13, 0.92), rgba(32, 7, 5, 0.95)), var(--pedra); border-color: #c0503c; }
-.toast.good { border-color: #6f8a4c; } .toast.bad { border-color: #b0402e; } .toast.info { border-color: var(--bronze); }
+.decision { background: linear-gradient(rgba(92, 18, 13, 0.92), rgba(32, 7, 5, 0.95)), var(--pedra); background-clip: padding-box; }
+.toast.good { box-shadow: inset 0 0 16px rgba(111, 138, 76, 0.6), 0 8px 26px rgba(0, 0, 0, 0.75); } .toast.bad { box-shadow: inset 0 0 16px rgba(176, 64, 46, 0.65), 0 8px 26px rgba(0, 0, 0, 0.75); }
 .steal-card.noticed { background: radial-gradient(circle at 50% 30%, rgba(120, 20, 14, 0.85), rgba(30, 6, 4, 0.7)), var(--pedra); background-clip: padding-box; }
 .help-box { max-width: min(560px, 92vw); padding: 16px 22px; }
 .help-box h4 { font-size: 22px; }

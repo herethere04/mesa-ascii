@@ -2,6 +2,7 @@ import type { Creature, GameState, Intent, ItemDef, ItemInstance } from './types
 import { newTownScene } from './mapas';
 import { initiative } from '../rust/combat';
 import { core } from '../rust/core';
+import { gatherCells } from './grid';
 import { d20, fmtMod, rnd } from './dice';
 import { monsterToCreature } from './dnd/monstros';
 import { tarokkaReading } from './dnd/ravenloft';
@@ -12,6 +13,8 @@ import {
 import { inst, ITEMS, newUid } from './items';
 import { creatureFromTemplate, saveBonus } from './templates';
 import { attuneWorn } from './sintonia';
+import { forgetDaylight, setLights } from './luzes';
+import { boxOf, keepBox, LOCK_DC } from './moveis';
 import { rest } from './usarPoder';
 
 // Pedidos do mestre: cena, criaturas, combate, terrores e descanso. `applyIntent` já conferiu que quem pede é o mestre.
@@ -143,7 +146,14 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
     case 'dm.removeAt': {
       const sc = s.scenes[s.activeSceneId];
       sc.props = sc.props.filter((p) => !(p.x === intent.x && p.y === intent.y));
-      for (const b of Object.values(s.containers)) if (b.sceneId === sc.id && b.x === intent.x && b.y === intent.y) delete s.containers[b.id];
+      for (const b of Object.values(s.containers)) if (b.kind !== 'movel' && b.sceneId === sc.id && b.x === intent.x && b.y === intent.y) delete s.containers[b.id];
+      return { ok: true, events };
+    }
+
+    case 'dm.lights': {
+      const sc = s.scenes[s.activeSceneId];
+      setLights(sc, !!intent.on);
+      log(s, 'system', intent.on ? 'As luzes do lugar se acendem.' : 'As luzes do lugar se apagam.');
       return { ok: true, events };
     }
 
@@ -156,9 +166,28 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
       return { ok: true, events };
     }
 
+    // olhar, trancar e esvaziar um baú ou móvel (o caminho normal é o Rust, em gear.ts)
+    case 'dm.look': case 'dm.lock': case 'dm.takeOut': {
+      const b = boxOf(s, intent.container);
+      if (!b) return fail('Não há nada aqui.');
+      if (intent.t === 'dm.lock') {
+        const dc = intent.dc ?? b.dc ?? LOCK_DC;
+        if (!Number.isInteger(dc) || dc < 1 || dc > 30) return fail('A CD da fechadura vai de 1 a 30.');
+        b.dc = dc;
+        b.locked = intent.on || undefined;
+        if (intent.on) b.open = false;
+      } else if (intent.t === 'dm.takeOut') {
+        b.items = b.items.filter((i) => intent.itemUid !== 'all' && i.uid !== intent.itemUid);
+        if (intent.itemUid === 'gold' || intent.itemUid === 'all') b.gold = 0;
+      } else events.push({ k: 'openLoot', to: 'dm', container: intent.container, wait: 0 });
+      keepBox(s, b);
+      return { ok: true, events };
+    }
+
     case 'dm.addItemToContainer': {
-      const b = s.containers[intent.container];
+      const b = boxOf(s, intent.container);
       if (!b || !ITEMS[intent.itemId]) return fail('?');
+      keepBox(s, b);
       const coin = coinsToPurse(ITEMS[intent.itemId], intent.qty ?? 1, b.gold);
       if (coin) {
         if (coin.error) return fail(coin.error);
@@ -191,7 +220,7 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
     }
 
     case 'dm.newScene': {
-      if (!['dungeon', 'day', 'night', 'dusk'].includes(intent.ambient)) return fail('Configuração de cenário inválida.');
+      if (!['day', 'night', 'dusk'].includes(intent.ambient)) return fail('Configuração de cenário inválida.');
       if (typeof intent.base !== 'string' || intent.base.length !== 1 || !' gdswb#'.includes(intent.base)) return fail('Terreno inválido.');
       const id = newUid('s');
       const w = Math.min(80, Math.max(8, intent.w)), h = Math.min(80, Math.max(8, intent.h));
@@ -207,6 +236,22 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
       s.scenes[sc.id] = sc;
       s.activeSceneId = sc.id;
       s.combat = null;
+      return { ok: true, events };
+    }
+
+    case 'dm.teleport': {
+      const sc = s.scenes[s.activeSceneId], ids = [...new Set(intent.ids)].filter((id) => s.creatures[id]);
+      if (!ids.length) return fail('Escolha quem vai ser teleportado.');
+      if (!Number.isInteger(intent.x) || !Number.isInteger(intent.y)) return fail('Lugar inválido.');
+      const cells = gatherCells(s, sc.id, ids, intent.x, intent.y);
+      if (!cells.length) return fail('Não dá para chegar aí: escolha um piso livre.');
+      if (cells.length < ids.length) return fail('Não cabem todos aí: escolha um lugar mais aberto.');
+      ids.forEach((id, i) => {
+        const c = s.creatures[id];
+        c.sceneId = sc.id; c.x = cells[i] % sc.w; c.y = Math.floor(cells[i] / sc.w);
+        events.push({ k: 'warp', id, x: c.x, y: c.y });
+      });
+      log(s, 'system', `✦ O mestre leva ${ids.map((id) => s.creatures[id].name).join(', ')} para outro ponto de ${sc.name}.`);
       return { ok: true, events };
     }
 
@@ -295,6 +340,7 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
 
     case 'dm.setAmbient':
       s.scenes[s.activeSceneId].ambient = intent.ambient;
+      forgetDaylight(s.scenes[s.activeSceneId]);
       return { ok: true, events };
 
     case 'dm.setRules':

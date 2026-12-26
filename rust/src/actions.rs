@@ -37,7 +37,7 @@ fn reduce(input: &V, dm: bool) -> V {
             let value = text(field);
             if !matches!(
                 (field, value.as_str()),
-                ("ambient", "dungeon" | "day" | "night" | "dusk") | ("weather", "clear" | "rain")
+                ("ambient", "day" | "night" | "dusk") | ("weather", "clear" | "rain")
             ) {
                 return fail("Configuração de cenário inválida.");
             }
@@ -129,7 +129,7 @@ fn reduce(input: &V, dm: bool) -> V {
                 return fail("Terreno inválido.");
             }
             // mesmas opções do dm.setAmbient
-            if !matches!(text("ambient").as_str(), "dungeon" | "day" | "night" | "dusk") {
+            if !matches!(text("ambient").as_str(), "day" | "night" | "dusk") {
                 return fail("Configuração de cenário inválida.");
             }
             result["create"] = object! {id:id,name:text("name"),w:w,h:h,tiles:base.repeat((w*h) as usize),

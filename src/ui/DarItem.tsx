@@ -2,21 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { events } from '../store';
 import { send } from '../net/session';
 import { ITEMS } from '../game/items';
-import type { Creature, ItemDef } from '../game/types';
+import type { Container, Creature, ItemDef } from '../game/types';
 import { byPower, catItem, CATS, catOf, fold, itemLine, RARITY_GROUP, rarityOf, rcls, type CatId } from './catalogo';
 import { ItemIcon } from './icones';
 
-/** "Dar item" do mestre no inventário: as categorias do glossário, que abrem e fecham no clique. */
-export function DarItem({ c }: { c: Creature }) {
+/** "Dar item" do mestre (a um personagem ou dentro de um baú): as categorias do glossário, que abrem e fecham no clique. */
+export function DarItem({ c, box }: { c?: Creature; box?: Container }) {
   const [open, setOpen] = useState(false);
   const [cats, setCats] = useState<CatId[]>([]);
   const [q, setQ] = useState('');
   const [pick, setPick] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
-  const box = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const all = useMemo(() => Object.values(ITEMS).sort(byPower), []);
   // a caixa inteira à vista ao abrir e ao escolher (o botão de dar aparece embaixo da lista)
-  useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }); }, [open, pick]);
+  useEffect(() => { if (open) root.current?.scrollIntoView({ block: 'nearest' }); }, [open, pick]);
 
   const qf = fold(q.trim());
   const d = pick ? ITEMS[pick] : null;
@@ -25,8 +25,9 @@ export function DarItem({ c }: { c: Creature }) {
   const toggle = (id: CatId) => setCats((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
   const choose = (x: ItemDef) => { if (x.id !== pick) setQty(1); setPick(x.id); };
   const give = (x: ItemDef, n: number) => {
-    send({ t: 'dm.giveItem', id: c.id, itemId: x.id, qty: n });
-    events.emit({ k: 'toast', to: 'all', text: `${x.coin ? `${n} ${x.coin}` : n > 1 ? `${n} × ${x.name}` : x.name} → ${c.name}`, tone: 'good' });
+    if (box) send({ t: 'dm.addItemToContainer', container: box.id, itemId: x.id, qty: n });
+    else if (c) send({ t: 'dm.giveItem', id: c.id, itemId: x.id, qty: n });
+    events.emit({ k: 'toast', to: 'all', text: `${x.coin ? `${n} ${x.coin}` : n > 1 ? `${n} × ${x.name}` : x.name} → ${(box ?? c)?.name}`, tone: 'good' });
   };
 
   const groups = CATS.filter((k) => k.id !== 'all')
@@ -34,8 +35,8 @@ export function DarItem({ c }: { c: Creature }) {
     .filter((s) => s.items.length);
 
   return (
-    <div className="w3-give" ref={box}>
-      <button className="give-open" aria-expanded={open} onClick={() => setOpen(!open)}>Dar item<i className="give-arrow" /></button>
+    <div className="w3-give" ref={root}>
+      <button className="give-open" aria-expanded={open} onClick={() => setOpen(!open)}>{box ? 'Colocar item' : 'Dar item'}<i className="give-arrow" /></button>
       {open && (
         <div className="give-box">
           <input placeholder="procurar item…" aria-label="procurar item" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -73,9 +74,9 @@ export function DarItem({ c }: { c: Creature }) {
               <button className="step" aria-label="menos" onClick={() => setQty(Math.max(1, amount - 1))}>−</button>
               <input type="number" aria-label="quantidade" min={1} max={max} value={qty} onChange={(e) => setQty(+e.target.value)} />
               <button className="step" aria-label="mais" onClick={() => setQty(Math.min(max, amount + 1))}>+</button>
-              <button className="primary" onClick={() => give(d, amount)}>Dar</button>
+              <button className="primary" onClick={() => give(d, amount)}>{box ? 'Colocar' : 'Dar'}</button>
             </div>
-          ) : <div className="hint">Abra uma categoria e escolha o item. Dois cliques dão na hora.</div>}
+          ) : <div className="hint">Abra uma categoria e escolha o item. {box ? 'Dois cliques colocam na hora.' : 'Dois cliques dão na hora.'}</div>}
         </div>
       )}
     </div>

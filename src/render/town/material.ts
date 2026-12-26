@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from '../glyphs';
+import { inside } from '../dentro';
 import { withReliefLights, ZONE_GLSL, type GroundUniforms } from '../materials';
 import { reliefGLSL, reliefU, TOWN_RELIEF, trackRelief } from '../relief';
 import { heightLayer, runWorker } from '../textures';
@@ -24,10 +25,12 @@ const BUMP = [0.9, 1.1, 1.5, 1.3, 1.2, 1.5, 1.6, 1.5, 1, 1.2, 1.5, 1.4, 1.4, 1];
 export interface TownUniforms {
   tTownC: { value: THREE.DataArrayTexture }; tTownN: { value: THREE.DataArrayTexture };
   /** 4 linhas por construção: [piso à mostra, fatia, topo do andar, aberta], [corte sul, leste, norte, oeste],
-   *  [desvio x, desvio z na grade, corte das divisórias, beiral que some], livre. */
+   *  [desvio x, desvio z na grade, corte das divisórias, beiral que some], [quanto está aberta] (dentro.ts). */
   tHouses: { value: THREE.DataTexture };
   /** 0 de dia, 1 à noite: janelas acesas. */
   uNight: { value: number };
+  /** 0 = o mestre apagou as luzes: nenhuma janela acesa (os vitrais continuam). */
+  uLamps: { value: number };
   /** Quem a câmera segue (x, y, z) e o raio do vão aberto no que fica na frente (0 = nenhum). */
   uHero: { value: THREE.Vector4 };
   /** Construção em que a câmera entrou (−1: nenhuma): ela some, em vez de deixar vigas soltas na frente. */
@@ -38,7 +41,7 @@ export interface TownUniforms {
 export const townU: TownUniforms = {
   tTownC: { value: stack(1, true) }, tTownN: { value: stack(1, false) },
   tHouses: { value: new THREE.DataTexture(new Float32Array(16), 1, 4, THREE.RGBAFormat, THREE.FloatType) },
-  uNight: { value: 0 }, uHero: { value: new THREE.Vector4() }, uInside: { value: -1 }, uFocus: { value: new THREE.Vector4() },
+  uNight: { value: 0 }, uLamps: { value: 1 }, uHero: { value: new THREE.Vector4() }, uInside: { value: -1 }, uFocus: { value: new THREE.Vector4() },
 };
 
 function stack(size: number, srgb: boolean, data = new Uint8Array(size * size * 4 * LAYERS.length).fill(128)) {
@@ -129,11 +132,12 @@ export function townMaterials(ground: GroundUniforms) {
   main.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, townU, reliefU, { tOverlay: ground.tOverlay, uTime: ground.uTime, uWet: ground.uWet, tWeather: ground.tWeather });
     sh.vertexShader = sh.vertexShader.replace('void main() {', `${VERT_HEAD}\nvoid main() {`).replace('#include <begin_vertex>', VERT);
+    inside(sh, 0.12);
     sh.fragmentShader = withReliefLights(sh.fragmentShader)
       .replace('void main() {', /* glsl */ `layout(location = 1) out highp vec4 gInfo;
         ${FRAG_HEAD}
         uniform highp sampler2DArray tTownC, tTownN; uniform sampler2D tOverlay, tWeather;
-        uniform float uNight, uTime, uWet, uInside; uniform vec4 uHero;
+        uniform float uNight, uLamps, uTime, uWet, uInside; uniform vec4 uHero;
         ${ZONE_GLSL}
         const float SC[14] = float[14](${SCALE.map((v) => v.toFixed(2)).join(',')});
         const float BU[14] = float[14](${BUMP.map((v) => v.toFixed(2)).join(',')});
@@ -248,15 +252,17 @@ export function townMaterials(ground: GroundUniforms) {
             c = mix(c, vec3(.012), lead * .85);
             gR2 = .16 + .1 * hp; gN2 = normalize(N + (viewMatrix * vec4(hp - .5, .3 * (hp - .5), .5 - hp, 0.)).xyz * .12);
             float on = stained ? .75 : step(.52, rnd) * (.55 + .45 * hh(vec2(rnd, 4.)));
-            gE2 = (stained ? tint * (.3 + hp) : vec3(1., .52, .16) * (.5 + .5 * hp)) * (1. - lead) * on * uNight * (stained ? 1.1 : 1.5);
+            gE2 = (stained ? tint * (.3 + hp) : vec3(1., .52, .16) * (.5 + .5 * hp)) * (1. - lead) * on * (stained ? max(uNight, .5) * (1.1 + 9. * vTint.a) : uNight * uLamps * 1.5);
             if (stained) gE2 += c * .1;
+            // de dentro, de dia, o vidro mostra a claridade da rua
+            else gE2 += vec3(.42, .5, .6) * (.5 + .5 * hp) * (1. - lead) * (1. - uNight) * insideAt(vWPos + viewMatrixInverse3(N) * .2).y;
           } else if ((fl & 4) != 0) {
             vec2 w = texture(tWeather, vWPos.xz * .7 + uTime * .03).rg - .5;
             gN2 = normalize(N + (viewMatrix * vec4(w.x, 0., w.y, 0.)).xyz * .5); gR2 = .08; c = tint * .5;
           }
           gR2 = mix(gR2, min(gR2, .5), uWet * step(.2, wy) * step(vOpen.w, .5));
           c *= 1. - .22 * uWet;
-          gE2 += vTint.a * tint * 3.;
+          if ((fl & 8) == 0) gE2 += vTint.a * tint * 3.;
           if ((fl & 1) != 0 && vOpen.w > .5 && abs(vYo - vOpen.x) < .25) {
             vec4 ov = texelFetch(tOverlay, ivec2(floor(vWPos.xz) + vMore.xy), 0);
             gFl = 64. + step(.5, ov.r) * 4. + step(.5, ov.g) * 8. + step(.5, ov.b) * 16. + step(.5, ov.a) * 32.;
@@ -275,14 +281,7 @@ export function townMaterials(ground: GroundUniforms) {
   main.customProgramCacheKey = () => 'cidade';
   main.userData.matId = MAT.stone;
   main.userData.keep = true;
-  // a sombra acompanha: telhado aberto deixa a luz entrar
+  // a sombra ignora o corte: o telhado recolhido continua ali para o sol, e a casa faz a mesma sombra na rua
   const depth = new THREE.MeshDepthMaterial();
-  depth.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { tHouses: townU.tHouses });
-    sh.vertexShader = sh.vertexShader.replace('void main() {', `${VERT_HEAD}\nvoid main() {`)
-      .replace('#include <begin_vertex>', VERT.replaceAll('abs(normal.y) < .5', 'false'));
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${FRAG_HEAD}\nvoid main() {${CUT}`);
-  };
-  depth.customProgramCacheKey = () => 'cidade-sombra';
   return mats = { main, depth };
 }

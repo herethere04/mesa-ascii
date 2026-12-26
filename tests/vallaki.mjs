@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 // Cidade de Vallaki: andares, escadas, portas, luz, visão e salvamento compacto.
 export function checkTown(engine, instance, compare) {
   const { applyIntent, reachable, pathTo, visionGrid, lightGrid, newDemoCampaign, packMaps, unpackMaps, townOf, townIndex, placeAt, tileAt, lineOfSight } = engine;
+  engine.connectTown(instance); // no motor em TypeScript a cidade ainda vem do Rust
   const dm = { isDm: true, playerKey: 'dm' };
   const g = newDemoCampaign('Vallaki');
   const at = (label, f) => { const t = performance.now(), r = f(); if (process.env.TEMPO) console.log('  ', label, (performance.now() - t).toFixed(1), 'ms'); return r; };
@@ -45,6 +46,80 @@ export function checkTown(engine, instance, compare) {
   assert.equal(lightGrid(g, sc.id)[(cellar.y + 1) * sc.w + cellar.x + 1], 0);
   assert.ok(lineOfSight(sc, c.x, c.y, c.x, c.y));
 
+  // teleporte do mestre: cada um numa casa livre, todos juntos e do mesmo lado das paredes
+  const ids = Object.values(g.creatures).filter((o) => !o.dead).slice(0, 4).map((o) => o.id), room = placeAt(sc, stair.bx, stair.by);
+  for (const p of [sc.spawn, { x: stair.bx, y: stair.by }]) compare(() => engine.gatherCells(g, sc.id, ids, p.x, p.y), 'teleporte');
+  assert.ok(!applyIntent(g, { t: 'dm.teleport', ids, ...sc.spawn }, { isDm: false, playerKey: 'x' }).ok, 'só o mestre teleporta');
+  assert.ok(!applyIntent(g, { t: 'dm.teleport', ids: [], ...sc.spawn }, dm).ok);
+  assert.ok(at('teleporte', () => applyIntent(g, { t: 'dm.teleport', ids, x: stair.bx, y: stair.by }, dm)).ok);
+  const spots = ids.map((id) => g.creatures[id]);
+  assert.equal(new Set(spots.map((o) => o.y * sc.w + o.x)).size, ids.length, 'uma casa para cada');
+  assert.ok(spots.every((o) => o.sceneId === sc.id && placeAt(sc, o.x, o.y)?.house.id === house.id && placeAt(sc, o.x, o.y).level === room.level));
+
+  // móveis: todo armário, barril e caixote se abre; o estado só guarda os que alguém mexeu
+  const { boxAt, boxOf, furnitureAt, atHand, fixtureAt, townLamps } = engine;
+  const near = (it) => { for (let y = it.y - 1; y <= it.y + it.h; y++) for (let x = it.x - 1; x <= it.x + it.w; x++) if (engine.isWalkableTile(sc.tiles[y * sc.w + x]) && atHand(sc, it, { x, y }) && townIndex(t).house[y * sc.w + x] === it.house) return { x, y }; };
+  const chests = t.items.filter((it) => furnitureAt(sc, it.x, it.y) === it);
+  assert.ok(chests.length > 800, `${chests.length} móveis`);
+  assert.ok(chests.filter(near).length > chests.length * 0.95, 'dá para chegar ao lado deles');
+  assert.equal(Object.values(g.containers).filter((b) => b.kind === 'movel').length, 0);
+  const shut = chests.find((it) => it.kind === 3 && near(it)), pc = Object.values(g.creatures).find((o) => o.kind === 'pc' && !o.dead) ?? c, own = { isDm: false, playerKey: 'dono' };
+  Object.assign(pc, near(shut), { ownerKey: 'dono', sceneId: sc.id, inventory: [], conditions: [] });
+  const box = boxAt(g, sc.id, shut.x, shut.y).id, act = (i, ctx = dm) => at(i.t, () => applyIntent(g, i, ctx));
+  assert.equal(boxOf(g, `movel:${sc.id}:0`), undefined);
+  assert.ok(!act({ t: 'dm.lock', container: box, on: true }, own).ok, 'só o mestre tranca');
+  assert.ok(!act({ t: 'dm.lock', container: box, on: true, dc: 31 }).ok);
+  assert.ok(act({ t: 'dm.lock', container: box, on: true, dc: 30 }).ok);
+  assert.ok(act({ t: 'dm.takeOut', container: box, itemUid: 'all' }).ok && act({ t: 'dm.addItemToContainer', container: box, itemId: 'ruby', qty: 1 }).ok);
+  assert.equal(g.containers[box].items.length, 1);
+  const open = { t: 'openContainer', id: pc.id, container: box };
+  assert.match(act(open, own).error, /Ferramentas de Ladrão/);
+  pc.inventory.push({ itemId: 'thieves_tools', uid: 'gazua', qty: 1 });
+  const dex = pc.abilities.dex, tryLock = () => { const r = act(open, own); assert.ok(r.ok, r.error); return [r.events.some((e) => e.k === 'dice'), r.events.some((e) => e.k === 'openLoot')]; };
+  pc.abilities.dex = 1;
+  assert.deepEqual(tryLock(), [true, false], 'CD 30 não cede');
+  assert.ok(g.containers[box].locked && !g.containers[box].open);
+  assert.equal(engine.visibleStateFor(g, 'dono').containers[box].items.length, 0, 'fechado, o jogador não sabe o que tem');
+  act({ t: 'dm.lock', container: box, on: true, dc: 1 });
+  pc.abilities.dex = 20;
+  assert.deepEqual(tryLock(), [true, true]);
+  assert.ok(!g.containers[box].locked && g.containers[box].open);
+  assert.ok(act({ t: 'takeFromContainer', id: pc.id, container: box, itemUid: 'all' }, own).ok && pc.inventory.some((i) => i.itemId === 'ruby'));
+  pc.abilities.dex = dex;
+  // sorteio igual nos dois motores
+  compare(() => { const { getRandomValues } = crypto; crypto.getRandomValues = (b) => b.fill(7); try { return chests.slice(0, 60).map((it) => boxOf(g, boxAt(g, sc.id, it.x, it.y).id)).map((b) => [b.name, b.gold, b.items.map((i) => i.itemId)]); } finally { crypto.getRandomValues = getRandomValues; } }, 'recheio dos móveis');
+
+  // luzes: o mestre apaga tudo; cada fonte se acende sozinha, por quem está ao lado
+  sc.ambient = 'night';
+  const lamps = townLamps(sc), lamp = t.items.find((it) => it.kind === 33 && near(it)), spot = near(lamp), level = () => { compare(() => lightGrid(g, sc.id), 'luzes'); return lightGrid(g, sc.id)[spot.y * sc.w + spot.x]; };
+  assert.ok(level() === 2);
+  assert.ok(!act({ t: 'dm.lights', on: false }, own).ok);
+  assert.ok(act({ t: 'dm.lights', on: false }).ok);
+  assert.equal(townLamps(sc).length, 0);
+  assert.equal(level(), 0);
+  const turn = (on, ctx = own) => act({ t: 'lamp', id: pc.id, x: lamp.x, y: lamp.y, on }, ctx);
+  Object.assign(pc, sc.spawn);
+  assert.match(turn(true).error, /ao lado/);
+  Object.assign(pc, spot);
+  assert.ok(turn(true).ok && fixtureAt(sc, lamp.x, lamp.y).lit && level() === 2);
+  assert.ok(turn(false).ok && level() === 0);
+  assert.ok(act({ t: 'lamp', id: '', x: lamp.x, y: lamp.y, on: true }).ok && level() === 2, 'o mestre acende de longe');
+  assert.ok(act({ t: 'dm.lights', on: true }).ok);
+  assert.equal(townLamps(sc).length, lamps.length);
+  assert.equal(sc.luzes, undefined);
+  assert.ok(turn(false).ok && townLamps(sc).length < lamps.length);
+  turn(true);
+
+  // lampião, braseiro e lanterna da rua: apagados de dia, acesos ao entardecer e de noite; a lareira segue acesa
+  const post = t.items.find((it) => it.kind === 21), hearth = t.items.find((it) => it.kind === 9), lit = (it) => { let v; compare(() => (v = fixtureAt(sc, it.x, it.y).lit), 'lampião'); return v; };
+  const hour = (ambient) => assert.ok(act({ t: 'dm.setAmbient', ambient }).ok);
+  hour('day'); assert.deepEqual([lit(post), lit(hearth)], [false, true]);
+  assert.ok(act({ t: 'lamp', id: '', x: post.x, y: post.y, on: true }).ok && lit(post), 'aceso à mão de dia');
+  hour('dusk'); assert.ok(lit(post) && sc.luzes === undefined);
+  hour('night'); assert.ok(lit(post));
+  assert.ok(!act({ t: 'dm.setAmbient', ambient: 'dungeon' }).ok, 'a masmorra virou a noite');
+  sc.ambient = 'day';
+
   // salvamento e rede: a cidade não vai junto, só as portas
   const packed = JSON.stringify(packMaps(g));
   assert.ok(packed.length < JSON.stringify(newDemoCampaign('x')).length + 5000, 'salvamento compacto');
@@ -52,5 +127,5 @@ export function checkTown(engine, instance, compare) {
   const back = unpackMaps(JSON.parse(packed));
   assert.equal(back.scenes[sc.id].tiles, sc.tiles);
   assert.equal(back.scenes[sc.id].edits, undefined);
-  console.log('Vallaki:', t.houses.length, 'construções, escadas, portas, luz, visão e salvamento OK');
+  console.log('Vallaki:', t.houses.length, 'construções, escadas, portas, luz, visão,', chests.length, 'móveis que abrem, luzes e salvamento OK');
 }

@@ -43,6 +43,8 @@ export class Mesher {
   private info = new Uint8Array(4 * 4096);
   private own = new Int16Array(2 * 4096);
   private idx = new Uint32Array(6 * 4096);
+  /** Luz apagada: chamas e lanternas saem escuras. */
+  unlit = false;
   house = -1; eave = 0; face: number = FACE.fixed; rnd = 0;
   // origem e giro das peças montadas no próprio referencial
   private ox = 0; private oy = 0; private oz = 0; private cs = 1; private sn = 0;
@@ -66,8 +68,8 @@ export class Mesher {
     this.pos[n * 3] = this.ox + x * cs + z * sn; this.pos[n * 3 + 1] = this.oy + y; this.pos[n * 3 + 2] = this.oz - x * sn + z * cs;
     this.nor[n * 4] = (nx * cs + nz * sn) * 127; this.nor[n * 4 + 1] = ny * 127; this.nor[n * 4 + 2] = (nz * cs - nx * sn) * 127;
     this.uv[n * 2] = u * 256; this.uv[n * 2 + 1] = v * 256;
-    const c = (q: number) => Math.min(255, Math.max(0, q * k * 160));
-    this.tint[n * 4] = c(s.c[0]); this.tint[n * 4 + 1] = c(s.c[1]); this.tint[n * 4 + 2] = c(s.c[2]); this.tint[n * 4 + 3] = (s.e ?? 0) * 255;
+    const out = this.unlit && (s.e ?? 0) > 0.3, c = (q: number) => Math.min(255, Math.max(0, q * k * (out ? 14 : 160)));
+    this.tint[n * 4] = c(s.c[0]); this.tint[n * 4 + 1] = c(s.c[1]); this.tint[n * 4 + 2] = c(s.c[2]); this.tint[n * 4 + 3] = out ? 0 : (s.e ?? 0) * 255;
     this.info[n * 4] = s.t; this.info[n * 4 + 1] = this.face; this.info[n * 4 + 2] = s.f ?? 0; this.info[n * 4 + 3] = this.rnd;
     this.own[n * 2] = this.house; this.own[n * 2 + 1] = this.eave * 100;
     for (let i = 0; i < 4; i++) this.cut[n * 4 + i] = this.clip[i] * 256;
