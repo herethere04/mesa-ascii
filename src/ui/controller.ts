@@ -11,6 +11,7 @@ import { leapCells, pieceLeap } from '../game/tabuleiro';
 import type { Creature } from '../game/types';
 import { immobile } from '../rust/stance';
 import { zoneTint } from '../render/materials';
+import { placeAt, townIndex, townOf } from '../game/mapas';
 
 // Liga o mouse/teclado às ações do jogo e calcula o que o chão deve destacar.
 
@@ -119,11 +120,94 @@ function vision(g: GameState) {
 export function screenVision(g: GameState) { return vision(g).grid; }
 export function screenLight(g: GameState) { return vision(g).light; }
 
+// ------------------------------------------------------------------ andares da cidade
+
+let openKey = '';
+/** Quais construções ficam abertas e em que andar: a de quem a tela acompanha, as de quem ela vê e a que o mestre escolheu. */
+function showFloors(r: Renderer, g: GameState) {
+  const sc = g.scenes[g.activeSceneId], t = townOf(sc);
+  if (!t || !r.town) { openKey = ''; if (ui.get().floor) ui.set({ floor: null }); return; }
+  const { gd } = displayState(g), u = ui.get(), want = new Map<number, number>();
+  const add = (c: Creature | undefined | null) => { const p = c && c.sceneId === sc.id ? placeAt(sc, c.x, c.y) : null; if (p && !want.has(p.house.id)) want.set(p.house.id, p.level); return p; };
+  const free = viewers(g) === null, sel = u.selectedId ? gd.creatures[u.selectedId] : null;
+  const vs = free ? [sel] : (viewers(g) ?? []).map((c) => gd.creatures[c.id]);
+  const main = vs.map(add).find(Boolean);
+  if (g.combat) { const c = currentCombatant(g); if (free || (c && visibleToMe(g, c))) add(c ? gd.creatures[c.id] : null); }
+  if (!free) { const seen = vision(g).seen; for (const c of Object.values(gd.creatures)) if (seen?.has(c.id)) add(c); }
+  else if (g.combat) for (const o of g.combat.order) add(gd.creatures[o.creatureId]);
+  if (app.get().role === 'dm' && u.casa) {
+    const at = sel ? placeKey(sc, sel) : '';
+    if (u.casa.at !== at) { ui.set({ casa: null }); return; }
+    if (u.casa.level < 0) want.delete(u.casa.id); else want.set(u.casa.id, u.casa.level);
+  }
+  // o painel de andares fala da construção escolhida ou da de quem se acompanha
+  const id = u.casa ? u.casa.id : main?.house.id, floor = id === undefined ? null : { id, level: want.get(id) ?? -1 };
+  const key = [...want].map((q) => q.join(':')).join(',');
+  if (key !== openKey || r.openTown !== r.town) { openKey = key; r.setOpen(want); }
+  if (u.floor?.id !== floor?.id || u.floor?.level !== floor?.level) ui.set({ floor });
+}
+const placeKey = (sc: GameState['scenes'][string], c: Creature) => { const p = placeAt(sc, c.x, c.y); return `${c.id}:${p ? `${p.house.id}/${p.level}` : ''}`; };
+
+/** Mostra um andar (mestre) ou leva o personagem até ele pela escada mais próxima. */
+export function goToFloor(id: number, level: number) {
+  const g = shownGame(), u = ui.get();
+  if (!g) return;
+  const sc = g.scenes[g.activeSceneId], sel = u.selectedId ? g.creatures[u.selectedId] : null;
+  if (app.get().role === 'dm' && !u.stream) { ui.set({ casa: { id, level, at: sel && sel.sceneId === sc.id ? placeKey(sc, sel) : '' } }); return; }
+  climb(level);
+}
+/** Anda até o outro andar da construção onde a criatura escolhida está. */
+export function climb(level: number) {
+  const g = shownGame(), sel = g?.creatures[ui.get().selectedId ?? ''];
+  if (!g || !sel || !controllable(g, sel.id)) return;
+  const sc = g.scenes[sel.sceneId], t = townOf(sc), at = placeAt(sc, sel.x, sel.y);
+  if (!t || !at || at.level === level) return;
+  const b = moveBudget(app.get().game ?? g, sel.id);
+  if (!b.can) { say(b.why ?? 'Você não pode se mover agora.'); return; }
+  const reach = getReach(g, sel.id, b.feet < 9999 ? b.feet : 400), ix = townIndex(t);
+  let best: number | null = null;
+  for (const i of ix.links.keys()) if (ix.house[i] === at.house.id && ix.level[i] === level && reach.cost[i] < Infinity && (best === null || reach.cost[i] < reach.cost[best])) best = i;
+  if (best === null) { say(b.feet < 9999 ? 'A escada está longe demais para este turno.' : 'Não há caminho até esse andar.'); return; }
+  ui.set({ casa: null });
+  send({ t: 'move', id: sel.id, x: best % sc.w, y: Math.floor(best / sc.w), force: false });
+}
+const say = (text: string) => events.emit({ k: 'toast', to: 'all', text, tone: 'info' });
+
+/** Clique numa porta: quem está ao lado abre; de longe, anda até ela e abre. */
+export function useDoor(g: GameState, sel: Creature | null, x: number, y: number) {
+  if (!sel || !controllable(g, sel.id)) { if (app.get().role === 'dm') send({ t: 'door', id: '', x, y }); return; }
+  if (dist(sel.x, sel.y, x, y) > 1) {
+    const b = moveBudget(app.get().game ?? g, sel.id), sc = g.scenes[sel.sceneId];
+    if (!b.can) { say(b.why ?? 'Você não pode se mover agora.'); return; }
+    const reach = getReach(g, sel.id, b.feet < 9999 ? b.feet : 400);
+    let best: { x: number; y: number; c: number } | null = null;
+    // só de frente para a porta: ninguém abre pelo canto da parede
+    for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) { const i = (y + dy) * sc.w + x + dx, c = reach.cost[i]; if (c < Infinity && (!best || c < best.c)) best = { x: x + dx, y: y + dy, c }; }
+    if (!best) { say(b.feet < 9999 ? 'A porta está longe demais para este turno.' : 'Não há caminho até essa porta.'); return; }
+    send({ t: 'move', id: sel.id, x: best.x, y: best.y, force: false });
+  }
+  send({ t: 'door', id: sel.id, x, y });
+}
+/** A porta da rua mais próxima de quem vai entrar. */
+function nearestDoor(g: GameState, sel: Creature, id: number) {
+  const sc = g.scenes[sel.sceneId], t = townOf(sc)!, h = t.houses[id], l = h.levels[h.ground], from = placeAt(sc, sel.x, sel.y);
+  if (from) return null;
+  let best: { x: number; y: number; d: number } | null = null;
+  for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w; x++) {
+    const c = tileAt(sc, l.x + x, l.y + y);
+    if (c !== 'D' && c !== 'O') continue;
+    const outside = [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([dx, dy]) => { const p = placeAt(sc, l.x + x + dx, l.y + y + dy); return !p; }), d = dist(sel.x, sel.y, h.x + x, h.y + y);
+    if (outside && (!best || d < best.d)) best = { x: l.x + x, y: l.y + y, d };
+  }
+  return best;
+}
+
 let appliedKey = '';
 /** Manda a névoa para o renderizador só quando ela muda (nada de recalcular a cada movimento do mouse). */
 export function applyVision(r: Renderer) {
   const g = shownGame();
   if (!g) return;
+  showFloors(r, g);
   const v = vision(g);
   // círculo da visão clara da ficha em volta de quem é os olhos da tela (o mestre livre não tem)
   const vs = v.grid ? viewers(g) : null;
@@ -258,6 +342,7 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
     if ((h?.x ?? -1) !== (p.cell?.x ?? -1) || (h?.y ?? -1) !== (p.cell?.y ?? -1)) {
       ui.set({ hoverCell: p.cell }); // a tela já redesenha o chão a cada mudança da interface
     }
+    if (u.hoverHouse !== p.house) ui.set({ hoverHouse: p.house });
     if (painting && p.cell && isDm && u.tool === 'paint') paintAt(p.cell.x, p.cell.y);
     return;
   }
@@ -275,6 +360,15 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
 
   // up (clique esquerdo)
   if (painting) { painting = false; return; }
+  // construção fechada: o mestre olha dentro; o jogador vai até a porta
+  if (p.house !== null && (u.tool === 'select' || !p.cell) && !u.leap) {
+    const s = u.selectedId ? g.creatures[u.selectedId] : null, t = townOf(g.scenes[g.activeSceneId]);
+    if (!p.cell || (isDm && !s)) {
+      if (isDm && !u.stream) goToFloor(p.house, t!.houses[p.house].ground);
+      else if (s && !s.dead) { const d = nearestDoor(g, s, p.house); if (d) useOrEnter(g, s, d.x, d.y); }
+      return;
+    }
+  }
   if (!p.cell) return;
   const { x, y } = p.cell;
 
@@ -325,6 +419,18 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
     send({ t: 'openContainer', id: sel.id, container: box.id });
     return;
   }
+  const here = g.scenes[g.activeSceneId], code = here.mapa ? tileAt(here, x, y) : '';
+  if (code === 'D' && !c) { useDoor(g, sel && !sel.dead ? sel : null, x, y); return; }
+  if (sel && !c && code) {
+    // escada: clicar nos degraus (ou na casa onde já se está) leva ao outro lado
+    const ix = townIndex(townOf(here)!), i = y * here.w + x, to = ix.run.get(i) ?? (sel.x === x && sel.y === y ? ix.links.get(i) : undefined);
+    if (to !== undefined && controllable(g, sel.id)) {
+      const b = moveBudget(app.get().game ?? g, sel.id);
+      if (!b.can) say(b.why ?? 'Você não pode se mover agora.');
+      else { if (u.casa) ui.set({ casa: null }); send({ t: 'move', id: sel.id, x: to % here.w, y: Math.floor(to / here.w), force: false }); }
+      return;
+    }
+  }
   if (sel && controllable(g, sel.id) && !c) {
     // decide pelo estado atual, não pela tela segurada durante os dados (a vez pode já ter chegado)
     const b = moveBudget(app.get().game ?? g, sel.id);
@@ -334,6 +440,13 @@ export function handlePointer(r: Renderer, p: PointerInfo, kind: 'down' | 'up' |
     }
     send({ t: 'move', id: sel.id, x, y, force: isDm && p.shift });
   }
+}
+
+/** Porta fechada: vai até ela e abre. Aberta: entra. */
+function useOrEnter(g: GameState, s: Creature, x: number, y: number) {
+  if (tileAt(g.scenes[s.sceneId], x, y) === 'D') { useDoor(g, s, x, y); return; }
+  const b = moveBudget(app.get().game ?? g, s.id);
+  if (!b.can) say(b.why ?? 'Você não pode se mover agora.'); else send({ t: 'move', id: s.id, x, y, force: false });
 }
 
 function paintAt(x: number, y: number) {

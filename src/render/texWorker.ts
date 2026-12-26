@@ -4,7 +4,8 @@
 // Sem o núcleo (?motor=ts ou WASM indisponível aqui) as camadas voltam sem altura e a
 // thread principal faz o resto do jeito antigo.
 
-export interface TexJob { i: number; color: string; normal: string }
+/** `flip`: inverte o verde do relevo (o arquivo está na outra convenção). */
+export interface TexJob { i: number; color: string; normal: string; flip?: boolean }
 export interface TexRequest { jobs: TexJob[]; C: number; N: number; rust: boolean }
 export type TexReply =
   | { k: 'img' }
@@ -56,6 +57,7 @@ self.onmessage = async (e: MessageEvent<TexRequest>) => {
       const [c, n] = await layers[k];
       const color = new Uint8Array(c.buffer, c.byteOffset, c.byteLength);
       const normal = new Uint8Array(n.buffer, n.byteOffset, n.byteLength);
+      if (jobs[k].flip) for (let q = 1; q < nb; q += 4) normal[q] = 255 - normal[q];
       if (core) {
         const ptr = core.relief_bytes(nb + cb);
         const mem = new Uint8Array(core.memory.buffer, ptr, nb + cb);

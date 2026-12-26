@@ -46,7 +46,9 @@ fn valid_state(s: &Value) -> bool {
             };
             w > 0
                 && h > 0
-                && w.checked_mul(h) == Some(t.encode_utf16().count() as u64)
+                // mapa pronto: os pisos não são guardados (src/game/mapas.ts os refaz)
+                && (w.checked_mul(h) == Some(t.encode_utf16().count() as u64)
+                    || t.is_empty() && scene["mapa"].is_string())
                 && scene["props"].is_array()
         })
 }
@@ -87,6 +89,7 @@ pub extern "C" fn dispatch(dm: bool) -> u32 {
             "move" | "attack" | "roll" | "useItem" | "steal" | "dm.startCombat"
             | "dm.addToCombat" | "cast" | "act" | "power" | "auto" | "promote" | "leap" => 2,
             "openContainer"
+            | "door"
             | "takeFromContainer"
             | "equip"
             | "attune"
@@ -116,6 +119,7 @@ pub extern "C" fn dispatch(dm: bool) -> u32 {
             | "dm.addItemToContainer"
             | "dm.setScene"
             | "dm.newScene"
+            | "dm.addMap"
             | "dm.setWeather"
             | "dm.stress"
             | "dm.fear"

@@ -29,6 +29,9 @@ pub fn reply(values: &[f64]) {
     })
 }
 
+/// Casa com escada: `LINK` + o índice da casa na outra ponta (ver `reachable` em grid.ts).
+const LINK: f64 = 1000.;
+
 // Fila de Dial. Os passos custam 1, 2 ou 4 unidades de cinco pés. Portanto
 // apenas cinco distâncias consecutivas podem estar abertas. Em cada faixa,
 // um bit indica a posição no vetor, preservando o desempate por swap_remove.
@@ -137,11 +140,24 @@ pub extern "C" fn reach(w: usize, h: usize, start: usize, budget: f64, alternate
                 let next = 2 * i + ((v & 1) ^ usize::from(flip));
                 let step = if flip && v % 2 == 1 { 10. } else { 5. };
                 // 3: água; 4: casa de um aliado (atravessa como terreno difícil, mas não para nela)
-                let total = cost[v] + step * if cells[i] >= 3. { 2. } else { 1. };
+                let hard = cells[i] >= 3. && cells[i] < LINK;
+                let total = cost[v] + step * if hard { 2. } else { 1. };
                 if total <= budget && total < cost[next] {
                     open.insert(next, cost[next], total);
                     cost[next] = total;
                     prev[next] = v as f64;
+                }
+            }
+            // escada: leva à outra ponta (outro andar) por 15 pés; não para em casa de aliado
+            if cells[tile] >= LINK {
+                let to = (cells[tile] - LINK) as usize;
+                if to < n && cells[to] != 1. && cells[to] != 2. && cells[to] != 4. {
+                    let (next, total) = (2 * to + (v & 1), cost[v] + 15.);
+                    if total <= budget && total < cost[next] {
+                        open.insert(next, cost[next], total);
+                        cost[next] = total;
+                        prev[next] = v as f64;
+                    }
                 }
             }
         }
@@ -318,6 +334,27 @@ pub extern "C" fn vision(
 mod tests {
     use super::*;
     #[test]
+    fn doors_follow_reach_and_turn() {
+        assert_eq!(door(false, true, true, false, false, 1, true, false, false), 0);
+        assert_eq!(door(false, true, true, true, false, 1, true, false, false), 4);
+        assert_eq!(door(false, true, true, false, false, 2, true, false, false), 5);
+        assert_eq!(door(true, false, true, false, false, 9, true, false, false), 0);
+        assert_eq!(door(true, false, true, false, false, 1, true, true, true), 6);
+        assert_eq!(door(true, true, true, false, false, 1, false, false, false), 1);
+    }
+    #[test]
+    fn stairs_link_two_floors() {
+        // 0 1 . | . 4 5: a casa 1 sobe para a 4 (parede entre os andares)
+        reserve(30);
+        buffer(|b| b[..6].copy_from_slice(&[0., LINK + 4., 1., 1., LINK + 1., 0.]));
+        reach(6, 1, 0, 25., false);
+        buffer(|b| assert_eq!((b[6 + 8], b[6 + 10]), (20., 25.)));
+        reserve(30);
+        buffer(|b| b[..6].copy_from_slice(&[0., LINK + 4., 1., 1., LINK + 1., 0.]));
+        reach(6, 1, 0, 15., false);
+        buffer(|b| assert!(b[6 + 8].is_infinite()));
+    }
+    #[test]
     fn obstruction() {
         let mut c = vec![0.; 25];
         c[12] = 2.;
@@ -338,7 +375,8 @@ pub extern "C" fn occupancy(w: usize, h: usize) {
     buffer(|b| {
         let (ground, entities) = b.split_at_mut(w * h);
         for v in ground.iter_mut() {
-            *v = if *v == 35. || *v == 32. { 1. } else { 0. };
+            // parede, vazio e o que fecha a passagem nos mapas prontos (CLOSED em grid.ts)
+            *v = f64::from(b"# tMjDxfylv".contains(&(*v as u8)));
         }
         for e in entities.chunks_exact(3) {
             if e[0] >= 0. && e[1] >= 0. && e[0] < w as f64 && e[1] < h as f64 {
@@ -346,6 +384,37 @@ pub extern "C" fn occupancy(w: usize, h: usize) {
             }
         }
     })
+}
+
+/// Abrir ou fechar uma porta: 0 pode; os demais códigos são recusas (textos em engine.ts).
+/// Interagir com um objeto é livre, mas em combate só no próprio turno. `blocked`: alguém no vão.
+#[no_mangle]
+pub extern "C" fn door(
+    dm: bool,
+    owned: bool,
+    able: bool,
+    fighting: bool,
+    turn: bool,
+    distance: usize,
+    is_door: bool,
+    open: bool,
+    blocked: bool,
+) -> u32 {
+    if !is_door {
+        1
+    } else if !dm && !owned {
+        2
+    } else if !dm && !able {
+        3
+    } else if !dm && fighting && !turn {
+        4
+    } else if !dm && distance > 1 {
+        5
+    } else if open && blocked {
+        6
+    } else {
+        0
+    }
 }
 
 // Autorização da jogada antes de calcular o caminho. Códigos de recusa são

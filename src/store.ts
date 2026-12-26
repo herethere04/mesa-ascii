@@ -56,6 +56,12 @@ export interface UiState {
   /** Mestre em modo streaming: a tela fica como a dos jogadores (visão do grupo, sem PV dos inimigos). */
   stream: boolean;
   /** Salto ou mira escolhida: o próximo clique no mapa escolhe a casa. `aim`: magia ou habilidade que pede um lugar. */
+  /** Cidade: construção que o mestre abriu para olhar e o andar (−1 = telhado). `at`: onde estava o selecionado (se ele anda, a vista volta a segui-lo). */
+  casa: { id: number; level: number; at: string } | null;
+  /** Construção fechada sob o mouse. */
+  hoverHouse: number | null;
+  /** Construção e andar à mostra no centro da tela, com o que dá para fazer ali. */
+  floor: { id: number; level: number } | null;
   leap: { id: string; kind: 'king' | 'piece' } | {
     id: string; kind: 'aim'; range: number;
     /** Só casas livres (teletransporte); sem isso, qualquer piso. */ free?: boolean;
@@ -92,6 +98,9 @@ export const app = createStore<AppState>({
 export const ui = createStore<UiState>({
   selectedId: null,
   hoverCell: null,
+  casa: null,
+  hoverHouse: null,
+  floor: null,
   tool: 'select',
   paintTile: 'g',
   propKind: 'cypress',

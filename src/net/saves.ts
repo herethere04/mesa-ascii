@@ -1,5 +1,6 @@
 import type { GameState } from '../game/types';
 import { core, request, validSave } from '../rust/core';
+import { packMaps, unpackMaps } from '../game/mapas';
 
 export interface SaveMeta { id: string; name: string; updatedAt: number; scenes?: number }
 const INDEX = 'mesa-saves';
@@ -42,7 +43,7 @@ function store(id: string, raw: string | null, index: string) {
 export function saveGame(s: GameState) {
   const updatedAt = Date.now();
   const campaign = { ...s.campaign, updatedAt };
-  const raw = JSON.stringify({ ...s, campaign });
+  const raw = JSON.stringify({ ...packMaps(s), campaign });
   if (!validSave(raw)) throw new Error('Campanha inconsistente. O salvamento anterior foi preservado.');
   const { id, name } = campaign;
   store(id, raw, indexAfter(id, { id, name, updatedAt, scenes: Object.keys(s.scenes).length }));
@@ -54,7 +55,7 @@ export function loadSave(id: string): GameState | null {
     const raw = localStorage.getItem('mesa-save-' + id);
     if (!raw) return null;
     const state = JSON.parse(raw) as GameState;
-    return state?.campaign?.id === id && validSave(raw) ? state : null;
+    return state?.campaign?.id === id && validSave(raw) ? unpackMaps(state) : null;
   } catch { return null; }
 }
 

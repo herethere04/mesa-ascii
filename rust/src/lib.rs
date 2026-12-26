@@ -20,3 +20,4 @@ mod spells;
 mod stance;
 mod strike;
 mod swipe;
+mod vallaki;

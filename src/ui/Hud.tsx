@@ -1,24 +1,25 @@
+import { townOf } from '../game/mapas';
 import { preloadNpcModel } from '../render/characterModels';
 import { BAROVIA } from '../game/visuals';
 import { HpFill, TempHp } from './HpFill';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { app, events, shownEvents, ui, useStore, type Tool } from '../store';
+import { app, events, shownEvents, ui, useStore, type Tool, shownGame } from '../store';
 import { useGame, useIsDm, useSeesAll } from './hooks';
 import { leaveGame, exportSave, trySave, send, rejoinTable } from '../net/session';
 import { remember } from '../net/characters';
 import { currentCombatant, moveLeft, visibleLog, type GameEvent, speedOf } from '../game/engine';
 import { abilityScore } from '../game/sintonia';
 import { ActionBar } from './ActionBar';
-import { SPELL } from '../game/dnd/dados';
+import { HudEffects } from './Efeitos';
 import { createPortal } from 'react-dom';
 import { armorClass, creatureFromTemplate, mod } from '../game/templates';
-import { ITEMS, item } from '../game/items';
+import { ITEMS } from '../game/items';
 import { findMonster, listMonsters } from '../net/bestiary';
 import { BUILTIN_MONSTER } from '../game/dnd/bestiario';
 import { crLabel } from '../game/dnd/monstros';
 import { Bestiario } from './bestiario/Bestiario';
 import { dist } from '../game/grid';
-import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe } from './controller';
+import { containerAt, controllable, creatureAt, moveBudget, myCreatures, screenLight, visibleToMe, useDoor } from './controller';
 import { LIGHT_LABEL, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
 import type { Creature, GameState, PropKind, TileCode } from '../game/types';
@@ -547,31 +548,6 @@ function panelCreature(g: GameState, selectedId: string | null, isDm: boolean): 
   return myCreatures(g).find((c) => c.sceneId === g.activeSceneId) ?? myCreatures(g)[0] ?? null;
 }
 
-/** Resumo de cada condição, para a dica ao passar o mouse no HUD. */
-const CONDITION_TIP: Record<string, string> = {
-  amedrontado: 'Amedrontado: desvantagem em ataques e testes enquanto vê a fonte do medo; não se aproxima dela',
-  envenenado: 'Envenenado: desvantagem em jogadas de ataque e testes de atributo',
-  caído: 'Caído: só rasteja; ataques corpo a corpo contra ele têm vantagem',
-  agarrado: 'Agarrado: deslocamento 0',
-  impedido: 'Impedido: deslocamento 0, desvantagem nos ataques, ataques contra ele com vantagem',
-  cego: 'Cego: não enxerga; desvantagem nos ataques, ataques contra ele com vantagem',
-  surdo: 'Surdo: não ouve',
-  enfeitiçado: 'Enfeitiçado: não ataca quem o enfeitiçou',
-  atordoado: 'Atordoado: incapacitado, falha em Força e Destreza',
-  paralisado: 'Paralisado: incapacitado; golpes de perto contra ele são críticos',
-  inconsciente: 'Inconsciente: incapacitado, caído, não percebe nada',
-  incapacitado: 'Incapacitado: sem ações nem reações',
-  invisível: 'Invisível: vantagem nos ataques, ataques contra ele com desvantagem',
-  petrificado: 'Petrificado: transformado em pedra',
-  esquivando: 'Esquivando: ataques contra ele com desvantagem',
-};
-
-/** Tem alguma condição ou efeito para mostrar no HUD? */
-function hasFx(c: Creature) {
-  return c.dead || c.conditions.length > 0 || !!c.effects?.length || !!c.concentration || !!c.stress || !!c.exhaustion
-    || !!c.inMist || !!c.curses?.length || !!c.attuning;
-}
-
 const HUD_FRAME = HUD_ART('moldura');
 
 /** Coração da barra de vida. */
@@ -581,13 +557,6 @@ const Heart = () => (
     <path d="M12 21.5 2.6 12.3A5.9 5.9 0 0 1 12 4.6a5.9 5.9 0 0 1 9.4 7.7Z" fill="url(#hudheart)" stroke="#2a0806" strokeWidth="1" />
   </svg>
 );
-
-/** "⌛ sintonia" no HUD: o item espera o próximo descanso. */
-function AttuneChip({ c }: { c: Creature }) {
-  const d = item([...c.inventory, ...Object.values(c.equipment)].find((x) => x?.uid === c.attuning?.uid));
-  if (!c.attuning) return null;
-  return <span className="att" title={`${c.attuning.end ? 'Desfazendo a sintonização com' : 'Sintonizando com'} ${d?.name ?? 'o item'}: conclui no próximo descanso curto ou longo`}><Glifo id="ampulheta" /> sintonia</span>;
-}
 
 export function CharPanel({ renderer }: { renderer: Renderer }) {
   const g = useGame();
@@ -638,26 +607,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
         </div>
       </div>
       {/* lado direito do painel: condições e efeitos (medo, veneno, concentração, maldição...) */}
-      <div className="hud-fx">
-        <div className="hud-fx-t">Condições e efeitos</div>
-        <div className="hud-fx-l">
-          {c.dead && <span className="cond">morto</span>}
-          {!c.dead && c.hp <= 0 && c.deathSaves && (
-            <span className="cond" title="Salvaguardas contra a morte: no começo de cada turno rola d20 (10+ sucesso, 1 conta duas falhas, 20 levanta com 1 PV). Três sucessos estabilizam; três falhas matam. Dano enquanto caído conta uma falha (crítico, duas).">
-              {c.deathSaves.stable ? 'estável' : `morte ✔${c.deathSaves.ok}/3 ✖${c.deathSaves.fail}/3`}
-            </span>
-          )}
-          {c.effects?.map((e, i) => <span key={'e' + i} className={e.cond ? 'cond' : 'eff'} title={e.cond ? CONDITION_TIP[e.cond] ?? e.cond : e.name}>{e.name}{e.cond ? ` · ${e.cond}` : ''}</span>)}
-          {c.conditions.filter((k) => !c.effects?.some((e) => e.cond === k)).map((k) => <span key={k} className="cond" title={CONDITION_TIP[k] ?? k}>{k}</span>)}
-          {c.attuning && <AttuneChip c={c} />}
-          {c.concentration && <span className="conc" title="Concentração: sofrer dano pede teste de Constituição">{SPELL[c.concentration]?.name ?? c.concentration}</span>}
-          {c.stress ? <span className="cond" title="Estresse: penalidade nas jogadas de ataque, testes e resistências">estresse {c.stress}</span> : null}
-          {c.exhaustion ? <span className="cond" title="Exaustão: 1 desvantagem em testes · 2 deslocamento pela metade · 3 desvantagem em ataques e resistências · 4 PV máx. pela metade · 5 deslocamento 0 · 6 morte">exaustão {c.exhaustion}</span> : null}
-          {c.inMist ? <span className="cond" title="Na névoa mortal: Con CD 20 todo turno">névoa</span> : null}
-          {c.curses?.length ? <span className="cond" title={c.curses.map((k) => `${k.name}: ${k.burden}`).join('\n')}>maldição ×{c.curses.length}</span> : null}
-          {!hasFx(c) && <span className="none">nenhuma</span>}
-        </div>
-      </div>
+      <HudEffects g={g} c={c} seesAll={seesAll} />
       <ActionBar g={g} c={c} isDm={isDm} ctrl={ctrl} renderer={renderer} />
     </div>
   );
@@ -793,6 +743,8 @@ export function ContextMenu() {
     items.push([t.hostile ? 'Tornar neutro' : 'Tornar hostil', () => send({ t: 'dm.updateCreature', id: t.id, patch: { hostile: !t.hostile } }), '', 'ataque']);
     items.push(['Remover criatura', () => { if (confirm(`Remover ${t.name}?`)) send({ t: 'dm.removeCreature', id: t.id }); }, 'danger', 'fechar']);
   }
+  const door = g.scenes[g.activeSceneId].tiles[cm.cell.y * g.scenes[g.activeSceneId].w + cm.cell.x];
+  if ((door === 'O' || door === 'D') && (actor || isDm)) items.push([door === 'O' ? 'Fechar a porta' : 'Abrir a porta', () => useDoor(g, actor, cm.cell.x, cm.cell.y), '', 'inventario']);
   if (isDm && box) items.push(['Remover baú', () => send({ t: 'dm.removeAt', x: box.x, y: box.y }), 'danger', 'fechar']);
   if (!items.length) {
     if (!actor) items.push(['Selecione um personagem seu primeiro.', () => {}]);
@@ -893,6 +845,7 @@ export function HelpOverlay() {
     ['Roda do mouse', 'zoom'],
     ...(isDm ? [['WASD / setas', 'mover a câmera'], ['F', 'focar no selecionado'], ['Esc', 'desselecionar (ou o botão no painel de baixo)']] as [string, string][] : []),
     ['I', 'ficha e inventário'],
+    ...(townOf(shownGame()?.scenes[shownGame()!.activeSceneId]) ? [['PageUp / PageDown', 'andares da construção'], [isDm ? 'Clique numa casa' : 'Clique na porta ou na escada', isDm ? 'olhar dentro' : 'abrir, entrar e subir']] as [string, string][] : []),
     ['/r 1d20+5 no chat', 'rolar dados'],
   ];
   return (

@@ -1,3 +1,4 @@
+import { placeAt, townOf } from '../game/mapas';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameState, SceneData } from '../game/types';
 
@@ -200,7 +201,29 @@ const PROP_MARK: Record<string, Mark> = {
 };
 export const PREVIEW_COLORS = { pc: '#7fa6d0', foe: '#d0503e', boss: '#ff6a4a', npc: '#c9b58a', chest: '#c9a35a' };
 
+/** Cidade pronta: um ponto por quadrado, com os telhados no lugar das construções. */
+function paintTown(cv: HTMLCanvasElement, game: GameState, sc: SceneData) {
+  const t = townOf(sc);
+  cv.width = sc.w; cv.height = t?.groundH ?? sc.h;
+  const ctx = cv.getContext('2d');
+  if (!t || !ctx) return;
+  const img = ctx.createImageData(t.w, t.groundH), ROOF: RGB[] = [[96, 98, 106], [142, 72, 50], [128, 110, 74]], LAND: Record<string, RGB> = { ...TILE_COLOR, t: [30, 50, 32], M: [70, 50, 36], O: [92, 72, 50], l: [230, 180, 90], y: [92, 80, 62], '#': TILE_COLOR['#'] };
+  for (let i = 0; i < t.w * t.groundH; i++) {
+    const own = t.owner[i], base = own ? ROOF[t.houses[(own - 1) >> 3].roof] ?? ROOF[0] : LAND[sc.tiles[i]] ?? LAND.d, j = 0.85 + lattice(i % t.w, Math.floor(i / t.w), 3) * 0.3;
+    img.data[i * 4] = base[0] * j; img.data[i * 4 + 1] = base[1] * j; img.data[i * 4 + 2] = base[2] * j; img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  for (const c of Object.values(game.creatures)) {
+    if (c.sceneId !== sc.id || c.dead) continue;
+    const p = placeAt(sc, c.x, c.y), x = p ? p.house.x + c.x - p.info.x : c.x, y = p ? p.house.y + c.y - p.info.y : c.y;
+    ctx.beginPath(); ctx.arc(x + 0.5, y + 0.5, 4, 0, Math.PI * 2);
+    ctx.fillStyle = c.kind === 'pc' ? PREVIEW_COLORS.pc : c.hostile ? (c.boss ? PREVIEW_COLORS.boss : PREVIEW_COLORS.foe) : PREVIEW_COLORS.npc;
+    ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.stroke();
+  }
+}
+
 function paintPlace(cv: HTMLCanvasElement, game: GameState, sc: SceneData) {
+  if (sc.mapa) { paintTown(cv, game, sc); return; }
   const cs = Math.max(4, Math.min(14, Math.floor(560 / Math.max(sc.w, sc.h))));
   cv.width = sc.w * cs; cv.height = sc.h * cs;
   const ctx = cv.getContext('2d');

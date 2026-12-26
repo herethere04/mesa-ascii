@@ -8,7 +8,7 @@ import { applyGear } from '../rust/gear';
 import { applyCampaign } from '../rust/campaign';
 import { advantage, core, numbers } from '../rust/core';
 import { attackStance, immobile, martialDie, saveDie, strikeResult } from '../rust/stance';
-import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, Slot } from './types';
+import type { Ability, AttackKey, Combatant, CombatState, Creature, Effect, GameState, Intent, ItemInstance, LogEntry, Rules, SceneData, Slot } from './types';
 import { canBearAspect, loadOf } from './carga';
 import { ITEMS, inst, item, newUid, SLOT_LABEL } from './items';
 import { clumsy, dualWielder, SIMPLE_RANGED, SIMPLE_WEAPONS, weaponProficient } from './armas';
@@ -2151,6 +2151,19 @@ function castSpell(s: GameState, intent: Extract<Intent, { t: 'cast' }>, ctx: Ct
   return { ok: true, events };
 }
 
+/** Todas as casas da mesma porta (o portão da cidade ocupa várias). */
+function sameDoor(sc: SceneData, x: number, y: number, t: string): number[] {
+  const out = [y * sc.w + x];
+  for (let k = 0; k < out.length && out.length < 24; k++) {
+    const cx = out[k] % sc.w, cy = Math.floor(out[k] / sc.w);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const i = (cy + dy) * sc.w + cx + dx;
+      if (tileAt(sc, cx + dx, cy + dy) === t && !out.includes(i)) out.push(i);
+    }
+  }
+  return out;
+}
+
 function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
   const events: GameEvent[] = [];
   const fail = (error: string): Result => ({ ok: false, error, events: [] });
@@ -2894,6 +2907,23 @@ function applyIntentCore(s: GameState, intent: Intent, ctx: Ctx): Result {
       if (!canBearAspect(c)) return fail('Só o bárbaro do Guerreiro Totêmico de 6º nível tem o Aspecto da Besta.');
       c.bearAspect = intent.on || undefined;
       log(s, 'system', `${c.name} ${intent.on ? 'escolheu o Urso no Aspecto da Besta: capacidade de carga dobrada' : 'não usa o Aspecto do Urso'}.`);
+      return { ok: true, events };
+    }
+    case 'door': {
+      const c = s.creatures[intent.id], sc = s.scenes[c?.sceneId ?? s.activeSceneId], { x, y } = intent;
+      if (!sc || !Number.isInteger(x) || !Number.isInteger(y)) return fail('Não há porta aí.');
+      const t = tileAt(sc, x, y), open = t === 'O', near = c ? dist(c.x, c.y, x, y) : 99;
+      // portão largo: abre e fecha inteiro
+      const leaf = open || t === 'D' ? sameDoor(sc, x, y, t) : [];
+      const blocked = Object.values(s.creatures).some((o) => o.sceneId === sc.id && !o.dead && leaf.includes(o.y * sc.w + o.x));
+      const able = !!c && !c.dead && canAct(c), mine = !!c && owns(s, ctx, c.id), fighting = !!s.combat && !!c && s.combat.order.some((o) => o.creatureId === c.id);
+      const turn = !!c && isTurnOf(s, c.id);
+      const no = core?.door ? core.door(ctx.isDm, mine, able, fighting, turn, near, !!leaf.length, open, blocked)
+        : !leaf.length ? 1 : !ctx.isDm && !mine ? 2 : !ctx.isDm && !able ? 3 : !ctx.isDm && fighting && !turn ? 4 : !ctx.isDm && near > 1 ? 5 : open && blocked ? 6 : 0;
+      if (no) return fail(['', 'Não há porta aí.', 'Você não controla essa criatura.', `${c?.name ?? 'A criatura'} não consegue agir agora.`, 'Não é o seu turno.', 'Chegue ao lado da porta.', 'Há alguém no vão da porta.'][no]);
+      const a = sc.tiles.split('');
+      for (const i of leaf) a[i] = open ? 'D' : 'O';
+      sc.tiles = a.join('');
       return { ok: true, events };
     }
     case 'light': {

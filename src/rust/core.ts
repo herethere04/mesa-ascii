@@ -5,6 +5,7 @@ interface Core {
   movement(dm: boolean, owned: boolean, unable: boolean, walkable: boolean, combat: boolean,
     enlisted: boolean, turn: boolean, active: boolean, unlocked: boolean, force: boolean,
     speed: number, dash: number, spent: number): number;
+  door?(dm: boolean, owned: boolean, able: boolean, fighting: boolean, turn: boolean, distance: number, isDoor: boolean, open: boolean, blocked: boolean): number;
   finish_walk(w: number, spent: number, deduct: boolean, facing: number): void;
   reach(w: number, h: number, start: number, budget: number, alternate: boolean): void;
   route(end: number): number;
@@ -12,6 +13,7 @@ interface Core {
   vision(w: number, h: number, start: number, blind: boolean, dark: number, truth: number, sense: number): void;
   sight(w: number, h: number, x: number, y: number, tx: number, ty: number): number;
   terrain(size: number): number;
+  terrain_town?(w: number, rows: number, size: number): void;
   overlay(n: number, limit: number, hover: number, target: number): void;
   animate_scene(count: number, dt: number, t: number): void;
   advance(dt: number, facing: number, current: number): number;
@@ -184,7 +186,7 @@ export function validSave(raw: string) {
         && Object.values(g.creatures).every(c => record(c.equipment) && Array.isArray(c.inventory))
         && Array.isArray(g.log) && Object.values(g.scenes).every(s =>
           Number.isInteger(s.w) && s.w > 0 && Number.isInteger(s.h) && s.h > 0 &&
-          typeof s.tiles === 'string' && s.tiles.length === s.w * s.h && Array.isArray(s.props));
+          typeof s.tiles === 'string' && (s.tiles.length === s.w * s.h || (!s.tiles && !!s.mapa)) && Array.isArray(s.props));
     } catch { return false; }
   }
   upload(raw);

@@ -60,7 +60,6 @@ function bump(k: 'tex' | 'relief') {
  * carga cai no caminho antigo, nesta thread).
  */
 function viaWorker(color: Uint8Array, normal: Uint8Array, C: number, N: number): Promise<boolean> {
-  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return Promise.resolve(false);
   const jobs: TexJob[] = [];
   for (const [i, name] of LAYERS.entries()) {
     const cu = urlOf(`${name}_c`), nu = urlOf(`${name}_n`);
@@ -68,24 +67,31 @@ function viaWorker(color: Uint8Array, normal: Uint8Array, C: number, N: number):
     // o Worker roda em outro endereço base: manda a URL completa
     jobs.push({ i, color: new URL(cu, location.href).href, normal: new URL(nu, location.href).href });
   }
+  return runWorker(jobs, color, normal, C, N, bump);
+}
+
+/** Roda os trabalhos no Worker; a camada sai na posição do trabalho na lista. */
+export function runWorker(jobs: TexJob[], color: Uint8Array, normal: Uint8Array, C: number, N: number, step: (k: 'tex' | 'relief') => void): Promise<boolean> {
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return Promise.resolve(false);
   return new Promise<boolean>((ok) => {
     let w: Worker;
     try {
       w = new Worker(new URL('./texWorker.ts', import.meta.url), { type: 'module' });
     } catch { ok(false); return; }
-    let left = LAYERS.length;
+    let left = jobs.length;
     const fail = () => { w.terminate(); ok(false); };
     w.onerror = fail;
     w.onmessageerror = fail;
     w.onmessage = (e: MessageEvent<TexReply>) => {
       const m = e.data;
-      if (m.k === 'img') { bump('tex'); return; }
+      if (m.k === 'img') { step('tex'); return; }
       if (m.k === 'error') { console.warn('worker das texturas falhou', m.message); fail(); return; }
       const nl = new Uint8Array(m.normal);
       if (!m.heights) heightLayer(m.i, nl, new Uint8Array(m.color), N, C);
-      normal.set(nl, m.i * N * N * 4);
-      color.set(new Uint8Array(m.color), m.i * C * C * 4);
-      if (core) bump('relief');
+      const at = jobs.findIndex((j) => j.i === m.i);
+      normal.set(nl, at * N * N * 4);
+      color.set(new Uint8Array(m.color), at * C * C * 4);
+      if (core) step('relief');
       if (--left === 0) { w.terminate(); ok(true); }
     };
     const req: TexRequest = { jobs, C, N, rust: !!core };
@@ -134,7 +140,7 @@ async function build(gl: THREE.WebGLRenderer, set: TexSet) {
 }
 
 /** Altura de uma camada no alfa do mapa de normais (Rust); sem o núcleo, só inverte o verde. */
-function heightLayer(i: number, nl: Uint8Array, cl: Uint8Array, N: number, C: number) {
+export function heightLayer(i: number, nl: Uint8Array, cl: Uint8Array, N: number, C: number) {
   const nb = N * N * 4, cb = C * C * 4;
   if (!core) {
     for (let k = 1; k < nb; k += 4) nl[k] = 255 - nl[k];

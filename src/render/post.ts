@@ -200,7 +200,9 @@ export class PostFX {
       // O nível de luz das regras manda: o que a ficha diz que se vê aparece, mesmo com a luz 3D fraca.
       vec3 visColor(vec3 c, float vl, float g2){
         if (uVisMode < 1.5) {
-          if (vl < 1.5) return vec3(0.0);
+          if (vl < 0.5) return vec3(0.0);
+          // cidade fora da vista: o casario de memória, escuro e azulado, sem ninguém
+          if (vl < 1.5) return vec3(g2 * 0.34) * vec3(0.62, 0.78, 1.12);
           // visão no escuro: enxerga a escuridão em tons de cinza até o alcance dela
           if (vl < 2.5) return vec3(liftT(g2, 0.26, 12.0)) * vec3(0.78, 0.84, 1.0);
           if (vl < 3.5) return liftC(mix(vec3(g2), c, 0.6), g2, 0.16, 12.0) * 0.8;
@@ -213,7 +215,7 @@ export class PostFX {
 
       // névoa com bordas suaves: mistura os 4 quadrados vizinhos perto das divisas
       vec3 applyVis(vec3 c, vec4 wp){
-        if (uVisMode > 0.5 && uVisMode < 1.5 && (wp.w < 0.5 || levelAt(floor(wp.xz)) < 1.5)) return vec3(0.0);
+        if (uVisMode > 0.5 && uVisMode < 1.5 && (wp.w < 0.5 || levelAt(floor(wp.xz)) < 0.5)) return vec3(0.0);
         if (uVisMode < 0.5 || wp.w < 0.5) return c;
         float g2 = dot(c, vec3(0.299, 0.587, 0.114));
         vec2 q = wp.xz - 0.5;

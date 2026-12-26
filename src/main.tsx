@@ -1,4 +1,5 @@
 import { connect, core } from './rust/core';
+import { connectTown } from './rust/town';
 import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import './style.css';
@@ -10,7 +11,8 @@ import type { Intent } from './game/types';
 if (import.meta.env.DEV) Object.assign(window, { __app: app, __ui: ui, __stage: stage, __send: (intent: Intent) => import('./net/session').then(m => m.send(intent)) });
 
 async function start() {
-  if (new URLSearchParams(location.search).get('motor') !== 'ts') {
+  const ts = new URLSearchParams(location.search).get('motor') === 'ts';
+  {
     try {
       const modules = import.meta.glob<() => Promise<WebAssembly.Instance>>('./rust/*.wasm', { query: '?init', import: 'default' });
       const load = modules['./rust/mesa_core.wasm'];
@@ -21,7 +23,8 @@ async function start() {
       if (typeof wasm.exports.death_save !== 'function' || typeof wasm.exports.combat_turn !== 'function') {
         throw new Error('Núcleo Rust desatualizado. Execute npm run build:rust.');
       }
-      connect(wasm);
+      connectTown(wasm);
+      if (!ts) connect(wasm);
     } catch (error) {
       console.warn('WebAssembly indisponível. Usando o motor TypeScript.', error);
     }

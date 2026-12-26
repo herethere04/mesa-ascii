@@ -1,6 +1,7 @@
 import { core, numbers } from '../rust/core';
 import { fearBlock } from '../rust/combat';
 import { solidCells, zoneBlock } from './zonas';
+import { townIndex, townOf } from './mapas';
 import type { GameState, Rules, SceneData, TileCode } from './types';
 
 // Grade do mapa: 1 quadrado = 1,5 m (5 pés), como no D&D.
@@ -10,15 +11,31 @@ export const tileAt = (s: SceneData, x: number, y: number): TileCode =>
 
 export const BLOCKING_PROPS = new Set(['tree', 'cypress', 'rock', 'pillar', 'tower', 'ruin', 'brazier', 'deadtree', 'grave', 'banner']);
 
-export const isWalkableTile = (t: TileCode) => t !== '#' && t !== ' ';
+// Mesmas listas de `occupancy` em rust/src/board.rs.
+const CLOSED = new Set<string>('# tMjDxfylv');
+const OPAQUE = new Set<string>('#MD');
+export const isWalkableTile = (t: TileCode) => !CLOSED.has(t);
+/** Paredes e portas fechadas tapam a vista; janelas, móveis e árvores não. */
+export const isOpaqueTile = (t: TileCode) => OPAQUE.has(t);
+
+// Mapas grandes: a leitura dos pisos fica guardada até eles mudarem (a comparação do mesmo texto é imediata).
+let ground: { tiles: string; block: Uint8Array; opaque: Uint8Array } | null = null;
+export function tileGrids(s: SceneData) {
+  if (ground?.tiles !== s.tiles) {
+    const n = s.tiles.length, block = new Uint8Array(n), opaque = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { const t = s.tiles[i]; block[i] = Number(CLOSED.has(t)); opaque[i] = Number(OPAQUE.has(t)); }
+    ground = { tiles: s.tiles, block, opaque };
+  }
+  return ground;
+}
 
 export const dist = (ax: number, ay: number, bx: number, by: number) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 
 /** Monta a grade de bloqueio da cena (paredes, objetos, baús, criaturas vivas). */
 export function blockGrid(state: GameState, sceneId: string, ignoreId?: string): Uint8Array {
   const s = state.scenes[sceneId];
-  const g = new Uint8Array(s.w * s.h);
-  if (core) {
+  const g = s.mapa ? tileGrids(s).block.slice() : new Uint8Array(s.w * s.h);
+  if (core && !s.mapa) {
     const entities: number[] = [];
     for (const p of s.props) if (BLOCKING_PROPS.has(p.kind)) entities.push(p.x, p.y, 1);
     for (const c of Object.values(state.containers)) if (c.sceneId === sceneId && c.kind === 'chest') entities.push(c.x, c.y, 1);
@@ -33,7 +50,7 @@ export function blockGrid(state: GameState, sceneId: string, ignoreId?: string):
     for (const i of solidCells(state, sceneId)) g[i] ||= 1;
     return g;
   }
-  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (!isWalkableTile(tileAt(s, x, y))) g[y * s.w + x] = 1;
+  if (!s.mapa) for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (!isWalkableTile(tileAt(s, x, y))) g[y * s.w + x] = 1;
   for (const p of s.props) if (BLOCKING_PROPS.has(p.kind) && p.x >= 0 && p.y >= 0 && p.x < s.w && p.y < s.h) g[p.y * s.w + p.x] = 1;
   for (const c of Object.values(state.containers)) if (c.sceneId === sceneId && c.kind === 'chest') g[c.y * s.w + c.x] = 1;
   for (const c of Object.values(state.creatures))
@@ -50,6 +67,9 @@ export interface Reach {
   w: number;
   h: number;
 }
+
+/** Casa com escada na grade do Rust: LINK + a casa da outra ponta. */
+const LINK = 1000;
 
 /**
  * Dijkstra com custos de D&D. Estado inclui paridade da diagonal (regra 5-10-5).
@@ -68,9 +88,12 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
   zoneBlock(state, sceneId, mover, block);
   // água é terreno difícil, menos para quem voa, nada ou anda sobre ela
   const dry = !!mover && (mover.conditions.some((k) => k === 'voando' || k === 'guelras') || !!mover.stat?.speed?.swim || !!mover.stat?.speed?.fly || !!mover.effects?.some((e) => e.spell === 'water_walk' || e.spell === 'freedom_of_movement'));
+  const town = townOf(s), links = town && townIndex(town).links;
   if (core) {
     const input = numbers(5 * N);
     for (let i = 0; i < N; i++) input[i] = block[i] || (!dry && s.tiles[i] === 'w' ? 3 : 0);
+    // escadas: a casa livre leva também à outra ponta, em outro andar
+    if (links) for (const [a, b] of links) if (!input[a]) input[a] = LINK + b;
     core.reach(W, H, fromY * W + fromX, maxFeet, rules.diagonal === '5-10-5');
     const result = numbers(5 * N);
     const cost = new Float32Array(N), layer = new Int8Array(N);
@@ -120,6 +143,11 @@ export function reachable(state: GameState, sceneId: string, fromX: number, from
         prev[key] = node;
         open.push(key);
       }
+    }
+    const to = links && !block[cell] ? links.get(cell) : undefined;
+    if (to !== undefined && !(block[to] && block[to] !== 3)) {
+      const nc = base + 15, key = to * 2 + parity;
+      if (nc <= maxFeet && nc < cost[key]) { cost[key] = nc; prev[key] = node; open.push(key); }
     }
   }
   for (let i = 0; i < N; i++) if (block[i] === 4) cost[i * 2] = cost[i * 2 + 1] = Infinity;

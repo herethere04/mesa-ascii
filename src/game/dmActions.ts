@@ -1,4 +1,5 @@
 import type { Creature, GameState, Intent, ItemDef, ItemInstance } from './types';
+import { newTownScene } from './mapas';
 import { initiative } from '../rust/combat';
 import { core } from '../rust/core';
 import { d20, fmtMod, rnd } from './dice';
@@ -196,6 +197,15 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
       const w = Math.min(80, Math.max(8, intent.w)), h = Math.min(80, Math.max(8, intent.h));
       s.scenes[id] = { id, name: intent.name, w, h, tiles: intent.base.repeat(w * h), props: [], ambient: intent.ambient, weather: 'clear', spawn: { x: Math.floor(w / 2), y: Math.floor(h / 2) } };
       s.activeSceneId = id;
+      s.combat = null;
+      return { ok: true, events };
+    }
+
+    case 'dm.addMap': {
+      const sc = intent.mapa === 'vallaki' ? newTownScene(newUid('s')) : null;
+      if (!sc) return fail('Este mapa não está disponível neste navegador.');
+      s.scenes[sc.id] = sc;
+      s.activeSceneId = sc.id;
       s.combat = null;
       return { ok: true, events };
     }

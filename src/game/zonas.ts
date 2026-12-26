@@ -1,6 +1,6 @@
 import type { Ability, Creature, Effect, GameState, SceneData, Zone } from './types';
 import type { SpellDef } from './dnd/tipos';
-import { dist, isWalkableTile, tileAt } from './grid';
+import { dist, isOpaqueTile, isWalkableTile, tileAt } from './grid';
 
 // Magias que ficam no mapa: névoa, teias, muralhas, luzes. Aqui, a tabela e as consultas (terreno, visão, luz);
 // o motor cria, dispara o dano e apaga (engine.ts).
@@ -103,7 +103,7 @@ export function zoneCells(sc: SceneData, sp: SpellDef, area: { shape: string; si
 /** Caminho livre de paredes do cenário entre dois pontos. */
 function open(sc: SceneData, a: { x: number; y: number }, x: number, y: number) {
   const n = 3 * dist(a.x, a.y, x, y);
-  for (let i = 1; i < n; i++) if (tileAt(sc, Math.floor(a.x + 0.5 + (x - a.x) * i / n), Math.floor(a.y + 0.5 + (y - a.y) * i / n)) === '#') return false;
+  for (let i = 1; i < n; i++) if (isOpaqueTile(tileAt(sc, Math.floor(a.x + 0.5 + (x - a.x) * i / n), Math.floor(a.y + 0.5 + (y - a.y) * i / n)))) return false;
   return true;
 }
 

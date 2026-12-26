@@ -1,7 +1,8 @@
 import { core, numbers } from '../rust/core';
-import type { Creature, Effect, GameState, SceneData } from './types';
+import type { Creature, Effect, GameState, SceneData, TileCode } from './types';
 import { activeWorn } from './sintonia';
-import { dist, tileAt } from './grid';
+import { dist, isOpaqueTile, tileAt, tileGrids } from './grid';
+import { townIndex, townOf } from './mapas';
 import { sightScene, solidCells, veilAt, zoneLights } from './zonas';
 
 // Luz e visão (Livro do Jogador, cap. 8 "Luz e Visão"):
@@ -126,7 +127,7 @@ export function ambientLight(sc: SceneData): LightLevel {
   return DARK;
 }
 
-const opaque = (sc: SceneData, x: number, y: number) => tileAt(sc, x, y) === '#';
+const opaque = (sc: SceneData, x: number, y: number) => isOpaqueTile(tileAt(sc, x, y));
 
 /** Linha de visão entre centros de quadrados; paredes bloqueiam (os extremos não contam). */
 export function lineOfSight(sc: SceneData, ax: number, ay: number, bx: number, by: number): boolean {
@@ -164,16 +165,67 @@ export function lightsIn(state: GameState, sceneId: string): { x: number; y: num
   return out;
 }
 
+// ------------------------------------------------------------------ mapas grandes
+// O Rust recebe só o recorte em volta de quem olha ou de quem ilumina; o resto da grade fica como está.
+
+/** Alcance da vista nos mapas grandes, em casas (120 m): além disso a névoa de Baróvia esconde. */
+export const TOWN_SIGHT = 80;
+
+function cropped(sc: SceneData, x: number, y: number, r: number, run: (w: number, h: number, at: number, cells: Float64Array, map: (f: (i: number, k: number) => void) => void) => void) {
+  const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), w = Math.min(sc.w - 1, x + r) - x0 + 1, h = Math.min(sc.h - 1, y + r) - y0 + 1;
+  const { opaque } = tileGrids(sc), cells = new Float64Array(w * h);
+  const map = (f: (i: number, k: number) => void) => { for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) f((y0 + b) * sc.w + x0 + a, b * w + a); };
+  map((i, k) => { cells[k] = opaque[i]; });
+  run(w, h, (y - y0) * w + x - x0, cells, map);
+}
+
+/** Acende uma fonte de luz na grade (fica o nível mais forte). */
+function shine(sc: SceneData, g: Uint8Array, l: { x: number; y: number; bright: number; dim: number }) {
+  if (!core) {
+    const r = Math.floor((l.bright + l.dim) / 5);
+    for (let y = Math.max(0, l.y - r); y <= Math.min(sc.h - 1, l.y + r); y++) for (let x = Math.max(0, l.x - r); x <= Math.min(sc.w - 1, l.x + r); x++) {
+      const i = y * sc.w + x, lv = dist(l.x, l.y, x, y) * 5 <= l.bright ? BRIGHT : DIM;
+      if (lv > g[i] && lineOfSight(sc, l.x, l.y, x, y)) g[i] = lv;
+    }
+    return;
+  }
+  cropped(sc, l.x, l.y, Math.floor((l.bright + l.dim) / 5), (w, h, at, cells, map) => {
+    const n = w * h, data = numbers(2 * n + 4);
+    data.set(cells);
+    data.set([at % w, Math.floor(at / w), l.bright, l.dim], 2 * n);
+    core!.illuminate(w, h, DARK);
+    const out = numbers(2 * n + 4);
+    map((i, k) => { if (out[n + k] > g[i]) g[i] = out[n + k]; });
+  });
+}
+
+let still: { tiles: string; ambient: LightLevel; grid: Uint8Array } | null = null;
+/** Luz parada da cidade: a do céu (porões escuros, sótãos na penumbra) mais lampiões, lareiras e velas. */
+function townLight(sc: SceneData): Uint8Array {
+  const ambient = ambientLight(sc);
+  if (still?.tiles !== sc.tiles || still.ambient !== ambient) {
+    const { cap, lamps } = townIndex(townOf(sc)!), grid = cap.map((c) => Math.min(c, ambient));
+    for (const l of lamps) if (grid[l.y * sc.w + l.x] < BRIGHT) shine(sc, grid, { ...l, bright: 20, dim: 20 });
+    still = { tiles: sc.tiles, ambient, grid };
+  }
+  return still.grid.slice();
+}
+
 /** Nível de luz de cada quadrado (0 escuridão, 1 penumbra, 2 luz plena). */
 export function lightGrid(state: GameState, sceneId: string): Uint8Array {
   const sc = sightScene(state, sceneId);
+  if (townOf(sc)) {
+    const g = townLight(sc);
+    for (const l of lightsIn(state, sceneId)) if (l.x >= 0 && l.y >= 0 && l.x < sc.w && l.y < sc.h && g[l.y * sc.w + l.x] < BRIGHT) shine(sc, g, l);
+    return g;
+  }
   const g = new Uint8Array(sc.w * sc.h).fill(ambientLight(sc));
   if (ambientLight(sc) === BRIGHT) return g;
   if (core) {
     const lamps = lightsIn(state, sceneId);
     const n = g.length, len = 2 * n + 4 * lamps.length;
     const data = numbers(len);
-    for (let i = 0; i < n; i++) data[i] = Number(sc.tiles[i] === '#');
+    for (let i = 0; i < n; i++) data[i] = Number(isOpaqueTile(sc.tiles[i] as TileCode));
     lamps.forEach((l, i) => data.set([l.x, l.y, l.bright, l.dim], 2 * n + 4 * i));
     core.illuminate(sc.w, sc.h, ambientLight(sc));
     g.set(numbers(len).subarray(n, 2 * n));
@@ -206,6 +258,7 @@ export function visionGrid(state: GameState, viewer: Creature, light = lightGrid
   if (!state.zones?.length) return out;
   const w = state.scenes[viewer.sceneId].w, s = sensesOf(viewer), inside = blinding(state, viewer, viewer.x, viewer.y, s);
   for (let i = 0; i < out.length; i++) {
+    if (!out[i]) continue;
     const x = i % w, y = Math.floor(i / w), d = dist(viewer.x, viewer.y, x, y) * 5;
     if (d && !(s.blindsight && d <= s.blindsight) && (inside || blinding(state, viewer, x, y, s))) out[i] = SEEN_NONE;
   }
@@ -223,16 +276,29 @@ function plainVision(state: GameState, viewer: Creature, light: Uint8Array): Uin
   const out = new Uint8Array(sc.w * sc.h);
   const s = sensesOf(viewer);
   const isBlind = blind(viewer);
-  if (core && viewer.x >= 0 && viewer.y >= 0 && viewer.x < sc.w && viewer.y < sc.h) {
+  const inside = viewer.x >= 0 && viewer.y >= 0 && viewer.x < sc.w && viewer.y < sc.h, wide = !!sc.mapa;
+  if (core && inside && wide) {
+    cropped(sc, viewer.x, viewer.y, TOWN_SIGHT, (w, h, at, cells, map) => {
+      const n = w * h, data = numbers(2 * n);
+      data.set(cells);
+      map((i, k) => { data[n + k] = light[i]; });
+      core!.vision(w, h, at, isBlind, s.darkvision ?? 0, s.truesight ?? 0, s.blindsight ?? 0);
+      const seen = numbers(2 * n);
+      map((i, k) => { out[i] = seen[n + k]; });
+    });
+    return out;
+  }
+  if (core && inside) {
     const n = out.length, data = numbers(2 * n);
-    for (let i = 0; i < n; i++) data[i] = Number(sc.tiles[i] === '#');
+    for (let i = 0; i < n; i++) data[i] = Number(isOpaqueTile(sc.tiles[i] as TileCode));
     data.set(light, n);
     core.vision(sc.w, sc.h, viewer.y * sc.w + viewer.x, isBlind, s.darkvision ?? 0, s.truesight ?? 0, s.blindsight ?? 0);
     out.set(numbers(2 * n).subarray(n));
     return out;
   }
-  for (let y = 0; y < sc.h; y++) {
-    for (let x = 0; x < sc.w; x++) {
+  const lim = wide ? TOWN_SIGHT : Infinity;
+  for (let y = Math.max(0, viewer.y - lim); y < Math.min(sc.h, viewer.y + lim + 1); y++) {
+    for (let x = Math.max(0, viewer.x - lim); x < Math.min(sc.w, viewer.x + lim + 1); x++) {
       const d = dist(viewer.x, viewer.y, x, y) * 5;
       if (d > 0 && !lineOfSight(sc, viewer.x, viewer.y, x, y)) continue;
       const i = y * sc.w + x;
@@ -315,6 +381,8 @@ export function lightOptions(c: Creature): LightId[] {
 }
 
 export type Lane = 'blocked' | 'clear' | 'interposed';
+/** Pisos que param um disparo: paredes, portas fechadas e troncos (janela e móvel deixam passar). */
+const SHOT = new Set('# MDt');
 const solid = new Set(['tree', 'cypress', 'pillar', 'tower', 'ruin']);
 export const laneHint = (lane: Lane) => lane === 'blocked' ? ' · sem linha de visão'
   : lane === 'interposed' ? ' · desvantagem (criatura na linha)' : '';
@@ -348,7 +416,7 @@ export function rangedField(state: GameState, a: Creature): (b: Creature) => Lan
   if (!inside(a)) return () => 'blocked';
   const light = lightGrid(state, a.sceneId);
   const cells = new Uint8Array(w * h);
-  for (let i = 0; i < cells.length; i++) cells[i] = Number(sc.tiles[i] === '#' || sc.tiles[i] === ' ');
+  for (let i = 0; i < cells.length; i++) cells[i] = Number(SHOT.has(sc.tiles[i]));
   for (const p of sc.props) if (solid.has(p.kind) && inside(p)) cells[p.y * w + p.x] = 1;
   for (const i of solidCells(state, a.sceneId)) cells[i] = 1;
   for (const c of Object.values(state.creatures)) {

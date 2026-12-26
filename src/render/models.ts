@@ -50,6 +50,9 @@ async function loadForest(loader: GLTFLoader) {
   }
 }
 
+/** Árvore do bosque, de tamanho 1 e com a base na origem (a cidade planta milhares delas de uma vez). */
+export const forestModel = (name: string) => forest.get(name) ?? null;
+
 export function forestProp(kind: string, seed: number): THREE.Group | null {
   if (!forest.size || !['tree', 'rock', 'cypress'].includes(kind)) return null;
   seed = Math.abs(seed);

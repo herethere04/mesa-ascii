@@ -1,5 +1,6 @@
 import { core, request } from './core';
 import { newUid } from '../game/items';
+import { tileAt } from '../game/grid';
 import type { GameState, Intent, SceneData } from '../game/types';
 import type { GameEvent } from '../game/engine';
 
@@ -44,6 +45,8 @@ export function applyAction(s: GameState, intent: Intent, dm: boolean): Change |
       break;
     }
     case 'dm.paint':
+      // construções do mapa pronto não são pintáveis: o desenho delas não acompanharia
+      if (sc.mapa) input.intent = { ...intent, cells: intent.cells.filter(({ x, y }) => 'gdswbt#'.includes(tileAt(sc, x, y))), tile: intent.tile === ' ' ? 'd' : intent.tile };
       input.scene = { w: sc.w, h: sc.h, tiles: sc.tiles };
       break;
     case 'dm.placeProp':

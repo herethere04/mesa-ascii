@@ -1179,12 +1179,25 @@ input.fa-name.edit { width: 100%; background: transparent !important; border: no
   display: flex; flex-direction: column; gap: 0.5cqw; min-width: 0; }
 .hud-fx-t { font-size: 1.2cqw; letter-spacing: 0.08em; text-transform: uppercase; color: #8a7558; }
 .hud-fx-l { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0.5cqw; overflow-y: auto; font-size: 1.25cqw; }
-.hud-fx-l > span { padding: 0.15cqw 0.7cqw; border: 1px solid #4a3a2a; border-radius: 3px; background: rgba(10, 6, 4, 0.55); white-space: nowrap; cursor: help; }
+.hud-fx-l > button { display: inline-flex; align-items: center; gap: 0.45cqw; padding: 0.15cqw 0.7cqw; font: inherit; border: 1px solid #4a3a2a; border-radius: 3px; background: rgba(10, 6, 4, 0.55); white-space: nowrap; cursor: pointer; }
+.hud-fx-l > button:hover, .hud-fx-l > button.on { background: rgba(70, 28, 16, 0.75); filter: brightness(1.2); }
+.hud-fx-l .fx-ic { width: 1.7cqw; height: 1.7cqw; object-fit: contain; flex: none; }
 .hud-fx-l .cond { color: #ff9a8a; border-color: #6a2a20; }
 .hud-fx-l .eff { color: #c8e0a8; border-color: #3a4a2a; }
 .hud-fx-l .conc { color: #a8c8ff; border-color: #2a3a5a; }
 .hud-fx-l .att { color: #f0b878; border-color: #5a4a20; text-shadow: 0 0 6px rgba(223, 160, 98, 0.6); }
 .hud-fx-l .none { color: #6e6050; font-style: italic; border: none; background: none; cursor: default; }
+
+/* caixa que explica a condição clicada */
+.fx-pop { position: absolute; left: 0; bottom: calc(100% + 1.2cqw); width: min(330px, 80vw); z-index: 6; padding: 10px 13px; pointer-events: auto;
+  background: var(--panel2); border: 1px solid #7a3a28; border-radius: 4px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.75); font-family: var(--font); font-size: 15px; line-height: 1.35; color: #e6d8c0; }
+.fx-pop.eff { border-color: #4a5a34; } .fx-pop.conc { border-color: #3a4a70; } .fx-pop.att { border-color: #6a5626; }
+.fx-pop .fx-h { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; color: #ff9a8a; font-size: 17px; }
+.fx-pop.eff .fx-h { color: #c8e0a8; } .fx-pop.conc .fx-h { color: #a8c8ff; } .fx-pop.att .fx-h { color: #f0b878; }
+.fx-pop .fx-h b::first-letter { text-transform: uppercase; } .fx-pop .fx-h b { display: inline-block; }
+.fx-pop .fx-h .fx-ic { width: 34px; height: 34px; object-fit: contain; flex: none; }
+.fx-pop ul { margin: 0; padding-left: 17px; } .fx-pop li { margin: 2px 0; }
+.fx-pop p { margin: 7px 0 0; color: #c8b48a; } .fx-pop p.dim { color: #8f8068; font-size: 14px; }
 
 /* abas em placa acima da moldura */
 .hud > .cp-bar { inset: 0; pointer-events: none; padding: 0; border: none; display: block; }
@@ -1432,3 +1445,17 @@ div.sd-desc { margin: 0 0 8px; line-height: 1.45; }
 .npc-group summary { cursor: pointer; padding: 8px; font-weight: bold; }
 .npc-group[open] { display: flex; flex-direction: column; gap: 3px; padding: 0 4px 4px; }
 .npc-group input { width: 100%; box-sizing: border-box; }
+
+/* Vallaki: painel de andares e nome da construção sob o mouse */
+.andares { flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; width: 190px; margin: 6px 6px 0 0; padding: 8px; background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 6px 30px rgba(0, 0, 0, 0.55); }
+.andares-nome { color: var(--gold); font-size: 14px; line-height: 1.2; text-align: center; padding: 0 0 6px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.andares button { width: 100%; padding: 6px 8px; font-size: 15px; }
+.andares .andar { display: flex; gap: 4px; }
+.andares .andar i { display: inline-block; width: 7px; height: 7px; margin-left: 7px; vertical-align: 2px; border-radius: 50%; background: #ffd58a; box-shadow: 0 0 6px #ffb347; }
+.andares .andar .ir { width: 34px; flex: none; padding: 6px 0; }
+.casa-dica { position: fixed; left: 50%; top: 54px; transform: translateX(-50%); z-index: 4; pointer-events: none; display: flex; flex-direction: column; align-items: center; padding: 6px 18px; background: var(--panel); border: 1px solid var(--line2); }
+.casa-dica b { color: var(--gold); font-weight: normal; font-size: 17px; }
+.casa-dica span { color: var(--dim); font-size: 13px; }
+.mapa-pronto { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 14px; margin-bottom: 10px; text-align: left; }
+.mapa-pronto b { color: var(--gold); font-weight: normal; font-size: 19px; }
+.mapa-pronto span { color: var(--dim); font-size: 14px; line-height: 1.35; }

@@ -169,6 +169,101 @@ pub extern "C" fn terrain(n: usize) -> usize {
     count
 }
 
+/// Chão de uma cidade pronta: o que é objeto, árvore, portão ou parede recebe o piso dos vizinhos,
+/// e a mata ganha o próprio (7). `rows`: linhas do mapa (o resto da grade são os andares das casas).
+#[no_mangle]
+pub extern "C" fn terrain_town(w: usize, rows: usize, n: usize) {
+    buffer(|b| {
+        let (codes, texture) = b.split_at_mut(n);
+        let kind = |c: f64| match c as u32 {
+            103 => 1u8,
+            100 => 2,
+            115 => 3,
+            119 => 4,
+            98 => 5,
+            _ => 0,
+        };
+        texture[..n * 4].fill(0.);
+        for y in 0..rows {
+            for x in 0..w {
+                let i = y * w + x;
+                let mut k = kind(codes[i]);
+                if codes[i] == 116. {
+                    k = 7;
+                } else if k == 0 && {
+                    // dentro das casas (e nas paredes delas) o chão de fora é terra batida, sem grama
+                    let inside = |c: f64| matches!(c as u32, 109 | 112 | 101 | 120);
+                    inside(codes[i])
+                        || (y.saturating_sub(1)..(y + 2).min(rows)).any(|q| (x.saturating_sub(1)..(x + 2).min(w)).any(|p| inside(codes[q * w + p])))
+                } {
+                    k = 2;
+                } else if k == 0 {
+                    let mut votes = [0u8; 8];
+                    for q in y.saturating_sub(1)..(y + 2).min(rows) {
+                        for p in x.saturating_sub(1)..(x + 2).min(w) {
+                            votes[kind(codes[q * w + p]) as usize] += 1;
+                        }
+                    }
+                    // debaixo das construções fica terra; o portão segue a rua
+                    k = if codes[i] == 79. && votes[3] > 0 { 3 } else { (1..=3).max_by_key(|&k| (votes[k as usize], k == 2)).filter(|&k| votes[k as usize] > 0).unwrap_or(2) };
+                }
+                texture[i * 4] = k as f64;
+            }
+        }
+        // chão de mata também entre as árvores
+        for y in 1..rows - 1 {
+            for x in 1..w - 1 {
+                let i = y * w + x;
+                if texture[i * 4] != 1. {
+                    continue;
+                }
+                let trees = (y.saturating_sub(2)..(y + 3).min(rows)).flat_map(|q| (x.saturating_sub(2)..(x + 3).min(w)).map(move |p| q * w + p)).filter(|&j| codes[j] == 116.).count();
+                if trees >= 2 {
+                    texture[i * 4] = 7.;
+                }
+            }
+        }
+        // dois campos suaves para o desenho: sombra ao pé do que é alto (canal 1) e chão pisado (canal 2)
+        let mut field = vec![0f32; w * rows];
+        let mut row = vec![0f32; w.max(rows)];
+        for ch in 1..3 {
+            for (i, v) in field.iter_mut().enumerate() {
+                let c = codes[i] as u32;
+                *v = if ch == 1 {
+                    match c {
+                        77 | 106 | 68 | 109 | 112 | 101 | 120 | 102 => 1.,
+                        121 => 0.5,
+                        116 => 0.4,
+                        _ => 0.,
+                    }
+                } else {
+                    match c {
+                        100 | 115 | 79 | 68 | 98 => 1.,
+                        121 => 0.8,
+                        _ => 0.,
+                    }
+                };
+            }
+            const K: [f32; 4] = [0.28, 0.2, 0.11, 0.05];
+            for y in 0..rows {
+                row[..w].copy_from_slice(&field[y * w..(y + 1) * w]);
+                for x in 0..w {
+                    field[y * w + x] = K[0] * row[x] + (1..4).map(|k| K[k] * (row[x.saturating_sub(k)] + row[(x + k).min(w - 1)])).sum::<f32>();
+                }
+            }
+            for x in 0..w {
+                for y in 0..rows {
+                    row[y] = field[y * w + x];
+                }
+                for y in 0..rows {
+                    let v = K[0] * row[y] + (1..4).map(|k| K[k] * (row[y.saturating_sub(k)] + row[(y + k).min(rows - 1)])).sum::<f32>();
+                    texture[(y * w + x) * 4 + ch] = (v.clamp(0., 1.) * 255.).round() as f64;
+                }
+            }
+        }
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn overlay(n: usize, limit: f64, hover: i32, target: i32) {
     buffer(|b| {

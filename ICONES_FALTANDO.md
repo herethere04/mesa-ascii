@@ -1,5 +1,7 @@
 # Ícones que faltam ou precisam ser refeitos
 
+**Lista completa e atual do que falta: `ICONES_PENDENTES.md`.**
+
 Complemento do `ICONES.md` (que traz o estilo, os tamanhos da grade e os prompts dos itens).
 
 ## Situação atual (2026-12-10)

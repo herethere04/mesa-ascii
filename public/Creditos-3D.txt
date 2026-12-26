@@ -161,3 +161,11 @@ https://sketchfab.com/3d-models/low-poly-nature-pack-1000-game-assets-26f3a37829
 
 Free Pack - Stylized Grass • PolyOne Studio
 https://sketchfab.com/3d-models/free-pack-stylized-grass-94d59aa1c7414a4c9fa2ea1646ab1758
+
+Vallaki • construções, objetos e árvores feitos em código
+Texturas das construções (reduzidas a 512 px; palha e ardósia refeitas para repetir
+sem emenda) • Poly Haven • CC0
+https://polyhaven.com/textures
+white_rough_plaster, weathered_planks, castle_wall_slates, roof_slates_02,
+roof_slates_03, reed_roof_03, rustic_stone_wall, roof_09, cobblestone_floor_08, brown_mud_03, stony_dirt_path,
+forrest_ground_01

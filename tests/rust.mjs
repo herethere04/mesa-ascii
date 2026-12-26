@@ -68,6 +68,7 @@ function animate(legs) {
 }
 for (const legs of [2, 4, 8]) compare(() => animate(legs), 'animação ' + legs);
 console.log('360 quadros de humanoide, lobo e aranha OK');
+(await import('./vallaki.mjs')).checkTown(engine, instance, compare);
 (await import('./actors.mjs')).checkActors(engine, instance);
 (await import('./actors.mjs')).checkBeasts(engine, instance);
 (await import('./actors.mjs')).checkModels(engine, instance, demo);

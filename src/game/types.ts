@@ -373,8 +373,11 @@ export interface Effect {
   onHit?: 'end' | { ab: Ability; dc: number; adv?: boolean };
 }
 
-export type TileCode = 'g' | 'd' | 's' | 'w' | '#' | 'b' | ' ';
+export type TileCode = 'g' | 'd' | 's' | 'w' | '#' | 'b' | ' '
+  | 't' | 'M' | 'j' | 'D' | 'O' | 'm' | 'p' | 'e' | 'x' | 'f' | 'y' | 'l' | 'v';
 // g grama, d terra, s piso de pedra, w água, # parede, b ponte/madeira, ' ' vazio
+// só nos mapas prontos: t árvore, M parede de construção, j janela, D porta fechada, O porta aberta, m piso de madeira,
+// p laje, e ponta de escada, x móvel, f lareira ou velas, y objeto na rua, l lampião, v vão para o andar de baixo
 
 export type PropKind = 'tree' | 'cypress' | 'rock' | 'torch' | 'pillar' | 'tower' | 'ruin' | 'brazier' | 'stairs'
   | 'deadtree' | 'grave' | 'bones' | 'banner';
@@ -414,6 +417,10 @@ export interface SceneData {
   moonlight?: boolean;
   weather: 'clear' | 'rain';
   spawn: { x: number; y: number };
+  /** Mapa pronto gerado em Rust: os pisos não vão para o salvamento nem para a rede (ver mapas.ts). */
+  mapa?: 'vallaki';
+  /** Só no salvamento e na rede: casas do mapa pronto que mudaram. */
+  edits?: Record<number, string>;
   /** Posição do lugar no mapa da campanha (0..1); se faltar, o menu distribui sozinho. */
   mapPos?: { x: number; y: number };
 }
@@ -622,6 +629,8 @@ export type Intent =
   | { t: 'dm.placeChest'; x: number; y: number }
   | { t: 'dm.addItemToContainer'; container: string; itemId: string; qty?: number }
   | { t: 'dm.setScene'; sceneId: string; movePlayers: boolean }
+  | { t: 'dm.addMap'; mapa: 'vallaki' }
+  | { t: 'door'; id: string; x: number; y: number }
   | { t: 'dm.newScene'; name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] }
   | { t: 'dm.setWeather'; weather: SceneData['weather'] }
   | { t: 'dm.stress'; ids: string[]; delta: number }

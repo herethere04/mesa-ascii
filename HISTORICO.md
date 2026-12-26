@@ -129,6 +129,9 @@ npm run build      # checagem de tipos + build de produção em dist/
   Morto-vivo, linhagens Dhampir/Hexblood/Reborn, 8 Dons Sombrios, antecedentes Assombrado e Investigador,
   tabelas de horror, Sementes de Medo, itens mágicos da campanha e menu "Horror" do mestre (estresse,
   exaustão, Teste de Medo, névoa mortal, maldições, leitura das cartas).
+- **Vallaki em escala real** (Cena → nova cena): 764×432 casas de 1,5 m, quase 300 construções em que dá para entrar, com andares,
+  sótãos e porões, feira, cemitério, campos e paliçada. Dia, entardecer e noite próprios.
+- HUD: clicar numa condição ou efeito abre uma caixa com o que ele faz, até quando dura e a causa (`src/ui/Efeitos.tsx`).
 
 ## Arquitetura
 ```
@@ -137,6 +140,9 @@ src/net/     transport (BroadcastChannel | PeerJS) e session (host/join, saves)
 src/render/  Renderer (Three.js, câmera, animação), builders (modelos procedurais),
              materials (MRT: cor + gInfo), post (acabamento: bloom, grade, névoa, chuva, FXAA),
              glyphs (ids de material)
+rust/src/vallaki.rs  a cidade inteira (pisos, casas, andares, móveis); traçado em dados.rs, plantas especiais em planos.rs
+src/render/town/     desenho da cidade: lotes em dois níveis de detalhe, fachadas, catedral, interiores, árvores
+src/game/mapas.ts    mapas prontos: a cena guarda só o nome do mapa e as casas que mudaram
 src/ui/      React: Menu, GameScreen, Hud, Modals, controller, hooks
 src/store.ts estado da aplicação (pequeno store com useSyncExternalStore)
 ```
@@ -148,6 +154,11 @@ transmite o novo `GameState` → todos re-renderizam.
 - A Espada Colossal é um montante próprio com o GLB do Hyper3D. O motor exige os dois espaços vazios para empunhá-la e bloqueia outros itens de mão até guardá-la. A animação mantém as duas mãos no mesmo cabo.
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-26 | Vallaki é gerada em Rust, sempre igual, a partir do traçado do mapa; nada dela vai para o save nem para a rede, só as casas que mudaram | Mapa enorme sem pesar na memória, no save nem na conexão. |
+| 2026-12-26 | Andares de cima, sótãos e porões ficam na mesma grade, numa faixa abaixo do mapa; só a escada os liga | Caminho, visão, alcance e magias valem dentro das casas sem regra nova. |
+| 2026-12-26 | Igreja de Vallaki: por fora, catedral gótica em toda a volta, com sóis nos vitrais e telhado cinza; por dentro, a planta de referência | Pedido do dono. |
+| 2026-12-26 | Por dentro, as casas têm as medidas do kit; mansão (24×14) e igreja (27×39) seguem as plantas, maiores que o kit | As plantas de referência não cabem nas medidas do kit. |
+| 2026-12-26 | A cidade tem relevo e texturas próprios; o relevo da masmorra não muda | Pedido do dono: específico, com os mesmos métodos. |
 | 2026-12-24 | Figuras prontas não trazem arma colada na mão: a arma é item da bolsa e só aparece equipada. Cajado, bengala, brinquedo e orbe são parte do personagem | Pedido do dono. |
 | 2026-12-20 | À distância vale só o alcance da ficha (sem alcance longo) e o alvo precisa estar à vista, dentro da visão clara de quem ataca | Pedido do dono, para armas e magias. Quem decide é o Rust (`distant_target`); o toque dispensa a visão. |
 | 2026-12-20 | Com combate em andamento, quem ataca ou é alvo de magia hostil fora da iniciativa rola e entra | Pedido do dono (o atacado entra); quem ataca de fora também entra para não atacar livre. Rust: `joins_combat`. |
@@ -294,6 +305,19 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Saída do Rust com tamanho próprio usa `reply()`** — quem grava na área de troca sem o JS ter reservado antes não pode supor o tamanho: um estouro derruba o núcleo inteiro.
 
 ## Diário
+
+### 2026-12-26: Vallaki em escala real e efeitos explicados no HUD
+- **Mapa novo: Vallaki** inteira, do mapa de referência (as imagens de terceiros não entram no repositório). Dá para entrar em todas as
+  construções; as maiores têm mais de um andar, sótão ou porão. O painel de andares (`Andares.tsx`) mostra ou visita cada um.
+  Portas, janelas e escadas têm regra própria no Rust; janela deixa ver e atirar, não passar.
+- **Desenho:** casas em enxaimel, pedra e tábua com quinas gastas e telhado irregular, varandas, placas de loja, feira, quintais, plantações e bosque.
+  Dois níveis de detalhe por lote; interiores montados só quando a construção abre.
+- **Catedral** gótica em toda a volta (torres, arcobotantes, rosáceas); por dentro, piso xadrez, medalhão da estrela, tapetes e altar branco.
+- **Luz da cidade:** dia claro com lampiões apagados, entardecer âmbar com sombra violeta (estava todo vermelho) e noite de luar com
+  lampiões que iluminam a rua.
+- **HUD:** a etiqueta de cada condição abre a caixa de explicação, com os valores que o motor aplica. Imagens por vir: `cond_*.webp`.
+- **`ICONES_PENDENTES.md`:** tudo o que ainda está sem imagem, com prompt: 19 itens, 26 condições e 17 ícones da interface.
+- Conferidos os modelos 3D: todos os arquivos estão em uso, nenhum foi apagado.
 
 ### 2026-12-25: "Dar item" do inventário com as categorias do glossário
 - A lista crua do navegador deu lugar às categorias do glossário do mestre, com ícone: um clique abre, outro fecha (`DarItem.tsx`). Tem busca,
@@ -1205,7 +1229,8 @@ transmite o novo `GameState` → todos re-renderizam.
       carregador de `models.ts`; o baú precisa da tampa separada para abrir.
 - [ ] Revisar as deformações das capas e as proporções das miniaturas em uma sessão com os jogadores.
 - [ ] Largar um item num quadrado vizinho (hoje vai para o quadrado do personagem).
-- [ ] Gerar os ícones de `ICONES_INTERFACE.md` (atributos, iniciativa, percepção, Selecionar, Apagar e os que hoje usam item).
+- [ ] Gerar os 62 ícones de `ICONES_PENDENTES.md` (itens, condições e interface).
+- [ ] Vallaki: conferir a fluidez num PC real; se engasgar ao atravessar a cidade depressa, montar os lotes em segundo plano.
 - [ ] Conferir num PC de verdade se a moldura e o retrato do HUD aparecem sem atraso no primeiro clique.
 - [ ] Se o dono quiser: bolsa com cada tipo de moeda separado (pc, pp, pe, po, pl), como na ficha do livro.
 - [ ] Gerar os vídeos de `DADOS_ANIMACAO.md` e ligar no palco dos dados (converter para WebM com transparência).

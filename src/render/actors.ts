@@ -138,7 +138,7 @@ export function animateViews(views: ReadonlyMap<string, AnimatedView>, dt: numbe
     } else if (fig.hold?.right && !fig.dead) fig.hands[1].rotation.x = out[i+47];
     if (!fig.dead) holdColossalSword(fig, !!v.strike, v.inCombat, v.motion.weight);
     if (fig.staffHand && !fig.dead) keepStaff(fig, v.lunge, v.cast ?? 0);
-    fig.root.position.set(out[i+36], lift * fig.root.scale.x + dip, out[i+37]);
+    fig.root.position.set(out[i+36], v.pos.y + lift * fig.root.scale.x + dip, out[i+37]);
     i += STRIDE;
   }
   // por último: a pose dos bichos usa o mesmo buffer das linhas acima
@@ -219,7 +219,7 @@ function advanceSingle(v: AnimatedView, dt: number, t: number) {
   const cur = fig.root.rotation.y;
   const lungeOff = Math.sin(v.lunge * Math.PI) * 0.35;
   const shake = v.shake > 0 ? Math.sin(t * 60) * 0.05 * v.shake : 0;
-  fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, lift * fig.root.scale.x + rise, v.pos.z + Math.cos(cur) * lungeOff);
+  fig.root.position.set(v.pos.x + Math.sin(cur) * lungeOff + shake, v.pos.y + lift * fig.root.scale.x + rise, v.pos.z + Math.cos(cur) * lungeOff);
 
   if (v.lungeIn !== undefined && (v.lungeIn -= dt) <= 0) { v.lunge = 1; v.lungeIn = undefined; }
   if (v.cast) v.cast = Math.max(0, v.cast - dt);

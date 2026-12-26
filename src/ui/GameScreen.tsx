@@ -4,6 +4,7 @@ import { app, shownEvents, shownGame, stage, ui, useStore } from '../store';
 import { takeRenderer, type Renderer } from '../render/Renderer';
 import { LoadingScreen } from './Loading';
 import { afterPaint } from './hooks';
+import { Andares } from './Andares';
 import { applyVision, controllable, handlePointer, myCreatures, setDisplayPositions, updateView } from './controller';
 import { DiceStage, TurnBanner } from './DiceStage';
 import { fxClock } from './present';
@@ -217,6 +218,7 @@ export function GameScreen({ intro, playIntro }: { intro: boolean; playIntro: ()
           {role === 'dm' && <DmPanel />}
           <div className="rightcol">
             <LogPanel />
+            <Andares />
             <InitiativeTable renderer={rRef.current} />
           </div>
           <CharPanel renderer={rRef.current} />

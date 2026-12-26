@@ -4,6 +4,7 @@ import { Bestiario } from './bestiario/Bestiario';
 import { app, useStore } from '../store';
 import { newBlankCampaign, newDemoCampaign } from '../game/demo';
 import { applyIntent } from '../game/engine';
+import { townOf, unpackMaps } from '../game/mapas';
 import type { GameState, SceneData, TileCode } from '../game/types';
 import { deleteSave, exportSave, hostGame, listSaves, loadSave, saveGame } from '../net/session';
 import { CampaignMap, PlacePreview, PREVIEW_COLORS, freeMapSpot } from './CampaignMap';
@@ -64,8 +65,9 @@ export function MenuDm({ onBack }: { onBack: () => void }) {
   const onImport = async (f: File | undefined) => {
     if (!f) return;
     try {
-      const st = JSON.parse(await f.text()) as GameState;
-      if (st.version !== 1 || !st.scenes) throw new Error();
+      const raw = JSON.parse(await f.text()) as GameState;
+      if (raw.version !== 1 || !raw.scenes) throw new Error();
+      const st = unpackMaps(raw);
       const same = saves.find((x) => x.id === st.campaign.id);
       if (same && !confirm(`Já existe a campanha "${same.name}" neste navegador. Substituir pela importada?`)) return;
       if (!store(st)) return;
@@ -185,7 +187,7 @@ function CampaignView({ game, place, setPlace, persist, onBack }: {
           ? <NewPlace onCancel={() => setAdding(false)} onCreate={(p) => {
               const before = game.activeSceneId, fight = game.combat; // criar um lugar não encerra o combate salvo
               const spot = freeMapSpot(game);
-              applyIntent(game, { t: 'dm.newScene', ...p }, DM_CTX);
+              applyIntent(game, p ? { t: 'dm.newScene', ...p } : { t: 'dm.addMap', mapa: 'vallaki' }, DM_CTX);
               const id = game.activeSceneId;
               game.activeSceneId = before;
               game.combat = fight;
@@ -219,6 +221,7 @@ function CampaignView({ game, place, setPlace, persist, onBack }: {
 
 function PlaceCard({ game, sc, persist }: { game: GameState; sc: SceneData; persist: (g: GameState) => void }) {
   const [name, setName] = useState(sc.name);
+  const rows = townOf(sc)?.groundH ?? sc.h; // os andares guardados abaixo do mapa não contam
   const here = Object.values(game.creatures).filter((c) => c.sceneId === sc.id && !c.dead);
   const foes = here.filter((c) => c.kind === 'npc' && c.hostile).length;
   const npcs = here.filter((c) => c.kind === 'npc' && !c.hostile).length;
@@ -233,7 +236,7 @@ function PlaceCard({ game, sc, persist }: { game: GameState; sc: SceneData; pers
       <input className="place-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={rename}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} title="Clique para renomear" />
       <div className="dim small">
-        {AMBIENT[sc.ambient]}{sc.weather === 'rain' ? ', chuva' : ''} · {sc.w}×{sc.h} quadrados ({sc.w * 1.5}×{sc.h * 1.5} m)
+        {AMBIENT[sc.ambient]}{sc.weather === 'rain' ? ', chuva' : ''} · {sc.w}×{rows} quadrados ({sc.w * 1.5}×{rows * 1.5} m)
       </div>
       <div className="small" style={{ margin: '4px 0' }}>
         <span className="foe">{foes} inimigo{foes === 1 ? '' : 's'}</span> · {npcs} NPC{npcs === 1 ? '' : 's'} · <span className="gold">{chests} baú{chests === 1 ? '' : 's'}</span>
@@ -255,7 +258,8 @@ const BASES: [TileCode, string][] = [['g', 'Grama'], ['d', 'Terra'], ['s', 'Pedr
 
 function NewPlace({ onCancel, onCreate }: {
   onCancel: () => void;
-  onCreate: (p: { name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] }) => void;
+  /** null = o mapa pronto de Vallaki */
+  onCreate: (p: { name: string; w: number; h: number; base: TileCode; ambient: SceneData['ambient'] } | null) => void;
 }) {
   const [name, setName] = useState('');
   const [w, setW] = useState(30);
@@ -265,6 +269,7 @@ function NewPlace({ onCancel, onCreate }: {
   return (
     <div className="card" style={{ width: '100%' }}>
       <h4>Novo lugar</h4>
+      <button className="mapa-pronto" onClick={() => onCreate(null)}><b>Vallaki</b><span>Mapa pronto: a cidade inteira em escala real, com casas de vários andares</span></button>
       <label>Nome</label>
       <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Vila de Pedravelha" maxLength={40} />
       <div className="row2">

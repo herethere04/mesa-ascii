@@ -6,6 +6,7 @@ import { applyIntent, type GameEvent } from '../game/engine';
 import { createPc } from '../game/templates';
 import { migrateSheet, sheetToCreature, type CharacterSheet } from '../game/dnd/ficha';
 import { blockGrid } from '../game/grid';
+import { packMaps, unpackMaps } from '../game/mapas';
 import { migrateState, refreshFromSheet } from '../game/migrar';
 import { app, events, ui } from '../store';
 import { freezeAt, present, resetStage } from '../ui/present';
@@ -36,7 +37,7 @@ function closeSession() {
 export { listSaves, loadSave, saveGame, deleteSave, type SaveMeta } from './saves';
 
 export function exportSave(s: GameState) {
-  const blob = new Blob([JSON.stringify(s, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(packMaps(s), null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `${s.campaign.name.replace(/[^\w\- ]+/g, '_')}.mesa.json`;
@@ -87,7 +88,7 @@ function sendState(peer: string, type: 'state' | 'welcome' = 'state', extra: Rec
   const g = app.get().game;
   const key = peerToKey.get(peer);
   if (!g || !transport || key === undefined) return;
-  transport.send({ type, state: visibleStateFor(g, key), ...extra }, peer);
+  transport.send({ type, state: visibleStateFor(packMaps(g), key), ...extra }, peer);
 }
 
 function broadcastState(delta?: Delta) {
@@ -309,8 +310,9 @@ export async function joinGame(room: string, name: string, charName: string, cla
           channel.send({ type: 'sync' });
         } else if (next !== 'ignore') app.set({ game: next });
       } else if (msg.type === 'welcome' || msg.type === 'state') {
-        const incoming = msg.state as GameState;
-        if (!incoming || !accepts(welcomed, msg.type === 'welcome', app.get().game?.rev ?? -1, incoming.rev)) return;
+        const packed = msg.state as GameState;
+        if (!packed || !accepts(welcomed, msg.type === 'welcome', app.get().game?.rev ?? -1, packed.rev)) return;
+        const incoming = unpackMaps(packed);
         // Aceita a entrada antes de montar a tela: montar a mesa segura a página e o prazo de
         // resposta do mestre não pode vencer depois que ele já respondeu.
         clearTimeout(joinTimer);

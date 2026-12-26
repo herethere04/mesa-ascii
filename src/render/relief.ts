@@ -7,7 +7,10 @@ import { core, numbers } from '../rust/core';
 // compartilhados e o GLSL que percorre o raio. Sem o núcleo (?motor=ts) o relevo fica
 // desligado e as superfícies usam só o normal map.
 
-const LAYER_COUNT = 7;
+/** 7 da masmorra + 14 da cidade (RECIPES, rust/src/relief.rs). */
+const LAYER_COUNT = 21;
+/** Onde começam as camadas da cidade. */
+export const TOWN_RELIEF = 7;
 
 /** Uniformes do relevo, os mesmos objetos em todos os materiais (atualizar um atualiza todos). */
 export const reliefU = {

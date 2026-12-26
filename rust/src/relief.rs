@@ -43,8 +43,10 @@ pub struct Recipe {
     pub depth: f64,
 }
 
-/// Camadas na mesma ordem de `LAYERS` em src/render/textures.ts.
-pub const RECIPES: [Recipe; 7] = [
+/// Primeira camada da cidade: as normais dela já chegam na convenção GL (verde = para cima).
+const CITY: usize = 7;
+/// As sete primeiras na mesma ordem de `LAYERS` em src/render/textures.ts; depois, as de Vallaki.
+pub const RECIPES: [Recipe; 21] = [
     // grama rala: raso, só tufos
     Recipe { normal: 0.5, light: 0.5, broad: 24., soften: 1.0, gamma: 1.0, depth: 0.028 },
     // lama com folhas
@@ -59,6 +61,34 @@ pub const RECIPES: [Recipe; 7] = [
     Recipe { normal: 0.35, light: 0.65, broad: 48., soften: 0.8, gamma: 0.8, depth: 0.03 },
     // parede de pedra: pedras salientes, argamassa funda (~12 cm no vídeo de referência)
     Recipe { normal: 0.5, light: 0.5, broad: 32., soften: 1.2, gamma: 0.7, depth: 0.085 },
+    // ---- Vallaki: receita própria de cada material (mesma ordem de `LAYERS` em src/render/town/material.ts)
+    // reboco: placas inteiras altas, falhas até a alvenaria
+    Recipe { normal: 0.45, light: 0.55, broad: 64., soften: 1.0, gamma: 0.55, depth: 0.045 },
+    // tábuas gastas: frestas fundas, veio raso
+    Recipe { normal: 0.35, light: 0.65, broad: 40., soften: 0.7, gamma: 0.6, depth: 0.05 },
+    // muro de lascas: a argamassa é CLARA e funda (luminância ao contrário)
+    Recipe { normal: 0.75, light: -0.4, broad: 26., soften: 0.9, gamma: 0.7, depth: 0.12 },
+    // telhas de madeira: cada fiada monta na de baixo
+    Recipe { normal: 0.35, light: 0.65, broad: 20., soften: 0.7, gamma: 0.7, depth: 0.045 },
+    // ardósia
+    Recipe { normal: 0.8, light: 0.2, broad: 22., soften: 0.8, gamma: 0.75, depth: 0.07 },
+    // palha: feixes
+    Recipe { normal: 0.4, light: 0.6, broad: 40., soften: 1.0, gamma: 0.9, depth: 0.14 },
+    // pedra aparelhada: blocos salientes, junta seca
+    Recipe { normal: 0.7, light: 0.3, broad: 40., soften: 1.1, gamma: 0.62, depth: 0.13 },
+    // telha de barro: canal fundo entre as capas
+    Recipe { normal: 0.7, light: 0.3, broad: 36., soften: 1.0, gamma: 0.8, depth: 0.13 },
+    // tábuas do piso e lajes de dentro
+    Recipe { normal: 0.35, light: 0.65, broad: 48., soften: 0.8, gamma: 0.8, depth: 0.035 },
+    Recipe { normal: 0.7, light: 0.3, broad: 48., soften: 1.0, gamma: 0.7, depth: 0.06 },
+    // calçamento da rua: pedra roliça, areia funda
+    Recipe { normal: 0.75, light: 0.25, broad: 40., soften: 1.1, gamma: 0.62, depth: 0.11 },
+    // lama revolvida
+    Recipe { normal: 0.85, light: 0.15, broad: 70., soften: 1.4, gamma: 1.0, depth: 0.12 },
+    // terra com pedrisco
+    Recipe { normal: 0.6, light: 0.4, broad: 30., soften: 0.8, gamma: 0.9, depth: 0.045 },
+    // grama com raízes e gravetos
+    Recipe { normal: 0.6, light: 0.4, broad: 30., soften: 0.8, gamma: 0.9, depth: 0.07 },
 ];
 
 /// Profundidade (unidades do mundo) do relevo de uma camada.
@@ -79,7 +109,7 @@ pub extern "C" fn relief_height(layer: usize, n: usize, c: usize) -> u32 {
             return 0;
         }
         let (normal, color) = p.split_at_mut(n * n * 4);
-        height_map(normal, &color[..c * c * 4], n, c, &recipe)
+        height_map(normal, &color[..c * c * 4], n, c, &recipe, layer >= CITY)
     })
 }
 
@@ -188,7 +218,7 @@ fn freq(i: usize, n: usize) -> f32 {
 
 // ------------------------------------------------------------------ mapa de altura
 
-fn height_map(normal: &mut [u8], color: &[u8], n: usize, c: usize, r: &Recipe) -> u32 {
+fn height_map(normal: &mut [u8], color: &[u8], n: usize, c: usize, r: &Recipe, gl: bool) -> u32 {
     let nn = n * n;
     let fft = Fft::new(n);
     // Inclinações a partir das normais (convenção GL da imagem: verde = para cima,
@@ -251,8 +281,8 @@ fn height_map(normal: &mut [u8], color: &[u8], n: usize, c: usize, r: &Recipe) -
             cy += (hy[i].re * lum[i].re + hy[i].im * lum[i].im) as f64;
         }
     }
-    let sx = if cx < 0. { -1. } else { 1. };
-    let sy = if cy < 0. { -1. } else { 1. };
+    let sx = if !gl && cx < 0. { -1. } else { 1. };
+    let sy = if !gl && cy < 0. { -1. } else { 1. };
     // padroniza as duas fontes (variância pelo espectro) e mistura
     let (mut vn, mut vl) = (0f64, 0f64);
     for i in 1..nn {
@@ -690,7 +720,7 @@ mod tests {
         let n = 64;
         let h = domes(n);
         let (mut normal, color) = encode(&h, n, 20., (false, false));
-        let signs = height_map(&mut normal, &color, n, n, &FLAT);
+        let signs = height_map(&mut normal, &color, n, n, &FLAT, false);
         assert_eq!(signs, 0);
         let got: Vec<f32> = (0..n * n).map(|i| normal[i * 4 + 3] as f32 / 255.).collect();
         assert!(corr(&got, &h) > 0.97, "correlação {}", corr(&got, &h));
@@ -704,7 +734,7 @@ mod tests {
         let h = domes(n);
         for flip in [(true, true), (true, false), (false, true)] {
             let (mut normal, color) = encode(&h, n, 20., flip);
-            let signs = height_map(&mut normal, &color, n, n, &FLAT);
+            let signs = height_map(&mut normal, &color, n, n, &FLAT, false);
             assert_eq!(signs, flip.0 as u32 | (flip.1 as u32) << 1, "{flip:?}");
             let got: Vec<f32> = (0..n * n).map(|i| normal[i * 4 + 3] as f32 / 255.).collect();
             assert!(corr(&got, &h) > 0.97, "{flip:?}: {}", corr(&got, &h));
@@ -725,7 +755,7 @@ mod tests {
             }
         }
         let (mut normal, color) = encode(&h, n, 10., (true, true));
-        height_map(&mut normal, &color, n, n, &FLAT);
+        height_map(&mut normal, &color, n, n, &FLAT, false);
         // em x = 0 a rampa em u é máxima (seno sobe); em y = 0 também em v
         let o = 0;
         assert!(normal[o] < 110, "R = {}", normal[o]);
@@ -750,7 +780,7 @@ mod tests {
             }
         }
         let r = Recipe { normal: 0.5, light: 0.5, broad: 1000., soften: 0., gamma: 1., depth: 0.05 };
-        height_map(&mut normal, &color, n, c, &r);
+        height_map(&mut normal, &color, n, c, &r, false);
         let joint = normal[(0 * n + 0) * 4 + 3];
         let stone = normal[(4 * n + 4) * 4 + 3];
         assert!(stone > joint + 100, "pedra {stone} junta {joint}");
@@ -764,6 +794,12 @@ mod tests {
         assert!(relief_depth(4) > relief_depth(0));
         assert!((0..7).all(|l| relief_depth(l) > 0. && relief_depth(l) < 0.12));
         assert_eq!(relief_depth(99), 0.);
+        // a cidade tem as próprias receitas: 14 camadas depois das da masmorra, todas com relevo raso
+        assert_eq!(RECIPES.len(), CITY + 14);
+        assert!((CITY..RECIPES.len()).all(|l| relief_depth(l) > 0. && relief_depth(l) < 0.15));
+        // telha é mais funda que reboco; calçamento, mais que grama
+        assert!(relief_depth(CITY + 7) > relief_depth(CITY));
+        assert!(relief_depth(CITY + 10) > relief_depth(CITY + 13));
     }
 
     #[test]

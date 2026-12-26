@@ -162,6 +162,23 @@ export function radiant(m: THREE.MeshStandardMaterial, color: THREE.ColorReprese
 
 // ---------------------------------------------------------------- chão
 
+/** Divisa suave entre os pisos da cidade: ruas em curva em vez de degraus. Nove casas votam, com peso pela distância. */
+export const TOWN_TILE = `float gShare = 1.; // quanto os vizinhos concordam (perto da divisa cai)
+float townTile(vec2 p) {
+  vec2 c = floor(p) + 0.5, d = p - c;
+  float s[8] = float[8](0., 0., 0., 0., 0., 0., 0., 0.), first = tileAt(c), all = 0.; bool same = true; gShare = 1.;
+  for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
+    vec2 o = vec2(float(i), float(j)), q = o - d; float t = tileAt(c + o);
+    same = same && t == first;
+    float w = exp(-1.25 * dot(q, q)); s[int(t)] += w; all += w;
+  }
+  if (same) return first;
+  float best = 0., m = -1.;
+  for (int k = 1; k < 8; k++) if (s[k] > m) { m = s[k]; best = float(k); }
+  gShare = m / all;
+  return best;
+}`;
+
 export const TILE_INDEX: Record<string, number> = { ' ': 0, g: 1, d: 2, s: 3, w: 4, b: 5, '#': 6 };
 
 
@@ -183,16 +200,40 @@ export interface GroundUniforms {
   uDungeon: { value: number };
   /** 1 = chão molhado (chuva). */
   uWet: { value: number };
+  /** Cidade: largura e linhas do mapa de fora (o resto da grade são os andares); 0 nas cenas comuns. */
+  uTown: { value: THREE.Vector2 };
   tWeather: { value: THREE.Texture };
 }
 
 /** Uniformes das texturas reais, ligados ao conjunto compartilhado. */
 export const texUniforms = (t: TexSet) => ({ tColorArr: t.color, tNormArr: t.normal, uTex: t.ready });
 
-export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStandardMaterial {
+/** Chão da cidade: camadas próprias (10 calçamento, 11 lama, 12 terra, 13 grama), duas por ponto, misturadas pela
+ * ALTURA delas: a terra entra primeiro entre as pedras, a grama nasce por cima da terra. */
+const TOWN_GROUND = /* glsl */ `
+  uniform highp sampler2DArray tTownC; uniform highp sampler2DArray tTownN;
+  float gL2 = 12.; float gU2 = 1.; float gPud = 0.;
+  vec2 blend2(float a, float b, float k) { a += 1. - k; b += k; float m = max(a, b) - .16; return max(vec2(a, b) - m, 0.); }
+  float townH(vec2 uv) {
+    float a = textureGrad(tTownN, vec3(uv, gL), rDx, rDy).a;
+    if (gK < .01) return a;
+    float b = textureGrad(tTownN, vec3(uv * gU2 + .37, gL2), rDx * gU2, rDy * gU2).a;
+    vec2 w = blend2(a, b, gK);
+    return (a * w.x + b * w.y) / (w.x + w.y);
+  }
+  // campos suaves do núcleo: x = sombra ao pé do que é alto, y = chão pisado
+  vec2 townField(vec2 p) {
+    p -= .5; vec2 f = fract(p); ivec2 c = ivec2(floor(p)), m = ivec2(uTown) - 1;
+    #define TF(i, j) texelFetch(tTiles, clamp(c + ivec2(i, j), ivec2(0), m), 0).gb
+    return mix(mix(TF(0, 0), TF(1, 0), f.x), mix(TF(0, 1), TF(1, 1), f.x), f.y);
+  }`;
+
+/** `town`: pilhas de texturas da cidade; sem elas, o chão comum. */
+export function groundMaterial(u: GroundUniforms, tex: TexSet, town?: { tTownC: { value: THREE.DataArrayTexture }; tTownN: { value: THREE.DataArrayTexture } }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+  if (town) m.defines = { ...m.defines, TOWN: '' };
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u, texUniforms(tex), reliefU);
+    Object.assign(sh.uniforms, u, texUniforms(tex), reliefU, town && { tTownC: town.tTownC, tTownN: town.tTownN });
     sh.vertexShader = sh.vertexShader
       .replace('void main() {', 'varying vec3 vWPos;\nvoid main() {')
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -206,18 +247,28 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
         float gPool; float gMat; float gFlags; float gH; float gRough; float gUseN; vec3 gNW;
         // relevo: camada do piso e mistura com a lama (a altura segue a mesma mistura da cor)
         float gL; float gK;
-        const float MUD_UV = 0.6 / 0.55;
-        ${reliefGLSL('gK > 0.001 ? mix(texH(uv, gL, rDx, rDy), texH(uv * MUD_UV + 0.37, 1.0, rDx * MUD_UV, rDy * MUD_UV), gK) : texH(uv, gL, rDx, rDy)')}
-        float tileAt(vec2 p){ ivec2 c = clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1);
+        const float MUD_UV = 0.6 / 0.55; uniform vec2 uTown;
+        ${town ? 'float townH(vec2 uv);' : ''}
+        ${reliefGLSL(town ? 'gL > 9.5 ? townH(uv) : texH(uv, gL, rDx, rDy)' : 'gK > 0.001 ? mix(texH(uv, gL, rDx, rDy), texH(uv * MUD_UV + 0.37, 1.0, rDx * MUD_UV, rDy * MUD_UV), gK) : texH(uv, gL, rDx, rDy)')}
+        ${town ? TOWN_GROUND : ''}
+        float tileAt(vec2 p){
+          if (uTown.x > 0.0) return floor(texelFetch(tTiles, clamp(ivec2(floor(p)), ivec2(0), ivec2(uTown) - 1), 0).r * 255.0 + 0.5);
+          ivec2 c = clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1);
           if (p.x < 0.0 || p.y < 0.0 || p.x >= uMapSize.x || p.y >= uMapSize.y) return 0.0;
           return floor(texelFetch(tTiles, c, 0).r * 255.0 + 0.5); }
+        ${TOWN_TILE}
         void main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec2 p = vWPos.xz;
-          if (texelFetch(tTiles, ivec2(floor(p)), 0).a > 0.5) discard;
+          if (texelFetch(tTiles, uTown.x > 0.0 ? clamp(ivec2(floor(p)), ivec2(0), ivec2(uTown) - 1) : ivec2(floor(p)), 0).a > 0.5) discard;
           vec2 jit = (vec2(fbm(p * 1.3), fbm(p * 1.3 + 17.1)) - 0.5) * 0.55;
-          float t = tileAt(p + jit);
+          float t = uTown.x > 0.0 ? townTile(p + jit) : tileAt(p + jit);
+          #ifdef TOWN
+          float share = gShare;
+          #endif
+          float wood = t > 6.5 ? 1.0 : 0.0;
+          if (t > 6.5) t = 1.0;
           float tExact = tileAt(p);
           if (tExact < 0.5) discard;
           if (t < 0.5) t = tExact;
@@ -303,16 +354,40 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
             float L = t < 1.5 ? 0.0 : t < 2.5 ? 2.0 : (t < 3.5 || t > 5.5) ? ((uDungeon > 0.5 || t > 5.5) ? 4.0 : 3.0) : 5.0;
             vec2 uv = p * 0.55;
             // grama: manchas de lama com folhas
-            float k = t < 1.5 ? smoothstep(0.56, 0.76, fbm(p * 0.32 + 7.0)) : 0.0;
+            float k = t < 1.5 ? smoothstep(0.56 - 0.3 * wood, 0.76 - 0.2 * wood, fbm(p * 0.32 + 7.0)) : 0.0;
             float use = uTex * (water ? 0.0 : 1.0);
+            #ifdef TOWN
+            bool own = t < 3.5;
+            float dK = 0., puddle = 0.; vec2 fld = townField(p + jit * .5);
+            if (own) {
+              float a = fbm(p * .32 + 7.), b = fbm(p * 1.1 + 31.), rim = smoothstep(.93, .5, share);
+              uv = p * (t > 2.5 ? .6 : .44);
+              gU2 = t > 2.5 ? .74 : .86;
+              if (t < 1.5) { gL = 13.; gL2 = 12.; dK = max(rim, smoothstep(.12, .62, fld.y * .75 + (b - .5) * .5 + (a - .5) * .4)); dK = max(dK, smoothstep(.55, .75, a * .7 + b * .3) * .85); }
+              else if (t < 2.5) { gL = 12.; gL2 = 11.; dK = smoothstep(.42, .66, a * .55 + b * .45 + .1 * share) * smoothstep(.55, .95, share); }
+              else { gL = 10.; gL2 = 12.; dK = max(rim * 1.05, smoothstep(.5, .78, a * .5 + b * .5 + fld.x * .22) * .74); }
+              if (wood > .5) { gL2 = 12.; dK = max(dK, .45 + .4 * (b - .5)); }
+              k = clamp(dK, 0., 1.);
+              float pq = fbm(p * .19 + 3.) * .6 + fbm(p * .7 + 60.) * .4 - fld.x * .1 + uWet * .12;
+              puddle = (smoothstep(.46, .58, pq) * .42 + smoothstep(.555, .66, pq) * .75) * (t < 1.5 ? .4 * k : 1.);
+            }
+            #endif
             // relevo de verdade (parallax occlusion mapping): o uv vai para onde o olhar
             // encontra a superfície; cor, normal e aspereza são lidas ali
             rDx = dFdx(uv); rDy = dFdy(uv);
-            gL = L; gK = k;
+            gK = k;
+            #ifdef TOWN
+            if (!own) gL = L;
+            #else
+            gL = L;
+            #endif
             float rd = 0.0;
             #ifdef RELIEF
             if (use * uRelief.x > 0.5) {
               float depthUV = mix(uReliefDepth[int(L + 0.5)], uReliefDepth[1], k) * 0.55;
+              #ifdef TOWN
+              if (own) depthUV = mix(uReliefDepth[7 + int(gL + .5)], uReliefDepth[7 + int(gL2 + .5)], k) * (t > 2.5 ? .6 : .44);
+              #endif
               vec3 Vw = normalize(cameraPosition - vWPos);
               // chão: T = +x, B = +z, normal = +y
               uv = reliefMarch(uv, Vw.xzy, depthUV, rd);
@@ -323,21 +398,57 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
               }
             }
             #endif
+            #ifdef TOWN
+            vec3 tc, nr;
+            if (own) {
+              vec4 n1 = textureGrad(tTownN, vec3(uv, gL), rDx, rDy); tc = textureGrad(tTownC, vec3(uv, gL), rDx, rDy).rgb;
+              float hgt = n1.a;
+              #define TONE(l) (l > 12.5 ? vec3(.3, .38, .22) + vec3(.16, .1, .06) * smoothstep(.35, .7, fbm(p * .13 + 9.)) : l > 11.5 ? vec3(.8, .72, .62) : l > 10.5 ? vec3(.7, .62, .52) : vec3(.31, .31, .325))
+              tc *= TONE(gL);
+              if (k > .01) {
+                vec2 uv2 = uv * gU2 + .37;
+                vec4 n2 = textureGrad(tTownN, vec3(uv2, gL2), rDx * gU2, rDy * gU2);
+                vec2 w = blend2(n1.a, n2.a, k); w /= w.x + w.y;
+                tc = tc * w.x + textureGrad(tTownC, vec3(uv2, gL2), rDx * gU2, rDy * gU2).rgb * TONE(gL2) * w.y;
+                n1 = n1 * w.x + n2 * w.y; hgt = n1.a;
+              }
+              nr = vec3(n1.xy * 2. - 1., n1.z);
+              tc *= mix(.36, 1.12, smoothstep(.03, .62, hgt));
+              // folhas caídas, juntas em montes e debaixo das árvores
+              vec2 lq = p * 3.3, li = floor(lq); float lr = h21(li + 7.);
+              vec2 lf = fract(lq) - .5 - (vec2(h21(li + 1.3), h21(li + 2.7)) - .5) * .5; float ca = cos(lr * 90.), sa = sin(lr * 90.);
+              lf = vec2(lf.x * ca - lf.y * sa, lf.x * sa + lf.y * ca);
+              float leaf = smoothstep(1.05, .85, length(lf * vec2(5., 11. + 9. * abs(lf.x)))) * step(h21(li + 4.1), .07 + .3 * smoothstep(.5, .72, fbm(p * .5 + 80.)) + .35 * wood + .25 * fld.x) * aa;
+              tc = mix(tc, mix(vec3(.2, .075, .02), vec3(.26, .17, .05), h21(li + 9.)) * (.6 + .7 * h21(li + 5.)) * (.7 + .3 * step(.02, abs(lf.y))), leaf * .92);
+              // água parada no fundo: enche as juntas e as marcas antes de cobrir as pedras
+              gPud = smoothstep(.0, .1, puddle - hgt) * (1. - leaf * .7);
+              // canto de parede, cerca e caixote: sombra e sujeira
+              tc *= 1. - .62 * smoothstep(.04, .62, fld.x);
+              tc *= .74 + .5 * fbm(p * .21 + 40.);
+            } else { tc = texColorG(uv, L, rDx, rDy); nr = texNRG(uv, L, rDx, rDy); }
+            if (own) {} else if (k > 0.001) {
+            #else
             vec3 tc = texColorG(uv, L, rDx, rDy);
             vec3 nr = texNRG(uv, L, rDx, rDy);
             if (k > 0.001) {
+            #endif
               vec2 uv2 = uv * MUD_UV + 0.37;
               tc = mix(tc, texColorG(uv2, 1.0, rDx * MUD_UV, rDy * MUD_UV), k);
               nr = mix(nr, texNRG(uv2, 1.0, rDx * MUD_UV, rDy * MUD_UV), k);
             }
             // fundo das juntas e frestas mais escuro (oclusão)
             tc *= 1.0 - 0.5 * rd * rd;
+            #ifdef TOWN
+            if (!own)
+            #endif
+            {
             // variação larga de tom (quebra a repetição) e paleta sombria por piso
             float macro = fbm(p * 0.21 + 40.0);
             tc *= 0.8 + 0.4 * macro;
             vec3 tint = L < 0.5 ? vec3(0.95, 1.02, 0.78) : L < 2.5 ? vec3(0.92, 0.86, 0.80) : L < 3.5 ? vec3(0.86, 0.90, 0.82) : L < 4.5 ? vec3(0.80, 0.78, 0.78) : vec3(0.95, 0.88, 0.82);
             tc *= tint;
             if (t > 5.5) tc *= 0.45;
+            }
             c = mix(c, tc, use);
             gRough = mix(gRough, clamp(nr.z, 0.35, 1.0), use);
             if (use > 0.5) {
@@ -350,15 +461,29 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
           }
           // chuva: tudo escurece um pouco e fica mais liso (reflete as luzes)
           float wet = uWet * wetK;
+          #ifdef TOWN
+          wet = max(wet, .42 * wetK); // Vallaki nunca seca de todo
+          #endif
           // Poças irregulares sobre pedra e barro. A lâmina de água
           // suaviza a normal do piso e mostra o céu em ângulo rasante.
           gPool = wet * (t > 1.5 && t < 3.5 ? 1. : 0.) *
             smoothstep(0.57, 0.69, n * 0.77 + n2 * 0.23);
+          #ifdef TOWN
+          gPool = gPud;
+          c *= 1. - .4 * gPool;
+          #endif
           c *= 1.0 - 0.28 * wet - 0.25 * gPool;
-          gRough = mix(mix(gRough, min(gRough, wetR), wet), 0.095, gPool);
+          gRough = mix(mix(gRough, min(gRough, wetR), wet),
+          #ifdef TOWN
+            .17,
+          #else
+            .095,
+          #endif
+          gPool);
           // borda do mapa some no escuro em vez de cortar seco
           float ed = min(min(p.x, uMapSize.x - p.x), min(p.y, uMapSize.y - p.y));
-          c *= smoothstep(0.0, 1.6, ed);
+          if (uTown.x > 0.0) c *= smoothstep(-46.0, -2.0, min(min(p.x, uTown.x - p.x), min(p.y, uTown.y - p.y)));
+          else c *= smoothstep(0.0, 1.6, ed);
           diffuseColor.rgb = c;
           // sobreposições (alcance, cursor, caminho, alvo) + bit 64 = "é chão"
           vec4 ov = texelFetch(tOverlay, clamp(ivec2(floor(p)), ivec2(0), ivec2(uMapSize) - 1), 0);
@@ -367,6 +492,8 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
         }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gZone;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gRough;')
+      // rua molhada brilha sem estourar: o reflexo direto do sol tem teto
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#ifdef TOWN\n reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(.2, .185, .16));\n#endif')
       // relevo procedural (bump pela derivada da altura gH, em metros)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
@@ -397,12 +524,12 @@ export function groundMaterial(u: GroundUniforms, tex: TexSet): THREE.MeshStanda
       // no chão, rg guarda a posição dentro do quadrado: o acabamento acha as linhas da grade exatamente
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gInfo = vec4(fract(vWPos.x), fract(vWPos.z), gFlags, gMat);');
   };
-  m.customProgramCacheKey = () => 'ground-tex-relief-zones';
+  m.customProgramCacheKey = () => (town ? 'chao-cidade' : 'ground-tex-relief-zones-town2');
   return trackRelief(m);
 }
 
 /** Injeta a sombra do relevo nas luzes diretas (ver RELIEF_LIGHTS_GLSL). */
-const withReliefLights = (frag: string) =>
+export const withReliefLights = (frag: string) =>
   frag.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${RELIEF_LIGHTS_GLSL}`);
 
 /**

@@ -24,6 +24,9 @@ import { ChestFx } from './chestfx';
 import { carriedLight } from '../game/vision';
 import { loading } from './loading';
 import { hpParts } from './hpbar';
+import { townOf } from '../game/mapas';
+import { TownView } from './town/town';
+import { townU } from './town/material';
 
 // Renderizador: cena 3D -> alvo com 2 saídas (cor + info) -> acabamento (post.ts) na tela.
 
@@ -59,6 +62,8 @@ interface PendingHit { id: string; from: string; amount: number; crit: boolean; 
 
 export interface PointerInfo {
   cell: { x: number; y: number } | null;
+  /** Construção fechada sob o mouse (só na cidade). */
+  house: number | null;
   button: number;
   clientX: number;
   clientY: number;
@@ -238,11 +243,16 @@ export class Renderer {
   private tex: TexSet;
   private walls: THREE.InstancedMesh | null = null;
   private grass: ReturnType<typeof buildGrass> = null;
+  /** Mapa pronto (cidade): as construções e a tradução entre a grade e o mundo. */
+  town: TownView | null = null;
+  private townTiles = '';
+  private fogBase = 0.02;
+  private exposure = 1;
   private flames: THREE.Object3D[] = [];
   private flickerLights: { l: THREE.PointLight; base: number; seed: number }[] = [];
   private reliefLights: THREE.PointLight[] = [];
   private views = new Map<string, CreatureView>();
-  private boxes = new Map<string, ContainerParts & { open: boolean; key: string }>();
+  private boxes = new Map<string, ContainerParts & { open: boolean; key: string; cell: { x: number; y: number } }>();
   private sceneKey = '';
   private propsKey = '';
   private tilesKey = '';
@@ -331,6 +341,7 @@ export class Renderer {
       uTime: { value: 0 },
       uDungeon: { value: 0 },
       uWet: { value: 0 },
+      uTown: { value: new THREE.Vector2() },
     };
 
     this.scene.background = new THREE.Color('#000');
@@ -470,7 +481,7 @@ export class Renderer {
       e.preventDefault();
       this.tDist = this.followId
         ? THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), FOLLOW_MIN, FOLLOW_MAX)
-        : THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), 5, 60);
+        : THREE.MathUtils.clamp(this.tDist * (1 + Math.sign(e.deltaY) * 0.12), 5, this.town ? 420 : 60);
     }, { passive: false });
     const {signal} = this.inputEvents;
     window.addEventListener('keydown', (e) => {
@@ -493,17 +504,26 @@ export class Renderer {
   private clampTarget() {
     if (!this.sceneData) return;
     this.tTarget.x = THREE.MathUtils.clamp(this.tTarget.x, 0, this.sceneData.w);
-    this.tTarget.z = THREE.MathUtils.clamp(this.tTarget.z, 0, this.sceneData.h);
+    this.tTarget.z = THREE.MathUtils.clamp(this.tTarget.z, 0, this.town?.town.groundH ?? this.sceneData.h);
   }
 
   private info(e: PointerEvent | MouseEvent): PointerInfo {
-    return { cell: this.cellAt(e.clientX, e.clientY), button: e.button, clientX: e.clientX, clientY: e.clientY, shift: e.shiftKey };
+    const cell = this.cellAt(e.clientX, e.clientY);
+    return { cell, house: this.pickedHouse, button: e.button, clientX: e.clientX, clientY: e.clientY, shift: e.shiftKey };
   }
 
+  /** Construção fechada sob o mouse na última consulta de `cellAt`. */
+  private pickedHouse: number | null = null;
   cellAt(clientX: number, clientY: number): { x: number; y: number } | null {
     const r = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
+    this.pickedHouse = null;
+    if (this.town) {
+      const p = this.town.pick(this.raycaster.ray);
+      this.pickedHouse = p?.house ?? null;
+      return p?.cell ?? null;
+    }
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.plane, hit)) return null;
     const x = Math.floor(hit.x), y = Math.floor(hit.z);
@@ -511,8 +531,11 @@ export class Renderer {
     return { x, y };
   }
 
+  /** Onde uma casa da grade fica no mundo (na cidade, os andares voltam para cima da construção deles). */
+  spot(x: number, y: number, out = new THREE.Vector3()) { return this.town ? this.town.world(x, y, out) : out.set(x + 0.5, 0, y + 0.5); }
+
   focus(x: number, y: number, instant = false) {
-    this.tTarget.set(x + 0.5, 0, y + 0.5);
+    this.spot(x, y, this.tTarget);
     if (instant) this.target.copy(this.tTarget);
   }
 
@@ -541,6 +564,7 @@ export class Renderer {
     const sc = this.sceneData;
     if (!sc) return;
     this.seenIds = seen;
+    if (this.town) { this.townVision(sc, grid, light); return; }
     const n = sc.w * sc.h;
     let img = this.visTex.image as { data: Uint8Array; width: number; height: number };
     if (img.width !== sc.w || img.height !== sc.h) {
@@ -576,6 +600,69 @@ export class Renderer {
     }
   }
 
+  /** Névoa da cidade: em medidas do mundo, com o andar à mostra de cada construção no lugar dela. */
+  private townSeen: { grid: Uint8Array | null; light: Uint8Array } | null = null;
+  private townVision(sc: SceneData, grid: Uint8Array | null, light: Uint8Array) {
+    const T = this.town!, t = T.town, W = t.w, H = t.groundH;
+    this.townSeen = { grid, light };
+    let img = this.visTex.image as { data: Uint8Array; width: number; height: number };
+    if (img.width !== W || img.height !== H || this.visTex.format !== THREE.RedFormat) {
+      this.visTex.dispose();
+      this.visTex = new THREE.DataTexture(new Uint8Array(W * H), W, H, THREE.RedFormat);
+      this.post.u.tVis.value = this.visTex;
+      img = this.visTex.image as typeof img;
+    }
+    const d = img.data, mark = (i: number) => (grid ? (grid[i] ? (grid[i] + 1) * 60 : 60) : light[i] * 60);
+    for (let i = 0; i < W * H; i++) d[i] = mark(i);
+    // parede e móvel não se "veem" pela regra: pegam a luz do piso visto ao lado (parede sem nada à vista fica na penumbra)
+    const edge = (i: number) => {
+      const c = sc.tiles[i], wall = 'MjDO'.includes(c);
+      if (!wall && c !== 'x' && c !== 'f') return 0;
+      let best = wall ? 60 : 0;
+      for (const q of [-1, 1, -W, W, -W - 1, 1 - W, W - 1, W + 1]) if (grid![i + q] && t.owner[i + q] === t.owner[i]) best = Math.max(best, mark(i + q));
+      return best;
+    };
+    for (const h of t.houses) {
+      const k = T.levelOf(h.id), l = h.levels[k ?? h.ground];
+      // fechada: o telhado inteiro aparece quando se vê alguma parede dela
+      let best = 0;
+      if (k === null) for (let y = -1; y <= h.h; y++) for (let x = -1; x <= h.w; x++) if (x < 1 || y < 1 || x >= h.w - 1 || y >= h.h - 1) { const i = (h.y + y) * W + h.x + x; if (i >= 0 && i < W * H) best = Math.max(best, mark(i)); }
+      for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w; x++) {
+        const g = (l.y + y) * W + l.x + x, own = t.owner[g] === h.id * 8 + (k ?? h.ground) + 1;
+        if (k === null) { if (own) d[(h.y + y) * W + h.x + x] = best; }
+        else if (own) d[(h.y + y) * W + h.x + x] = grid && !grid[g] ? edge(g) : mark(g);
+      }
+    }
+    this.post.u.uVisMode.value = grid ? 1 : 2;
+    this.post.u.uMapSize.value.set(W, H);
+    this.visTex.needsUpdate = true;
+    const visible = (x: number, y: number) => T.shows(x, y) && (!grid || !!grid[y * sc.w + x]);
+    this.propGroup.children.forEach((obj, i) => { const p = sc.props[i], on = visible(p.x, p.y); obj.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) o.visible = on; }); });
+    for (const [, b] of this.boxes) b.obj.visible = visible(b.cell.x, b.cell.y);
+  }
+
+  /** Construções abertas (casa e andar à mostra). */
+  /** Cidade em que `setOpen` valeu por último (uma recém-montada começa toda fechada). */
+  openTown: TownView | null = null;
+  setOpen(want: Map<number, number>) {
+    this.openTown = this.town;
+    if (!this.town?.setOpen(want)) return;
+    const cellars = this.groundU.tTiles.value, d = cellars.image.data as Uint8Array, t = this.town.town;
+    let dug = false;
+    for (const h of t.houses) {
+      // o chão some só em cima do porão à mostra
+      const k = this.town.levelOf(h.id), on = k !== null && h.levels[k].elev < 0;
+      if (on === this.dug.has(h.id)) continue;
+      if (on) this.dug.add(h.id); else this.dug.delete(h.id);
+      const l = h.levels[on ? k : 0];
+      for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w; x++) if (t.owner[(l.y + y) * t.w + l.x + x] === h.id * 8 + (on ? k : 0) + 1) d[((h.y + y) * t.w + h.x + x) * 4 + 3] = on ? 255 : 0;
+      dug = true;
+    }
+    if (dug) cellars.needsUpdate = true;
+    if (this.townSeen && this.sceneData) this.townVision(this.sceneData, this.townSeen.grid, this.townSeen.light);
+  }
+  private dug = new Set<number>();
+
   // Mede janelas longas. Só reduz a resolução interna do cenário 3D, nunca
   // a resolução do canvas final nem o HUD. A recuperação exige folga sustentada.
   private adapt(dt: number) {
@@ -598,6 +685,7 @@ export class Renderer {
     }
     this.scale = Math.round(this.scale*10)/10;
     if (this.scale!==before) this.resize();
+    if (this.town) this.town.quality = 1 - (1 - this.scale) * 1.7;
   }
 
   private resize() {
@@ -649,10 +737,11 @@ export class Renderer {
     this.syncCreatures(g, sc);
     this.lightPool.collect(this.scene);
     this.rainOn = sc.weather === 'rain' && sc.ambient !== 'dungeon';
-    this.post.u.uMist.value = this.mistBase + (this.rainOn ? 0.25 : 0);
+    this.post.u.uMist.value = this.mistBase * (this.town ? 0.28 : 1) + (this.rainOn ? 0.25 : 0);
     this.post.u.uRain.value = this.rainOn ? 1 : 0;
     this.groundU.uWet.value = this.rainOn && sc.ambient !== 'dungeon' ? 1 : 0;
-    this.post.u.uGrid.value = g.combat ? 0.45 : 0.13;
+    this.post.u.uGrid.value = g.combat ? 0.45 : sc.mapa ? 0.09 : 0.13;
+    if (this.town) this.post.u.uExposure.value = this.exposure * (sc.ambient === 'day' ? 1 : 1.12);
   }
 
   private applyAmbient(sc: SceneData) {
@@ -673,21 +762,30 @@ export class Renderer {
       this.hemi.color.set(sky); this.hemi.groundColor.set(gr); this.hemi.intensity = hi;
       this.moon.color.set(sun); this.moon.intensity = si;
       this.rim.color.set(rim); this.rim.intensity = ri;
-      this.post.u.uExposure.value = exp;
+      this.post.u.uExposure.value = this.exposure = exp;
       this.post.u.uDusk.value = a === 'dusk' ? 1 : 0;
       const f = this.scene.fog as THREE.FogExp2;
-      f.density = fog;
+      f.density = this.fogBase = fog;
       f.color.set(fogColor);
       this.groundU.uDungeon.value = dungeon;
     };
-    const rain = sc.weather === 'rain' && a !== 'dungeon';
+    const rain = sc.weather === 'rain' && a !== 'dungeon', town = !!sc.mapa;
     if (a === 'day') set('#bacce7', '#735343', 0.88, '#ffe2b4', 3.35, 1.02, 0.013, 0, '#535865', '#afcfff', 0.45);
     else if (a === 'dusk') set('#aaa6da', '#603639', 0.6, '#ff9860', 3.65, 1.09, 0.017, 0, '#52262f', '#929ffa', 0.58);
     else if (a === 'dungeon') set('#637394', '#381f14', 0.28, '#000000', 0, 1.34, 0.03, 1, '#0a0d16', '#8cacf3', 0.19);
     else set('#6987b9', '#363146', 0.58, '#b0d2ff', 1.82, 1.18, 0.021, 0, '#15243e', '#8878bf', 0.38);
+    // Baróvia: sol baixo e dourado entre nuvens, sombra funda e fria, pouca luz de ambiente
+    if (town && a === 'day') set('#aabdd8', '#5a4c42', 0.72, '#ffe6c8', 4.9, 1.2, 0.013, 0, '#4a4f5a', '#a9c4ee', 0.3);
+    // entardecer: sol rasante cor de âmbar, sombra comprida e violeta, névoa rala que não tinge tudo de vermelho
+    if (town && a === 'dusk') {
+      set('#8d99cf', '#4c3a34', 0.52, '#ff9a4e', 5.2, 1.06, 0.012, 0, '#584a5c', '#8fa2f0', 0.42);
+      atm(0.28, [0.27, 0.2, 0.22], 0.4, [1.2, 0.75, 0.45]);
+      this.post.u.uDusk.value = 0.35;
+    }
+    if (town && a === 'night') set('#5f7db0', '#2b2a3a', 0.5, '#a9cbff', 1.7, 1.18, 0.018, 0, '#142036', '#7f86c4', 0.32);
 
     const dusk = a === 'dusk', day = a === 'day', indoor = a === 'dungeon';
-    this.scene.environmentIntensity = indoor ? 0.062 : day ? 0.29 : dusk ? 0.19 : 0.115;
+    this.scene.environmentIntensity = indoor ? 0.062 : day ? (town ? 0.2 : 0.29) : dusk ? 0.19 : 0.115;
     this.moon.shadow.radius = rain ? 3.1 : day ? 1.7 : 2.2;
     if (rain) {
       this.moon.intensity *= 0.52;
@@ -704,7 +802,7 @@ export class Renderer {
     cam.far = span * 2 + 24;
     cam.updateProjectionMatrix();
     this.moon.target.position.set(x, 0, z);
-    this.moon.position.set(-0.83, dusk ? 0.44 : day ? 1.28 : 0.87, 0.62)
+    this.moon.position.set(-0.83, dusk ? (town ? 0.4 : 0.44) : day ? (town ? 0.78 : 1.28) : 0.87, 0.62)
       .setLength(span + 12).add(this.moon.target.position);
     this.rim.target.position.copy(this.moon.target.position);
     this.rim.position.set(x + 16, 9, z - 14);
@@ -714,19 +812,76 @@ export class Renderer {
     this.post.u.uShafts.value = indoor ? 0 : rain ? 0.036 : dusk ? 0.13 : day ? 0.085 : 0.053;
     this.post.u.uSun.value.copy(this.moon.color);
     this.post.u.uLightDir.value.subVectors(this.moon.position,this.moon.target.position).normalize();
+    this.shadowKey = '';
   }
 
   private worldAt = 0;
   private syncWorld(sc: SceneData) {
+    if (sc.mapa) return this.syncTown(sc);
     if (this.tilesKey === sc.tiles + sc.w) return false;
+    this.leaveTown();
     this.tilesKey = sc.tiles + sc.w;
     this.buildWorld(sc);
     this.worldAt = performance.now();
     return true;
   }
 
+  private leaveTown() {
+    if (!this.town) return;
+    this.scene.remove(this.town.group);
+    this.town.dispose();
+    this.town = null;
+    this.townTiles = '';
+    this.townSeen = null;
+    this.dug.clear();
+    this.groundU.uTown.value.set(0, 0);
+    townU.uHero.value.w = 0;
+    this.camera.near = 0.3; this.camera.far = 220; this.camera.updateProjectionMatrix();
+  }
+
+  /** Mapa pronto: monta uma vez; depois só acompanha as portas e o chão pintado. */
+  private syncTown(sc: SceneData) {
+    if (this.town && this.townTiles === sc.tiles) return false;
+    const t = townOf(sc);
+    if (!t || !core?.terrain_town) return false;
+    const n = sc.w * sc.h, first = !this.town;
+    this.tilesKey = sc.id;
+    this.townTiles = sc.tiles;
+    this.worldAt = performance.now();
+    const data = numbers(5 * n);
+    for (let i = 0; i < n; i++) data[i] = sc.tiles.charCodeAt(i);
+    core.terrain_town(sc.w, t.groundH, n);
+    const kinds = data.subarray(n, 5 * n);
+    if (!first) {
+      const d = this.groundU.tTiles.value.image.data as Uint8Array;
+      for (let i = 0; i < sc.w * t.groundH; i++) for (let k = 0; k < 3; k++) d[i * 4 + k] = kinds[i * 4 + k];
+      this.groundU.tTiles.value.needsUpdate = true;
+      this.town!.setTiles(sc.tiles);
+      return true;
+    }
+    this.clearGround();
+    this.grass?.dispose(); this.grass = null; this.grassKey = '';
+    const tex = (d: Uint8Array) => { const x = new THREE.DataTexture(d, sc.w, sc.h, THREE.RGBAFormat); x.needsUpdate = true; return x; };
+    this.groundU.tTiles.value = tex(new Uint8Array(kinds));
+    this.groundU.tOverlay.value = tex(new Uint8Array(n * 4));
+    this.groundU.uMapSize.value.set(sc.w, sc.h);
+    this.groundU.uTown.value.set(t.w, t.groundH);
+    // um pouco além da borda: a mata some no escuro em vez de acabar num corte
+    const M = 46, geo = new THREE.PlaneGeometry(t.w + 2 * M, t.groundH + 2 * M);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(t.w / 2, 0, t.groundH / 2);
+    this.ground = new THREE.Mesh(geo, groundMaterial(this.groundU, this.tex, townU));
+    this.ground.receiveShadow = true;
+    this.world.add(this.ground);
+    this.town = new TownView(this.gl, this.groundU, t, sc.tiles);
+    this.scene.add(this.town.group);
+    this.focus(sc.spawn.x, sc.spawn.y, true);
+    this.town.prepare(this.target);
+    return true;
+  }
+
   private grassKey = '';
-  private buildWorld(sc: SceneData) {
+  private clearGround() {
     this.world.clear();
     if (this.ground) {
       this.ground.geometry.dispose();
@@ -740,6 +895,10 @@ export class Renderer {
     }
     this.groundU.tTiles.value.dispose();
     this.groundU.tOverlay.value.dispose();
+  }
+
+  private buildWorld(sc: SceneData) {
+    this.clearGround();
     const tiles = new Uint8Array(sc.w * sc.h * 4);
     const wallCells: [number, number][] = [];
     if (core) {
@@ -798,6 +957,7 @@ export class Renderer {
     for (const p of sc.props) {
       const b = buildProp(p, sc.ambient);
       this.propGroup.add(b.obj);
+      if (this.town) { const w = this.spot(p.x, p.y); b.obj.position.add(new THREE.Vector3(w.x - p.x - 0.5, w.y, w.z - p.y - 0.5)); }
       this.flames.push(...b.flames);
       b.lights.forEach((l, i) => { l.userData.prop = true; this.flickerLights.push({ l, base: l.intensity, seed: p.x * 7 + p.y * 13 + i }); });
     }
@@ -824,7 +984,8 @@ export class Renderer {
       let was: boolean | null = v ? v.open : null;
       if (!v) {
         const built = buildContainer(b);
-        v = { ...built, open: b.open, key };
+        v = { ...built, open: b.open, key, cell: { x: b.x, y: b.y } };
+        if (this.town) built.obj.position.copy(this.spot(b.x, b.y)).add(new THREE.Vector3(built.obj.position.x - b.x - 0.5, built.obj.position.y, built.obj.position.z - b.y - 0.5));
         this.boxGroup.add(built.obj);
         this.boxes.set(b.id, v);
         was = null;
@@ -867,7 +1028,7 @@ export class Renderer {
         this.views.set(c.id, v);
       }
       if (v.last.x !== c.x || v.last.y !== c.y) {
-        v.queue = [new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5)];
+        v.queue = [this.spot(c.x, c.y)];
         v.last = { x: c.x, y: c.y, sceneId: c.sceneId };
       }
       if (!v.queue.length && !v.strike) v.facing = c.facing;
@@ -911,7 +1072,8 @@ export class Renderer {
     const fig = buildCreature(c);
     const main = c.equipment.mainHand ? ITEMS[c.equipment.mainHand.itemId] : undefined;
     const blade = main?.type === 'weapon' ? { shape: main.look?.shape ?? 'sword', fire: main.look?.material === 'fire' } : undefined;
-    fig.root.position.set(c.x + 0.5, 0, c.y + 0.5);
+    const at = this.spot(c.x, c.y);
+    fig.root.position.copy(at);
     this.creatureGroup.add(fig.root);
     let carry: THREE.PointLight | null = null;
     if (c.kind === 'pc' || carriedLight(c)) {
@@ -933,7 +1095,7 @@ export class Renderer {
     label.append(nm, hp);
     this.labelLayer.appendChild(label);
     return {
-      id: c.id, key, fig, distance: 0, teleporting: false, updateFlash: false, pos: new THREE.Vector3(c.x + 0.5, 0, c.y + 0.5), queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
+      id: c.id, key, fig, distance: 0, teleporting: false, updateFlash: false, pos: at, queue: [], last: { x: c.x, y: c.y, sceneId: c.sceneId },
       label, hpBar: hp, carry, motion: { phase:0,weight:0,travel:0.8,lean:fig.body.rotation.x,seed:Math.random() }, facing: c.facing, lunge: 0, flash: 0, shake: 0,
       tile: { x: c.x, y: c.y }, shown: true, weapon: blade?.shape, fireBlade: !!blade?.fire, hp: c.hp, maxHp: c.maxHp,
       offHand: !!c.equipment.offHand,
@@ -959,8 +1121,10 @@ export class Renderer {
   animateMove(id: string, path: { x: number; y: number }[]) {
     const v = this.views.get(id);
     if (!v || path.length < 1) return;
-    v.queue = path.slice(1).map((p) => new THREE.Vector3(p.x + 0.5, 0, p.y + 0.5));
-    if (!v.queue.length) v.queue = [new THREE.Vector3(path[0].x + 0.5, 0, path[0].y + 0.5)];
+    // travessia longa (a cidade é enorme): a figura já aparece perto e anda só o trecho final
+    if (path.length > 60) { path = path.slice(-24); v.pos.copy(this.spot(path[0].x, path[0].y)); }
+    v.queue = path.slice(1).map((p) => this.spot(p.x, p.y));
+    if (!v.queue.length) v.queue = [this.spot(path[0].x, path[0].y)];
     const last = path[path.length - 1];
     v.last = { ...v.last, x: last.x, y: last.y };
   }
@@ -998,7 +1162,7 @@ export class Renderer {
     if (v.shown && amount>0) {
       // magia: impacto do elemento, marca no chão e (terra) arremesso (earthfx.ts); senão, faíscas do golpe
       ({ element, lifted } = this.earthfx.strike(v.id, v.fig.height, amount, crit));
-      if (!element) this.spellfx.strike(v.pos,v.fig.height,crit);
+      if (!element) this.spellfx.strike(this.fxAt(v),v.fig.height,crit);
       // crítico sem o golpe de dois cortes: segundo corte do outro lado, já no meio do movimento
       const s = this.lastSwing, a = crit && s?.target === v.id ? this.views.get(s.id) : undefined;
       if (a?.shown && !a.strike && this.fxTime.value - s!.at < 1.2) this.swipes.swing(a.pos,a.facing,a.fig.height,a.weapon,a.fireBlade,true);
@@ -1050,7 +1214,7 @@ export class Renderer {
       if (impact > 0) { this.lastSwing = { id, target: targetId, at: this.fxTime.value }; return impact; }
       // rastro em faixa calculado no Rust (swipe.ts); sem o núcleo, as partículas antigas
       if (this.swipes.swing(a.pos,a.facing,a.fig.height,a.weapon,a.fireBlade)) this.lastSwing = { id, target: targetId, at: this.fxTime.value };
-      else this.spellfx.slash(a.pos,a.facing,a.fig.height);
+      else this.spellfx.slash(this.fxAt(a),a.facing,a.fig.height);
     }
     a.lunge = 1;
     return 0;
@@ -1129,12 +1293,21 @@ export class Renderer {
   }
 
   /** Animação de conjuração: canalização no conjurador e o efeito da magia (ver spellfx.ts). */
+  /** Os efeitos nascem num chão em y = 0: num andar de cima, o grupo deles sobe junto. */
+  private fxAt(v: CreatureView) {
+    this.spellfx.group.position.y = this.earthfx.group.position.y = v.pos.y;
+    return v.pos.y ? v.pos.clone().setY(0) : v.pos;
+  }
+
   spellFx(e: Extract<GameEvent, { k: 'spell' }>): number {
-    const env = { get: (id: string) => { const v = this.views.get(id); return v ? { p: v.pos, h: v.fig.height, facing: v.facing } : null; } };
-    const own = this.earthfx.play(e, env);
-    const { face, impact } = this.spellfx.play(e, env, own);
+    const env = { get: (id: string) => { const v = this.views.get(id); return v ? { p: this.fxAt(v), h: v.fig.height, facing: v.facing } : null; } };
+    // os efeitos trabalham no mundo; na cidade, a casa da grade pode ser de um andar
+    const world = (c?: { x: number; y: number }) => { if (!c) return c; const w = this.spot(c.x, c.y); return { x: w.x - 0.5, y: w.z - 0.5 }; };
+    const seen = this.town ? { ...e, at: world(e.at), src: world(e.src), dst: world(e.dst) } : e;
+    const own = this.earthfx.play(seen, env);
+    const { face, impact } = this.spellfx.play(seen, env, own);
     // sem forma própria: o elemento do dano decide o impacto, a marca no chão e o crítico (spellhit.rs)
-    if (!own) this.earthfx.hitCast(e, env, impact);
+    if (!own) this.earthfx.hitCast(seen, env, impact);
     const c = this.views.get(e.id);
     if (!c) return impact;
     if (face && (Math.abs(face.x - c.pos.x) > 0.01 || Math.abs(face.z - c.pos.z) > 0.01)) c.facing = Math.atan2(face.x - c.pos.x, face.z - c.pos.z);
@@ -1145,7 +1318,7 @@ export class Renderer {
     c.lungeIn = 0.3;
     if (e.src && e.dst) {
       // a figura vai direto ao destino (sem andar); o estado do jogo pode chegar antes ou depois
-      const to = new THREE.Vector3(e.dst.x + 0.5, 0, e.dst.y + 0.5);
+      const to = this.spot(e.dst.x, e.dst.y);
       c.queue = [];
       c.last = { ...c.last, x: e.dst.x, y: e.dst.y };
       c.tele = { hideAt: this.fxTime.value + CHANNEL, at: this.fxTime.value + CHANNEL + 0.3, to };
@@ -1168,7 +1341,7 @@ export class Renderer {
     // números seguidos no mesmo alvo não se sobrepõem: cada um sai um pouco de lado
     const n = (this.floatCount.get(v) ?? 0) + 1;
     this.floatCount.set(v, n);
-    const p = this.project(v.pos.clone().setY(v.fig.height + 0.3));
+    const p = this.project(v.pos.clone().setY(v.pos.y + v.fig.height + 0.3));
     el.style.left = `${p.x + ((n % 3) - 1) * 22}px`;
     el.style.top = `${p.y}px`;
     this.floatLayer.appendChild(el);
@@ -1220,7 +1393,7 @@ export class Renderer {
       if (v.shown) this.swipes.trace(s.handle, s.age, v.fig.root);
       if (s.impact[1] > 0 && s.prev < s.impact[1] && s.age >= s.impact[1]) {
         const tv = this.views.get(s.target);
-        if (tv?.shown) { this.spellfx.strike(tv.pos, tv.fig.height, true); shake(0.35); tv.flash = 1; }
+        if (tv?.shown) { this.spellfx.strike(this.fxAt(tv), tv.fig.height, true); shake(0.35); tv.flash = 1; }
       }
     }
     this.swipes.update();
@@ -1260,6 +1433,7 @@ export class Renderer {
     this.warmJob = (async () => {
       try {
         syncRelief();
+        await this.town?.ready;
         if (!this.toured) await this.openShowroom();
         do { this.warmAgain = false; await this.warmPass(); } while (this.warmAgain && !this.disposed && !this.lost);
         this.toured = true;
@@ -1497,7 +1671,7 @@ export class Renderer {
     if (this.keys.has('d') || this.keys.has('arrowright')) kx += 1;
     const fv = this.followId ? this.views.get(this.followId) : null;
     if (fv) {
-      this.tTarget.set(fv.pos.x, 0, fv.pos.z);
+      this.tTarget.copy(fv.pos);
     } else if (kx || ky) this.panBy(kx * 700 * real, ky * 700 * real);
     if (this.keys.has('q')) this.tAz += real * 1.6;
     if (this.keys.has('e')) this.tAz -= real * 1.6;
@@ -1511,12 +1685,13 @@ export class Renderer {
       numbers(3);
       core.camera(this.az, this.pitch, this.dist, this.target.x, this.target.z);
       const pos = numbers(3);
-      this.camera.position.set(pos[0], pos[1], pos[2]);
+      this.camera.position.set(pos[0], pos[1] + this.target.y, pos[2]);
     } else {
       const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-      this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist, this.target.z - Math.cos(this.az) * cp * this.dist);
+      this.camera.position.set(this.target.x - Math.sin(this.az) * cp * this.dist, sp * this.dist + this.target.y, this.target.z - Math.cos(this.az) * cp * this.dist);
     }
     this.camera.lookAt(this.target);
+    if (this.town) this.townFrame(dt);
     this.camera.position.add(juice.offset);
     this.camera.updateMatrixWorld();
     this.invVP.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
@@ -1555,7 +1730,7 @@ export class Renderer {
     let tilesMoved = false;
     animateViews(this.views, dt, t);
     for (const v of this.views.values()) {
-      const x = Math.floor(v.pos.x), y = Math.floor(v.pos.z);
+      const { x, y } = this.town ? this.town.cell(v.pos) : { x: Math.floor(v.pos.x), y: Math.floor(v.pos.z) };
       if (x !== v.tile.x || y !== v.tile.y) { v.tile = { x, y }; tilesMoved = true; }
     }
     if (tilesMoved) this.onTilesMoved();
@@ -1572,7 +1747,7 @@ export class Renderer {
       }
       for (const f of fig.fires) f.rotation.z = Math.sin(t * 8) * 0.05;
       // fora da visão de quem joga: some (figura e nome)
-      const seen = !teleporting && (!this.seenIds || this.seenIds.has(v.id));
+      const seen = !teleporting && (!this.seenIds || this.seenIds.has(v.id)) && (!this.town || this.town.shows(v.tile.x, v.tile.y));
       if (seen !== v.shown) this.showFigure(v, seen);
       const { x: tx, y: ty } = v.tile;
       // O efeito acompanha a posição exibida, sem revelar criaturas ocultas.
@@ -1580,12 +1755,12 @@ export class Renderer {
         const water=this.sceneData.tiles[ty*this.sceneData.w+tx]==='w';
         v.motion.travel+=distance;
         if (water && v.motion.travel>=0.8) {
-          this.spellfx.splash(v.pos,THREE.MathUtils.clamp(fig.height*0.73,0.57,1.4));
+          this.spellfx.splash(this.fxAt(v),THREE.MathUtils.clamp(fig.height*0.73,0.57,1.4));
           v.motion.travel=0;
         } else if (!water) v.motion.travel=0.8;
       }
       // rótulo
-      const pos = this.screenPos.copy(v.pos).setY(fig.height+0.18).project(this.camera);
+      const pos = this.screenPos.copy(v.pos).setY(v.pos.y+fig.height+0.18).project(this.camera);
       const p = {x:(pos.x*0.5+0.5)*r.width,y:(0.5-pos.y*0.5)*r.height,behind:pos.z>1};
       const visible = seen && !p.behind && p.x > -50 && p.x < r.width + 50 && p.y > -30 && p.y < r.height + 30;
       v.label.style.display = visible ? 'block' : 'none';
@@ -1599,12 +1774,14 @@ export class Renderer {
     // luzes que lançam a sombra própria do relevo (escolhidas no Rust)
     this.reliefLights.length = 0;
     for (const f of this.flickerLights) this.reliefLights.push(f.l);
+    if (this.town) this.reliefLights.push(...this.town.lights);
     for (const v of this.views.values()) if (v.carry && v.shown) this.reliefLights.push(v.carry);
     updateReliefLights(this.reliefLights, this.moon, this.target);
     this.lightPool.update(this.target);
     // a sombra custa metade dos desenhos do quadro: basta refazê-la um quadro sim, outro não,
     // e nunca na masmorra, onde não há sol nem lua
     if (this.moon.intensity > 0 && this.frames % 2) this.gl.shadowMap.needsUpdate = true;
+    this.town?.flicker(t);
     this.gl.setRenderTarget(this.rt);
     this.gl.render(this.scene, this.camera);
     this.post.setFires(this.flickerLights,this.target);
@@ -1615,7 +1792,40 @@ export class Renderer {
     this.releaseWaiters();
   }
 
+  /** Cidade: alcance da câmera, névoa e sombra acompanham o que está na tela (o mapa inteiro tem 1,1 km). */
+  private townFrame(dt: number) {
+    const T = this.town!, c = this.camera, d = this.dist;
+    c.near = Math.max(0.3, d * 0.06);
+    c.far = d * 3 + 220;
+    c.updateProjectionMatrix();
+    (this.scene.fog as THREE.FogExp2).density = this.fogBase * Math.min(1, 16 / (16 + Math.max(0, d - 12)) + 0.02);
+    // sombra: um quadrado em volta do foco, em passos inteiros para não tremer
+    const span = THREE.MathUtils.clamp(d * 1.15, 20, 420), step = span / 16, x = Math.round(this.target.x / step) * step, z = Math.round(this.target.z / step) * step;
+    const key = `${x},${z},${Math.round(Math.log2(span) * 6)}`;
+    if (key !== this.shadowKey) {
+      this.shadowKey = key;
+      const cam = this.moon.shadow.camera, s = 2 ** (Math.round(Math.log2(span) * 6) / 6) * 1.06;
+      cam.left = cam.bottom = -s; cam.right = cam.top = s; cam.near = 0.5; cam.far = s * 2 + 90;
+      cam.updateProjectionMatrix();
+      this.moon.shadow.normalBias = 0.018 + s * 0.0012;
+      this.moon.target.position.set(x, 0, z);
+      this.moon.position.copy(this.moon.target.position).addScaledVector(this.post.u.uLightDir.value as THREE.Vector3, s + 45);
+      this.rim.target.position.copy(this.moon.target.position);
+      this.rim.position.set(x + 16, 9, z - 14);
+    }
+    const hero = this.views.get(this.followId ?? this.view.selectedId ?? '');
+    townU.uHero.value.set(hero?.pos.x ?? 0, (hero?.pos.y ?? 0) + 0.7, hero?.pos.z ?? 0, hero && d < 45 ? 2.6 : 0);
+    const f = hero?.pos ?? this.target;
+    townU.uFocus.value.set(f.x, f.y + 0.7, f.z, d < 42 ? 2.8 : 0);
+    const a = this.sceneData!.ambient;
+    // mestre de câmera livre: a altura do olhar acompanha o andar à mostra
+    if (!this.followId) this.tTarget.y = T.floorAt(this.tTarget.x, this.tTarget.z);
+    T.update(dt, this.target, d, this.az, c, a === 'day' ? 0.24 : a === 'dusk' ? 0.6 : 1, a === 'dungeon' ? 1.2 : 1);
+  }
+  private shadowKey = '';
+
   dispose() {
+    this.town?.dispose();
     for (const view of this.views.values()) view.fig.dispose?.();
     this.disposed = true;
     this.gl.setAnimationLoop(null);

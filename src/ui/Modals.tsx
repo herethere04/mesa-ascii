@@ -329,6 +329,7 @@ export function SceneModal() {
   return (
     <Modal title="Nova cena" onClose={close}>
       <div className="form">
+        <button className="mapa-pronto" onClick={() => { send({ t: 'dm.addMap', mapa: 'vallaki' }); close(); }}><b>Vallaki</b><span>Mapa pronto: a cidade inteira em escala real, com casas de vários andares</span></button>
         <label>Nome</label>
         <input value={name} onChange={(e) => setName(e.target.value)} />
         <div className="row2">

@@ -55,6 +55,9 @@ const UI_FALLBACK: Record<string, string> = {
   tool_select: 'gloves', tool_erase: 'crowbar',
 };
 
+/** Imagem da interface pelo id, sem provisório. */
+export const UI_ICON = (id: string): string | undefined => UI_URL[id];
+
 /** Ícone da interface pelo id (ver ICONES_INTERFACE.md). */
 export function UiIcon({ id, className }: { id: string; className?: string }) {
   const url = UI_URL[id] ?? ICON_URL[UI_FALLBACK[id] ?? ''];
