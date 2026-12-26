@@ -60,7 +60,7 @@ function Edit({ value, onSave, ...rest }: { value: string | number; onSave: (v: 
     onBlur={() => { if (text !== null && text !== String(value)) onSave(text); setText(null); }} />;
 }
 
-export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; canSee: boolean }) {
+export function Ficha({ g, c, isDm, ctrl, canSee, noHp }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; canSee: boolean; noHp: boolean }) {
   const [editStat, setEditStat] = useState(false);
   const photo = useFigurePortrait(c);
   const atks = attackOptions(c);
@@ -72,7 +72,7 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
   const feats = (c.feats ?? []).map((id) => FEAT[id]?.name ?? id);
   const gift = c.darkGift ? DARK_GIFT[c.darkGift] : undefined;
   const horror = (c.stress ?? 0) > 0 || (c.exhaustion ?? 0) > 0 || !!c.curses?.length || !!c.fearSeeds?.length || !!c.inMist || !!gift;
-  // monstro visto por quem não vê tudo (jogador ou tela de transmissão): PV e CA secreta escondidos
+  // monstro visto por quem não vê tudo (jogador ou tela de transmissão): CA secreta escondida (a vida segue `noHp`)
   const secret = !canSee && c.kind !== 'pc' && !c.ownerKey;
   const role = c.kind === 'pc' ? 'personagem de jogador' : c.hostile ? 'hostil' : 'neutro';
 
@@ -100,8 +100,8 @@ export function Ficha({ g, c, isDm, ctrl, canSee }: { g: GameState; c: Creature;
         <div className="fa-band">
           <div className="fa-big hp">
             <UiIcon id="hp" />
-            <div><b>{secret ? '?' : <>{c.hp}<small>/{c.maxHp}</small><TempHp c={c} /></>}</b><span>Pontos de vida</span>
-              <div className="fa-hpbar">{!secret && <HpFill c={c} />}</div></div>
+            <div><b>{noHp ? '?' : <>{c.hp}<small>/{c.maxHp}</small><TempHp c={c} /></>}</b><span>Pontos de vida</span>
+              <div className="fa-hpbar">{!noHp && <HpFill c={c} />}</div></div>
           </div>
           <div className="fa-big"><UiIcon id="ac" /><div><b>{secret && !c.acKnown ? '?' : armorClass(c)}</b><span>Classe de armadura</span></div></div>
           <div className="fa-big"><UiIcon id="speed" /><div><b>{(speedOf(c) * 0.3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m</b><span>Deslocamento</span></div></div>

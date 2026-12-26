@@ -44,7 +44,7 @@ export function applyCampaign(g: GameState, intent: Intent, ctx: Ctx, fx: Effect
   const decision = intent.t === 'dm.resolveDecision' ? g.decisions.find(d => d.id === intent.id) : undefined;
   const c = decision ? g.creatures[decision.victimId] : 'id' in intent ? g.creatures[intent.id] : undefined;
   const input: Record<string, unknown> = { intent, decision, owned: !!c && !!controllerKey(g, c) && ctx.playerKey === controllerKey(g, c) };
-  if (c) input.actor = { name:c.name, dead:c.dead, hp:c.hp, maxHp:c.maxHp, side:c.kind === 'pc' || !!c.ownerKey,
+  if (c) input.actor = { name:c.name, dead:c.dead, hp:c.hp, maxHp:c.maxHp, side:c.kind === 'pc' || !!c.ownerKey, pc:c.kind === 'pc',
     classes:intent.t === 'carryAspect' ? c.classes : undefined };
   if ('ids' in intent && intent.ids) {
     const actors: Record<string, unknown> = Object.create(null);

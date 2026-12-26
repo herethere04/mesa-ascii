@@ -10,6 +10,8 @@ import { LAMPS, thing } from './things';
 import { buildMeadow } from './meadow';
 import { BUSH, Forest } from './trees';
 import { setHouses } from '../dentro';
+import { fires, fireU } from '../fogo';
+import { LAMP_ARM } from './lampiao';
 
 // A cidade na cena: lotes de construções em dois níveis de detalhe, construções abertas (andar à mostra),
 // interiores montados na hora, e a tradução entre a grade do jogo (andares numa faixa à parte) e o mundo.
@@ -49,7 +51,8 @@ export class TownView {
     this.table = new THREE.DataTexture(new Float32Array(n * 4 * 4), n, 4, THREE.RGBAFormat, THREE.FloatType);
     this.table.needsUpdate = true;
     townU.tHouses.value.dispose();
-    townU.tHouses.value = this.table;
+    townU.tHouses.value = fireU.tHouses.value = this.table;
+    fireU.uInside = townU.uInside;
     const map = new Map<string, Chunk>();
     const chunk = (x: number, z: number) => {
       const i = Math.floor(x / CHUNK), j = Math.floor(z / CHUNK), k = `${i},${j}`;
@@ -61,7 +64,9 @@ export class TownView {
     for (const p of sitePieces(town)) chunk(p.x, p.z).site.push(p);
     for (const it of town.items) if (it.house < 0 && it.kind !== BUSH) {
       chunk(it.x + it.w / 2, it.y + it.h / 2).items.push(it);
-      if (LAMPS[it.kind]) this.streetLamps.push({ key: it.y * town.w + it.x, kind: it.kind, x: it.x + it.w / 2, y: 0, z: it.y + it.h / 2 });
+      // a luz do lampião sai da lanterna, não de dentro do poste
+      const arm = it.kind === 21 ? LAMP_ARM : 0, turn = it.rot * Math.PI / 2;
+      if (LAMPS[it.kind]) this.streetLamps.push({ key: it.y * town.w + it.x, kind: it.kind, x: it.x + it.w / 2 + arm * Math.cos(turn), y: 0, z: it.y + it.h / 2 - arm * Math.sin(turn) });
     }
     this.chunks = [...map.values()];
     this.lights = Array.from({ length: 10 }, () => { const l = new THREE.PointLight('#ffb35c', 0, 8, 1.4); l.userData.town = true; return l; });
@@ -78,6 +83,8 @@ export class TownView {
     o.customDepthMaterial = this.mats.depth;
     o.castShadow = o.receiveShadow = true;
     o.matrixAutoUpdate = false;
+    const f = fires(m.fires);
+    if (f) { f.matrixAutoUpdate = false; o.add(f); o.geometry.addEventListener('dispose', () => f.geometry.dispose()); }
     return o;
   }
 
@@ -89,7 +96,6 @@ export class TownView {
     m.frame();
     for (const p of c.site) p.draw(m, near);
     for (const it of c.items) if (near || !SMALL.has(it.kind)) { m.unlit = !this.lit(it.y * this.town.w + it.x); thing(m, it, it.x + it.w / 2, 0, it.y + it.h / 2, near); m.unlit = false; }
-    if (!m.n) return undefined;
     const o = this.mesh(m);
     this.group.add(o);
     c.r = Math.max(c.r, o.geometry.boundingSphere!.radius);
@@ -335,9 +341,10 @@ export class TownView {
       if (near && c.near && c.old && !made) { this.group.remove(c.near); c.near.geometry.dispose(); c.near = undefined; }
       if (c.far && c.oldFar && !near && !made) { this.group.remove(c.far); c.far.geometry.dispose(); c.far = undefined; }
       if (near && !c.near && !made) { c.near = this.buildChunk(c, true); c.old = false; made = true; this.dirty = true; }
-      if (!near && c.near && d > reach + 60) { this.group.remove(c.near); c.near.geometry.dispose(); c.near = undefined; }
-      if (!c.far && !c.near && !made && (near || Math.hypot(c.x - cam.x, c.z - cam.z) < 900)) { c.far = this.buildChunk(c, false); c.oldFar = false; made = true; this.dirty = true; }
-      const full = near && !!c.near;
+      if (!near && c.near && c.far && d > reach + 60) { this.group.remove(c.near); c.near.geometry.dispose(); c.near = undefined; }
+      if (!c.far && (!near || !c.near) && !made && (near || Math.hypot(c.x - cam.x, c.z - cam.z) < 900)) { c.far = this.buildChunk(c, false); c.oldFar = false; made = true; this.dirty = true; }
+      // sem a versão de longe pronta, a completa continua à mostra: o lote nunca some
+      const full = !!c.near && (near || !c.far);
       if (c.near) c.near.visible = full;
       if (c.far) c.far.visible = !full;
     }

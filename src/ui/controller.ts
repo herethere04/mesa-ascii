@@ -42,6 +42,16 @@ export function lampAt(g: GameState, x: number, y: number) {
   return inSight(g, x, y) ? fixtureAt(g.scenes[g.activeSceneId], x, y) : null;
 }
 
+/**
+ * A vida desta criatura fica escondida nesta tela? Regra única da interface (barra, painel, iniciativa, ficha, alvos).
+ * Transmissão (mestre): só os personagens dos jogadores mostram a vida; companheiro, invocação e PdM não.
+ * Jogador: vê a dos personagens, a das criaturas de jogador e a de quem ele comanda.
+ */
+export function hpHidden(g: GameState, c: Creature) {
+  if (c.kind === 'pc') return false;
+  return app.get().role === 'dm' ? ui.get().stream : !c.ownerKey && !controllable(g, c.id);
+}
+
 export function controllable(g: GameState, id: string) {
   const a = app.get();
   const c = g.creatures[id];
@@ -348,11 +358,13 @@ export function updateView(r: Renderer) {
   if (!g) return;
   const u = ui.get();
   const v = r.view;
-  // no modo streaming o mestre vê a tela como um jogador (sem as barras de PV dos inimigos)
+  // no modo streaming o mestre vê a tela como um jogador
   v.isDm = app.get().role === 'dm' && !u.stream;
   v.selectedId = u.selectedId;
   v.currentTurnId = currentCombatant(g)?.id ?? null;
   v.showHp = v.isDm;
+  v.hpHidden = (c) => hpHidden(g, c);
+  r.showBars(g);
   v.hover = u.hoverCell;
   v.reach = null;
   v.path = null;

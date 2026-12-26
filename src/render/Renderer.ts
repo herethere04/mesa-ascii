@@ -84,6 +84,8 @@ export interface LocalView {
   targetCell: { x: number; y: number } | null;
   hover: { x: number; y: number } | null;
   showHp: boolean;
+  /** Vida que esta tela não pode mostrar (regra única em `hpHidden`, controller.ts). */
+  hpHidden: (c: Creature) => boolean;
   /** Áreas de magia no chão (e a mira): casas e cor (ver zoneTint). */
   zones: { cells: number[]; tint: number }[];
 }
@@ -303,7 +305,7 @@ export class Renderer {
   onTilesMoved: () => void = () => {};
   private invVP = new THREE.Matrix4();
   onPointer: (p: PointerInfo, kind: 'down' | 'up' | 'move' | 'context') => void = () => {};
-  view: LocalView = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false, zones: [] };
+  view: LocalView = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false, hpHidden: () => true, zones: [] };
 
   constructor(private container: HTMLElement) {
     this.gl = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -410,7 +412,7 @@ export class Renderer {
     this.leftPans = () => true;
     this.onTilesMoved = () => {};
     this.followId = null;
-    this.view = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false, zones: [] };
+    this.view = { selectedId: null, currentTurnId: null, isDm: false, myIds: new Set(), reach: null, reachMax: 0, path: null, targetCell: null, hover: null, showHp: false, hpHidden: () => true, zones: [] };
     this.lockInput(false);
     this.drag = null;
     this.seenIds = null;
@@ -1065,15 +1067,21 @@ export class Renderer {
       v.label.classList.toggle('boss', !!c.boss);
       v.label.classList.toggle('dead', !!c.dead);
       v.label.classList.toggle('pc', c.kind === 'pc');
-      // jogadores só veem a vida de personagens de jogadores; a dos monstros fica com o mestre
-      const showBar = !c.dead && (this.view.showHp || v.inCombat) && (this.view.isDm || c.kind === 'pc' || !!c.ownerKey);
-      v.hpBar.style.display = showBar ? 'flex' : 'none';
       // vida e, no fim, a parte dourada dos PV temporários
       const [hpW, tempW] = hpParts(c.hp, c.maxHp, c.tempHp);
       (v.hpBar.children[0] as HTMLDivElement).style.width = `${hpW}%`;
       (v.hpBar.children[1] as HTMLDivElement).style.width = `${tempW}%`;
     }
     for (const [id, v] of this.views) if (!seen.has(id)) { this.removeView(v); this.views.delete(id); }
+    this.showBars(g);
+  }
+
+  /** Mostra ou esconde as barras de vida: também roda quando só a tela muda (olho do modo streaming). */
+  showBars(g: GameState) {
+    for (const [id, v] of this.views) {
+      const c = g.creatures[id], on = !!c && !c.dead && (this.view.showHp || v.inCombat) && !this.view.hpHidden(c);
+      v.hpBar.style.display = on ? 'flex' : 'none';
+    }
   }
 
   /** Acende/apaga a luz carregada conforme a fonte (raio = luz plena + penumbra, em quadrados). */
@@ -1746,24 +1754,13 @@ export class Renderer {
     (this.post.u.uEye.value as THREE.Vector3).set(eyeView?.pos.x ?? 0, eyeView?.pos.z ?? 0, eyeView ? this.eye.radius : 0);
     this.dustCenter.value.copy(this.target);
 
-    // chamas e luzes tremulando
+    // luzes tremulando (as chamas se mexem sozinhas no shader)
     if (core) {
-      const k = this.flames.length * 3;
-      const data = numbers(k + 2 * this.flickerLights.length);
-      this.flames.forEach((f, i) => { data[i*3] = f.id; });
-      this.flickerLights.forEach((f, i) => { data[k+i*2] = f.base; data[k+i*2+1] = f.seed; });
-      core.flicker(t, this.flames.length);
-      this.flames.forEach((f, i) => {
-        f.scale.set(data[i*3], data[i*3+1], data[i*3]);
-        f.rotation.y = data[i*3+2];
-      });
-      this.flickerLights.forEach((f, i) => { f.l.intensity = data[k+i*2]; });
+      const data = numbers(2 * this.flickerLights.length);
+      this.flickerLights.forEach((f, i) => { data[i*2] = f.base; data[i*2+1] = f.seed; });
+      core.flicker(t);
+      this.flickerLights.forEach((f, i) => { f.l.intensity = data[i*2]; });
     } else {
-      for (const f of this.flames) {
-        const s = 1 + Math.sin(t * 13 + f.id) * 0.12 + Math.sin(t * 23 + f.id * 3) * 0.08;
-        f.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
-        f.rotation.y = t * 2 + f.id;
-      }
       for (const fl of this.flickerLights) fl.l.intensity = fl.base * (0.82 + 0.12 * Math.sin(t * 11 + fl.seed) + 0.08 * Math.sin(t * 27 + fl.seed * 2.1));
     }
 

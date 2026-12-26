@@ -56,7 +56,7 @@ export interface UiState {
   teleAt: { x: number; y: number; cells: number[] } | null;
   /** Mestre: ver a mesa pela visão desta criatura (névoa e luz como o jogador). */
   dmVisionId: string | null;
-  /** Mestre em modo streaming: a tela fica como a dos jogadores (visão do grupo, sem PV dos inimigos). */
+  /** Mestre em modo streaming: a tela fica como a dos jogadores (visão do grupo, só com a vida dos personagens dos jogadores). */
   stream: boolean;
   /** Salto ou mira escolhida: o próximo clique no mapa escolhe a casa. `aim`: magia ou habilidade que pede um lugar. */
   /** Cidade: construção que o mestre abriu para olhar e o andar (−1 = telhado). `at`: onde estava o selecionado (se ele anda, a vista volta a segui-lo). */

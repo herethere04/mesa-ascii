@@ -14,8 +14,6 @@ const KINDS: Record<number, { name: string; bright: number; dim: number }> = {
   12: { name: 'Velas do altar', ...CANDLE }, 16: { name: 'Vela da escrivaninha', ...CANDLE }, 52: { name: 'Velas do círculo', ...CANDLE },
   5: { name: 'Vela da mesa', ...CANDLE }, 6: { name: 'Vela da mesa', ...CANDLE }, 61: { name: 'Velas da mesa', ...CANDLE },
 };
-/** Lampião e braseiro da cidade ficam na rua. */
-const STREET = { 21: 1, 63: 1 };
 const PROPS: Partial<Record<string, { name: string; bright: number; dim: number }>> = { torch: { name: 'Tocha', ...FIRE }, brazier: { name: 'Braseiro', ...FIRE } };
 
 /** As mesas só têm vela quando o sorteio da louça (things.ts) põe uma. */
@@ -40,7 +38,7 @@ function fixtures(sc: SceneData): Built | null {
   for (const it of t.items) {
     if (!hasFlame(it)) continue;
     const k = KINDS[it.kind], key = it.y * t.w + it.x;
-    if (it.kind in STREET) b.street.add(key);
+    if (it.house < 0) b.street.add(key);
     for (let y = 0; y < it.h; y++) for (let x = 0; x < it.w; x++) b.at.set(key + y * t.w + x, it);
     // a vela ilumina de um ponto só; a lareira larga, de cada casa
     if (k.bright < 20) b.shine.push({ key, x: it.x + (it.w >> 1), y: it.y + (it.h >> 1), bright: k.bright, dim: k.dim });
@@ -58,7 +56,7 @@ function has(list: number[] | undefined, key: number) {
   if (!s) sets.set(list, s = new Set(list));
   return s.has(key);
 }
-/** Fonte ao ar livre: lampião, braseiro, lanterna da porta, e tocha ou braseiro que o mestre pôs fora das casas. */
+/** Fonte ao ar livre: lampião, braseiro, vela das mesas da feira, lanterna da porta, e tocha ou braseiro que o mestre pôs fora das casas. */
 function outside(sc: SceneData, key: number) {
   const f = fixtures(sc);
   return !f || f.street.has(key) || (!f.at.has(key) && !townOf(sc)!.owner[key]);

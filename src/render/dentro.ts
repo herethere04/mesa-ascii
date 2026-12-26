@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Dentro de uma construção aberta à vista não entra a luz de fora: sol, lua, céu e lampião da rua ficam do
-// outro lado da parede, mesmo com o telhado recolhido; e a lareira da casa não clareia a rua. Vale para tudo o que usa luz: `tOwner` diz de que
+// outro lado da parede, mesmo com o telhado recolhido; e a lareira da casa não clareia a rua nem o andar de cima. Vale para tudo o que usa luz: `tOwner` diz de que
 // construção é cada quadrado do chão, e a 4ª linha de `tHouses` o quanto ela já está aberta e em que andar.
 
 const none = () => { const t = new THREE.DataTexture(new Int32Array([-1]), 1, 1, THREE.RedIntegerFormat, THREE.IntType); t.internalFormat = 'R32I'; t.needsUpdate = true; return t; };
@@ -51,7 +51,7 @@ const chunk = (name: 'lights_fragment_begin' | 'lights_fragment_maps', pairs: [s
 const on = (code: string) => `\n#ifdef INSIDE\n${code}\n#endif\n`;
 chunk('lights_fragment_begin', [
   ['IncidentLight directLight;', `IncidentLight directLight;${on('vec2 inHere = insideAt(insideWorld(INSIDE_AT));')}`],
-  ['getPointLightInfo( pointLight, geometryPosition, directLight );', `getPointLightInfo( pointLight, geometryPosition, directLight );${on('if (directLight.visible) { vec2 from = insideAt(insideWorld(pointLight.position)); if (from.x != inHere.x) directLight.color *= (1. - inHere.y) * (1. - from.y); }')}`],
+  ['getPointLightInfo( pointLight, geometryPosition, directLight );', `getPointLightInfo( pointLight, geometryPosition, directLight );${on('if (directLight.visible) { vec2 from = insideAt(insideWorld(pointLight.position)); if (from.x != inHere.x) directLight.color *= (1. - inHere.y) * (1. - from.y); else if (inHere.y > 0.) { float deck = texelFetch(tInside, ivec2(int(inHere.x), 0), 0).x - .02; if ((insideWorld(pointLight.position).y > deck) != (insideWorld(INSIDE_AT).y > deck)) directLight.color *= 0.; } }')}`],
   // a primeira é o sol (ou a lua), a única com sombra; a outra é a luz de recorte
   ['getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );${on('directLight.color *= mix(1., UNROLLED_LOOP_INDEX == 0 ? 0. : uInsideLight.y, inHere.y);')}`],
   ['#if NUM_LIGHT_PROBE_GRIDS > 0', `${on('irradiance *= mix(1., uInsideLight.x, inHere.y);')}#if NUM_LIGHT_PROBE_GRIDS > 0`],

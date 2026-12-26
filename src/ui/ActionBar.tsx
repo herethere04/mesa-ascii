@@ -17,7 +17,7 @@ import {
 } from '../game/magia';
 import type { SpellDef } from '../game/dnd/tipos';
 import type { Ability, AttackKey, Creature, GameState } from '../game/types';
-import { visibleToMe } from './controller';
+import { hpHidden, visibleToMe } from './controller';
 import { events, ui, useStore } from '../store';
 import { boardLevel, checkmateReady, checkmateWait, pieceLeap, PIECES, promoCost, promotionOf, sorceryLeft, sorceryMax, type BasicPiece, type Piece } from '../game/tabuleiro';
 import type { Renderer } from '../render/Renderer';
@@ -250,7 +250,7 @@ const Tab = ({ k, on, off, title, onClick, cls = '' }: { k: string; on?: boolean
 
 export function ActionBar({ g, c, isDm, ctrl, renderer }: { g: GameState; c: Creature; isDm: boolean; ctrl: boolean; renderer: Renderer }) {
   const [menu, setMenu] = useState<Menu | null>(null);
-  const streaming = useStore(ui, (s) => s.stream);
+  useStore(ui, (s) => s.stream); // a vida dos alvos some na hora (hpHidden)
   const [step, setStep] = useState<Step | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [special, setSpecial] = useState<BasicPiece | null>(null);
@@ -580,7 +580,7 @@ export function ActionBar({ g, c, isDm, ctrl, renderer }: { g: GameState; c: Cre
             // área a partir de você (cone, linha): o alvo só dá a direção
             const lane = check?.(t) ?? 'clear';
             const on = chosen.includes(t.id);
-            const hp = (isDm && !streaming) || t.kind === 'pc' || t.ownerKey ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''} PV` : '';
+            const hp = !hpHidden(g, t) ? `${t.hp}/${t.maxHp}${t.tempHp ? ` +${t.tempHp}` : ''} PV` : '';
             return (
               <button key={t.id} className={`ab-opt tgt ${t.hostile !== c.hostile ? 'foe' : 'ally'} ${on ? 'on' : ''}`}
                 onMouseEnter={() => renderer.focus(t.x, t.y)}

@@ -8,7 +8,7 @@ import { LIGHT_SOURCES } from '../game/vision';
 import { MAT } from './glyphs';
 import { glow, lit, radiant, wallMaterial, type Pattern } from './materials';
 import { LAYER, sharedTextures } from './textures';
-import { fireCard } from './particles';
+import { fires as fireMesh } from './fogo';
 import { bladeFire } from './chama';
 import { engrave } from './runas';
 import { reliefBoxes, reliefPlain, reliefRound } from './relief';
@@ -1274,12 +1274,8 @@ const M = {
   cloth: (c: string) => lit({ color: c, mat: MAT.cloth, pattern: 'noise', side: THREE.DoubleSide }),
 };
 
-function flame(scale = 1): THREE.Object3D {
-  // cartão com chama em shader dentro de um grupo (o Renderer estica o grupo para tremular)
-  const g = new THREE.Group();
-  g.add(fireCard(scale));
-  return g;
-}
+/** Chama de tocha (1) ou fogueira (2), com a base na origem: meia largura `w` e altura `h`. */
+const flame = (style: 1 | 2, w: number, h: number): THREE.Object3D => fireMesh([0, 0, 0, w, h, style, -1, 0])!;
 
 /** Galhos retorcidos recursivos (árvores mortas e copas). */
 function branches(g: THREE.Group, from: THREE.Vector3, dir: THREE.Vector3, len: number, r: number, depth: number, m: THREE.Material, rnd: () => number, tips: THREE.Vector3[]) {
@@ -1395,13 +1391,19 @@ export function buildProp(p: Prop, ambient: string, burning = true): Built {
       break;
     }
     case 'torch': {
-      g.add(mesh(cyl(0.032, 0.05, 1.25, 7), M.wood(), 0, 0.62, 0));
+      // sapata de pedra, haste cintada de ferro e a cesta com o feixe de estopa e breu
       const iron = COMMON.iron();
-      g.add(mesh(cyl(0.075, 0.045, 0.12, 8, true), iron, 0, 1.26, 0));
-      for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; g.add(segment(new THREE.Vector3(Math.cos(a) * 0.07, 1.31, Math.sin(a) * 0.07), new THREE.Vector3(Math.cos(a) * 0.09, 1.45, Math.sin(a) * 0.09), 0.008, 0.008, iron)); }
-      g.add(mesh(cyl(0.05, 0.05, 0.08, 8), M.cloth('#3a2a1a'), 0, 1.3, 0));
+      g.add(mesh(lathe([[0.2, 0], [0.2, 0.05], [0.17, 0.08], [0.15, 0.14], [0.07, 0.17], [0, 0.17]], 10), M.rock('#55565a'), 0, 0, 0));
+      g.add(mesh(cyl(0.036, 0.05, 1.12, 8), M.wood(), 0, 0.7, 0));
+      for (const [y, r] of [[0.2, 0.062], [0.72, 0.05], [1.19, 0.05]]) g.add(mesh(cyl(r, r, 0.045, 10), iron, 0, y, 0));
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2, c = Math.cos(a), n = Math.sin(a);
+        g.add(mesh(tube([[c * 0.045, 1.19, n * 0.045], [c * 0.1, 1.25, n * 0.1], [c * 0.105, 1.34, n * 0.105], [c * 0.13, 1.42, n * 0.13]], 0.0085, 8, 4), iron));
+      }
+      for (const [y, r] of [[1.27, 0.103], [1.37, 0.112]]) { const q = mesh(new THREE.TorusGeometry(r, 0.008, 5, 18), iron, 0, y, 0); q.rotation.x = Math.PI / 2; g.add(q); }
+      g.add(mesh(jitterGeom(new THREE.CylinderGeometry(0.085, 0.05, 0.15, 9, 2), 0.012, seed), M.cloth('#21160d'), 0, 1.29, 0));
       if (!burning) break;
-      const f = flame(1.15);
+      const f = flame(1, 0.145, 0.52);
       f.position.y = 1.33;
       g.add(f);
       flames.push(f);
@@ -1422,7 +1424,7 @@ export function buildProp(p: Prop, ambient: string, burning = true): Built {
       const coals = burning ? glow('#b8320a', MAT.fire) : M.rock('#1c1a1a');
       for (let i = 0; i < 6; i++) { const a = rnd() * 6.28, rr = rnd() * 0.18; const coal = mesh(jitterGeom(new THREE.DodecahedronGeometry(0.06, 0), 0.03, seed + i), coals, Math.cos(a) * rr, 0.62, Math.sin(a) * rr); coal.castShadow = false; g.add(coal); }
       if (!burning) { g.scale.setScalar(s); break; }
-      for (let i = 0; i < 3; i++) { const f = flame(1.7 - i * 0.3); f.position.set((i - 1) * 0.1, 0.64, (i % 2) * 0.08); g.add(f); flames.push(f); }
+      const f = flame(2, 0.27, 0.78); f.position.y = 0.62; g.add(f); flames.push(f);
       const l = new THREE.PointLight('#ff8a3a', 6.5, 9.5, 1.25);
       l.position.y = 1.1;
       g.add(l);

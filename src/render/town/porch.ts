@@ -2,18 +2,21 @@ import { eaveAt, type Look, Plane, roll, type Run } from './facade';
 import { ALONG, FACE, type Mesher, OUT, type RGB, shade, type Skin, TEX, type V3 } from './mesh';
 import type { House } from '../../rust/town';
 import { standard } from './kit';
+import { lantern } from './lampiao';
 import { LANTERN as HAS } from '../../game/luzes';
 
 // O que enfeita a porta: alpendre de duas águas, lanterna de ferro, placa pendurada e, na mansão, estandartes.
 // Tudo some junto com o telhado quando a casa abre.
 
-const IRON: Skin = { t: TEX.plain, c: [0.05, 0.05, 0.055] }, FLAME: Skin = { t: TEX.plain, c: [1, 0.55, 0.16], e: 0.5 }, GOLD: Skin = { t: TEX.plain, c: [0.5, 0.33, 0.08] };
+const IRON: Skin = { t: TEX.plain, c: [0.05, 0.05, 0.055] }, GOLD: Skin = { t: TEX.plain, c: [0.5, 0.33, 0.08] };
 const BOARDS: RGB[] = [[0.3, 0.07, 0.05], [0.06, 0.13, 0.24], [0.08, 0.17, 0.09], [0.32, 0.22, 0.08]];
 
-function lantern(m: Mesher, P: Plane, s: number, y: number, near: boolean) {
-  m.bar(P.p(s, y + 0.3, 0), P.p(s, y + 0.3, 0.24), 0.035, 0.035, IRON, false);
-  const c = P.p(s, y, 0.22); m.cyl(c[0], c[2], y, y + 0.2, 0.06, 0.08, 4, FLAME, { smooth: false }); m.cyl(c[0], c[2], y + 0.2, y + 0.3, 0.12, 0.02, 4, IRON, { smooth: false });
-  if (near) { m.cyl(c[0], c[2], y - 0.03, y, 0.075, 0.075, 4, IRON, { smooth: false }); for (const a of [-1, 1]) for (const b of [-1, 1]) m.bar([c[0] + a * 0.045, y, c[2] + b * 0.045], [c[0] + a * 0.06, y + 0.2, c[2] + b * 0.06], 0.014, 0.014, IRON, false); }
+/** Lanterna no braço de ferro da parede. */
+function wallLamp(m: Mesher, P: Plane, s: number, y: number, near: boolean) {
+  const c = P.p(s, y + 0.31, 0.25);
+  m.bar(P.p(s, y + 0.33, 0), P.p(s, y + 0.33, 0.28), 0.032, 0.032, IRON, false);
+  if (near) m.bar(P.p(s, y + 0.17, 0), P.p(s, y + 0.32, 0.17), 0.022, 0.022, IRON, false);
+  lantern(m, c[0], c[1], c[2], 0.66, near);
 }
 
 /** Placa de madeira pendurada de um braço de ferro, com o desenho do ofício. */
@@ -45,7 +48,7 @@ function banner(m: Mesher, P: Plane, s: number, y: number, near: boolean, k = 1)
 export function signpost(m: Mesher, h: House, L: Look) {
   const [ox, oz] = OUT[h.side], [ux, uz] = ALONG[h.side], x = h.x + h.door.x + 0.5 + ox * 4.2 + ux * 2.4, z = h.y + h.door.y + 0.5 + oz * 4.2 + uz * 2.4, P = new Plane(m, x, z, h.side);
   m.box(x - 0.16, -0.05, z - 0.16, x + 0.16, 0.16, z + 0.16, L.stone); m.bar([x, 0, z], [x, 2.7, z], 0.14, 0.14, L.beam, false); m.cyl(x, z, 2.7, 2.86, 0.12, 0.02, 4, L.beam, { smooth: false });
-  sign(m, h, P, 0, 1.85, shade(L.beam, 1.4)); lantern(m, P, 0, 1.5, true);
+  sign(m, h, P, 0, 1.85, shade(L.beam, 1.4)); wallLamp(m, P, 0, 1.5, true);
 }
 
 export function porch(m: Mesher, h: House, L: Look, r: Run, P: Plane, a: number, b: number, top: number, i: number, near: boolean) {
@@ -63,8 +66,8 @@ export function porch(m: Mesher, h: House, L: Look, r: Run, P: Plane, a: number,
       m.bar(e, P.p(mid, y + up, D + 0.18), 0.06, 0.12, wood, false);
     }
     m.bar(P.p(mid - w, y, D), P.p(mid + w, y, D), 0.11, 0.12, wood); m.quad(P.p(mid - w, y, D), P.p(mid + w, y, D), P.p(mid, y + up - 0.06, D), P.p(mid, y + up - 0.06, D), L.high);
-    lantern(m, P, mid + w + 0.02, y - 0.5, near);
-  } else lantern(m, P, b + 0.24, Math.min(top + 0.05, high - 0.5), near);
+    wallLamp(m, P, mid + w + 0.02, y - 0.5, near);
+  } else wallLamp(m, P, b + 0.24, Math.min(top + 0.05, high - 0.5), near);
   if (high > 2.6 && (h.kind === 'estalagem' || h.kind === 'funeraria' || (h.kind === 'casarao' || h.kind === 'geminada') && roll(h.seed, 62) < 0.4)) sign(m, h, P, mid + (mid + w + 0.75 < r.len ? w + 0.55 : -w - 0.55), 1.62, shade(wood, 1.4));
   if (h.kind === 'mansao') { for (const q of [-1, 1]) banner(m, P, mid + q * (w + 1.15), 3.9, near, 1.25); }
   m.face = face; m.eave = eave; m.soft = soft;

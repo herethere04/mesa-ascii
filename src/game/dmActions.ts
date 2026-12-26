@@ -365,7 +365,8 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
       if (!c) return fail('?');
       if (intent.amount < 0) {
         if (c.dead) return fail('Já está morto.');
-        if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: ${intent.amount} PV (${Math.max(0, c.hp + intent.amount)}/${c.maxHp}).`);
+        // o registro é público: de companheiro sai só a mudança, sem quanto resta
+        if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: ${intent.amount} PV${c.kind === 'pc' ? ` (${Math.max(0, c.hp + intent.amount)}/${c.maxHp})` : ''}.`);
         else log(s, 'secret', `${c.name}: ${intent.amount} PV (${Math.max(0, c.hp + intent.amount)}/${c.maxHp}).`, { to: 'dm' });
         damage(s, c, -intent.amount, events, false); // aplica morte/inconsciência como num golpe
         return { ok: true, events };
@@ -374,7 +375,7 @@ export function applyDm(s: GameState, intent: DmIntent): Result {
       c.hp = Math.min(c.maxHp, c.hp + intent.amount);
       if (c.hp > before) events.push({ k: 'heal', id: c.id, amount: c.hp - before });
       if (c.hp > 0) { c.conditions = c.conditions.filter((x) => x !== 'inconsciente' && x !== 'morto'); c.dead = false; delete c.deathSaves; }
-      if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`);
+      if (c.kind === 'pc' || c.ownerKey) log(s, 'system', `${c.name}: +${intent.amount} PV${c.kind === 'pc' ? ` (${c.hp}/${c.maxHp})` : ''}.`);
       else log(s, 'secret', `${c.name}: +${intent.amount} PV (${c.hp}/${c.maxHp}).`, { to: 'dm' });
       return { ok: true, events };
     }

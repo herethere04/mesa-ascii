@@ -41,6 +41,9 @@ export function interior(m: Mesher, t: Town, tiles: string, h: House, k: number,
   for (const s of stairs) if (s.low === k - 1) for (let q = 1; q <= s.run; q++) holes.add((s.by - DIR[s.dir][1] * q - l.y) * h.w + s.bx - DIR[s.dir][0] * q - l.x);
   const open = (x: number, y: number) => x >= 0 && y >= 0 && x < h.w && y < h.h && (holes.has(y * h.w + x) || at(x, y) === 'v');
 
+  /** Miolo sem cômodo (telhado baixo de um sótão em L): sem divisória nem piso de andar. */
+  const mass = (x: number, y: number) => solid(at(x, y)) && ![-1, 0, 1].some((b) => [-1, 0, 1].some((a) => own(x + a, y + b) && !solid(at(x + a, y + b))));
+
   // piso, em faixas do mesmo material
   const floorAt = (x: number, y: number) => { const f = baseAt(x, y); return church && l.kind === 'terreo' && h.kind === 'igreja' && f === STONE ? y < 10 ? CHOIR : MARBLE : f; };
   const baseAt = (x: number, y: number) => { const c = at(x, y); if (c === 'p') return STONE; if (c === 'd' || c === ' ') return DIRT; if (c === 'm') return PLANK; for (const [dx, dy] of [...DIR, [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const n = at(x + dx, y + dy); if (own(x + dx, y + dy)) { if (n === 'p') return STONE; if (n === 'm') return PLANK; if (n === 'd') return DIRT; } } return cellar || church ? STONE : PLANK; };
@@ -51,8 +54,9 @@ export function interior(m: Mesher, t: Town, tiles: string, h: House, k: number,
   };
   for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w;) {
     if (!own(x, y) || open(x, y)) { x++; continue; }
+    if (mass(x, y)) { m.quad([h.x + x, e + 0.01, h.y + y + 1], [h.x + x + 1, e + 0.01, h.y + y + 1], [h.x + x + 1, e + 0.01, h.y + y], [h.x + x, e + 0.01, h.y + y], shade(PLANK, 0.3)); x++; continue; }
     const s = floorAt(x, y), up = own(x, y - 1), dn = own(x, y + 1); let n = x + 1;
-    while (n < h.w && own(n, y) && !open(n, y) && own(n, y - 1) === up && own(n, y + 1) === dn && floorAt(n, y) === s) n++;
+    while (n < h.w && own(n, y) && !open(n, y) && !mass(n, y) && own(n, y - 1) === up && own(n, y + 1) === dn && floorAt(n, y) === s) n++;
     slab(x + (own(x - 1, y) ? 0 : 0.35), y + (up ? 0 : 0.35), n - (own(n, y) ? 0 : 0.35), y + 1 - (dn ? 0 : 0.35), e + FLOOR, s);
     x = n;
   }
@@ -106,7 +110,7 @@ export function interior(m: Mesher, t: Town, tiles: string, h: House, k: number,
 
   // divisórias
   const ring = (x: number, y: number) => own(x, y) && [-1, 0, 1].some((b) => [-1, 0, 1].some((a) => !own(x + a, y + b)));
-  const wallish = (x: number, y: number) => own(x, y) && (solid(at(x, y)) || ring(x, y));
+  const wallish = (x: number, y: number) => own(x, y) && !mass(x, y) && (solid(at(x, y)) || ring(x, y));
   const part: Skin = cellar ? ROCK : church ? inner : fine ? { t: TEX.planks, c: [1.05, 0.72, 0.52] } : inner, T = 0.11;
   const pbox = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, s: Skin, skip = '') => {
     const X0 = h.x + x0, X1 = h.x + x1, Z0 = h.y + z0, Z1 = h.y + z1, u = (v: number) => v % 64;
@@ -118,7 +122,7 @@ export function interior(m: Mesher, t: Town, tiles: string, h: House, k: number,
   };
   for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w; x++) {
     const c = at(x, y);
-    if (!own(x, y) || !solid(c) || ring(x, y)) continue;
+    if (!own(x, y) || !solid(c) || ring(x, y) || mass(x, y)) continue;
     const y1 = cellar ? 0 : ceiling(t, h, k, x, y), E = wallish(x + 1, y), W = wallish(x - 1, y), S = wallish(x, y + 1), N = wallish(x, y - 1);
     m.face = FACE.inner;
     const reach = (a: number, b: number) => (ring(a, b) ? 0.46 : 0);
@@ -174,11 +178,15 @@ export function interior(m: Mesher, t: Town, tiles: string, h: House, k: number,
   const lamps: Lamp[] = [];
   for (const it of itemsOf(t, h, k)) {
     const x = it.x - l.x, y = it.y - l.y, cx = h.x + x + it.w / 2, cz = h.y + y + it.h / 2, [ox, oy] = OUT[it.rot], bx = ox > 0 ? x - 1 : ox < 0 ? x + it.w : x, by = oy > 0 ? y - 1 : oy < 0 ? y + it.h : y;
-    const back = FLAT.has(it.kind) || !solid(at(bx, by)) ? 0 : ring(bx, by) ? 0.36 : 0.3;
+    // numa quina da casa a parede do lado também tem espessura: o móvel recua menos, para não entrar nela
+    const sx = Math.abs(oy), sy = Math.abs(ox), end = (sx ? it.w : it.h) - 1, corner = !own(bx - sx, by - sy) || !own(bx + sx * (end + 1), by + sy * (end + 1));
+    const back = FLAT.has(it.kind) || !solid(at(bx, by)) ? 0 : ring(bx, by) ? (corner ? 0.1 : 0.36) : 0.3;
     if (attic && it.kind === 41) continue;
     const on = lit(it.y * t.w + it.x);
     m.unlit = !on;
-    thing(m, it, cx, e + FLOOR, cz, true, back, ceiling(t, h, k, x, y) - l.elev);
+    const from = m.mark(), top = cellar ? 0 : ceiling(t, h, k, x, y);
+    thing(m, it, cx, e + FLOOR, cz, true, back, top - e);
+    if (!attic) m.fit(from, e + FLOOR, top - 0.02);
     m.unlit = false;
     if (on) lamps.push({ kind: it.kind, x: cx, y: e, z: cz, home: true });
   }

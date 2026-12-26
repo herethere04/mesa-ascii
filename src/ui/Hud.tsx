@@ -19,7 +19,7 @@ import { BUILTIN_MONSTER } from '../game/dnd/bestiario';
 import { crLabel } from '../game/dnd/monstros';
 import { Bestiario } from './bestiario/Bestiario';
 import { dist, isWalkableTile, tileAt } from '../game/grid';
-import { containerAt, controllable, creatureAt, lampAt, moveBudget, myCreatures, openBox, screenLight, useDoor, useLamp, visibleToMe } from './controller';
+import { containerAt, controllable, creatureAt, hpHidden, lampAt, moveBudget, myCreatures, openBox, screenLight, useDoor, useLamp, visibleToMe } from './controller';
 import { hasKey, hasTools } from '../game/moveis';
 import { LIGHT_LABEL, sensesOf, sensesText } from '../game/vision';
 import type { Renderer } from '../render/Renderer';
@@ -39,7 +39,7 @@ function StreamEye() {
   const flip = () => { remember('mesa-stream', on ? '0' : '1'); ui.set({ stream: !on }); };
   return (
     <button className={`stream-eye ${on ? 'on' : ''}`} onClick={flip}
-      title={on ? 'Modo streaming ligado: a tela mostra só o que os jogadores veem (sem PV dos inimigos). Clique para voltar à visão do mestre.' : 'Modo streaming: deixar a tela igual à dos jogadores (visão limitada, sem PV dos inimigos)'}>
+      title={on ? 'Modo streaming ligado: a tela mostra só o que os jogadores veem, e só a vida dos personagens deles. Clique para voltar à visão do mestre.' : 'Modo streaming: deixar a tela igual à dos jogadores (visão limitada, só a vida dos personagens dos jogadores)'}>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         {on ? <>
           <path d="M3 12c2.5-4 5.5-6 9-6s6.5 2 9 6c-2.5 4-5.5 6-9 6s-6.5-2-9-6z" opacity="0.35" />
@@ -602,7 +602,7 @@ export function InitiativeTable({ renderer }: { renderer: Renderer }) {
                     <td className="dim" title={tied && seen ? `Empate: Destreza ${c.abilities.dex}` : undefined}>
                       {o.roll}{m >= 0 ? `+${m}` : m}{tied && seen ? <span className="tie"> DES {c.abilities.dex}</span> : null}
                     </td>
-                    <td className="hp">{seen && (all || c.kind === 'pc' || c.ownerKey || (own && !streaming))
+                    <td className="hp">{seen && !hpHidden(g, c)
                       ? <span className="hpnum">{c.hp}/{c.maxHp}<TempHp c={c} /></span>
                       : null}
                     </td>
@@ -671,8 +671,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
   const inCombat = !!cb?.order.some((o) => o.creatureId === c.id);
   const myTurn = !!cb && currentCombatant(g)?.id === c.id;
   const pct = Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100));
-  // modo streaming: a vida de quem não é dos jogadores fica escondida, como na tela deles
-  const hideHp = !seesAll && c.kind !== 'pc' && !c.ownerKey;
+  const hideHp = hpHidden(g, c), hideAc = !seesAll && c.kind !== 'pc' && !c.ownerKey && !c.acKnown;
   const lightTip = `${LIGHT_LABEL[lv]}${lv === 1 && !senses.darkvision ? ' · desvantagem em Percepção' : ''}${lv === 0 && !senses.darkvision && !c.light ? ' · não enxerga' : ''} · ${sensesText(senses)}`;
   return (
     <div className={`hud ${myTurn ? 'myturn' : ''}`}>
@@ -693,7 +692,7 @@ export function CharPanel({ renderer }: { renderer: Renderer }) {
           </div>
         )}
         <div className="hud-chips">
-          <span title="Classe de Armadura">CA <b>{hideHp && !c.acKnown ? '?' : armorClass(c)}</b></span>
+          <span title="Classe de Armadura">CA <b>{hideAc ? '?' : armorClass(c)}</b></span>
           <span title={ctrl && !inCombat ? (budget.can ? 'clique no chão para andar' : budget.why) : 'Deslocamento'}>{ft(inCombat && myTurn && cb ? moveLeft(cb, c, g.rules) : speedOf(c))}</span>
           {inCombat && cb && (myTurn ? <>
             <span className={`eco ${cb.actionUsed && !cb.attacksLeft ? 'used' : ''}`} title="Ação: atacar, conjurar, Disparada, Esquivar...">ação{cb.attacksLeft ? ` +${cb.attacksLeft}` : ''}</span>
@@ -801,7 +800,6 @@ export function ContextMenu() {
   const cm = useStore(ui, (s) => s.contextMenu);
   const selectedId = useStore(ui, (s) => s.selectedId);
   const isDm = useIsDm();
-  const seesAll = useSeesAll();
   const box_ = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // a caixa abre onde clicou, mas nunca sai da tela: encosta na borda e, se for mais alta que a tela, rola por dentro
@@ -860,8 +858,8 @@ export function ContextMenu() {
       {t && isDm && (
         // vida no topo, sempre à vista (antes ficava no fim da lista e saía da tela)
         <div className="ctx-hp">
-          {/* modo streaming: monstro com a vida escondida (os botões de ajuste também mostrariam) */}
-          {!seesAll && t.kind !== 'pc' && !t.ownerKey ? <span className="ctx-hpv"><Glifo id="coracao" /> ?</span> : <>
+          {/* modo streaming: vida escondida (os botões de ajuste também mostrariam) */}
+          {hpHidden(g, t) ? <span className="ctx-hpv"><Glifo id="coracao" /> ?</span> : <>
             <span className="ctx-hpv"><Glifo id="coracao" /> {t.hp}/{t.maxHp}<TempHp c={t} /></span>
             {[-5, -1, 1, 5].map((n) => <button key={n} className={n < 0 ? 'minus' : 'plus'} onClick={() => send({ t: 'dm.heal', id: t.id, amount: n })}>{n > 0 ? `+${n}` : `−${-n}`}</button>)}
             <button className="plus" disabled={t.hp >= t.maxHp} onClick={() => send({ t: 'dm.heal', id: t.id, amount: t.maxHp })} title="curar tudo">cheio</button>

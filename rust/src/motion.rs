@@ -393,17 +393,9 @@ pub extern "C" fn animate_scene(count: usize, dt: f64, t: f64) {
 }
 
 #[no_mangle]
-pub extern "C" fn flicker(t: f64, flames: usize) {
+pub extern "C" fn flicker(t: f64) {
     buffer(|b| {
-        let (fire, lights) = b.split_at_mut(flames * 3);
-        for f in fire.chunks_exact_mut(3) {
-            let id = f[0];
-            let s = 1. + (t * 13. + id).sin() * 0.12 + (t * 23. + id * 3.).sin() * 0.08;
-            f[0] = 1. / s.sqrt();
-            f[1] = s;
-            f[2] = t * 2. + id;
-        }
-        for l in lights.chunks_exact_mut(2) {
+        for l in b.chunks_exact_mut(2) {
             let seed = l[1];
             l[0] *= 0.82 + 0.12 * (t * 11. + seed).sin() + 0.08 * (t * 27. + seed * 2.1).sin();
         }

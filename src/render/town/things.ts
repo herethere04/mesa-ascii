@@ -1,20 +1,22 @@
 import type { TownItem } from '../../rust/town';
 import { GLASS, roll } from './facade';
 import { barrel, CLOTHS, crate, OAK, plain, sack, standard, STRAW, SUN_GOLD, sunOn, wood } from './kit';
+import { lampPost } from './lampiao';
 import { outdoor } from './outdoor';
+import { dyed } from './pano';
 import { FACE, FLAG, type Mesher, shade, type Skin, TEX, type V3 } from './mesh';
 
 // Móveis e objetos da cidade. Cada um é montado de frente para +z, com o centro na origem;
 // `W` é a largura (de lado a lado) e `D` a profundidade, em quadrados.
 
 const DARK = wood(0.62), GREY = wood(1, [0.85, 0.82, 0.8]);
-const IRON = plain(0.05, 0.05, 0.055), BRASS = plain(0.42, 0.28, 0.09), WAX = plain(0.75, 0.68, 0.5), FLAME = plain(1, 0.62, 0.2, 1), EMBER = plain(1, 0.28, 0.05, 0.9);
+const IRON = plain(0.05, 0.05, 0.055), BRASS = plain(0.42, 0.28, 0.09), WAX = plain(0.75, 0.68, 0.5), EMBER = plain(0.8, 0.17, 0.03, 0.32), CHAR = plain(0.02, 0.016, 0.014);
 const LINEN = plain(0.36, 0.33, 0.27), ROCK: Skin = { t: TEX.stone, c: [0.8, 0.78, 0.76] }, ASHLAR: Skin = { t: TEX.ashlar, f: FLAG.fine, c: [0.95, 0.93, 0.92] }, MARBLE = plain(0.34, 0.33, 0.31), SOIL = plain(0.05, 0.035, 0.022);
 
 /** O sol dos altares reluz de leve. */
 const SUN_ALTAR = Object.fromEntries(Object.entries(SUN_GOLD).map(([k, s]) => [k, { ...s, e: k === 'line' ? 0 : 0.12 }])) as typeof SUN_GOLD;
 
-const candle = (m: Mesher, x: number, y: number, z: number, h = 0.14) => { m.cyl(x, z, y, y + h, 0.028, 0.026, 6, WAX); if (!m.unlit) m.cyl(x, z, y + h, y + h + 0.075, 0.018, 0, 5, FLAME, { top: null }); };
+const candle = (m: Mesher, x: number, y: number, z: number, h = 0.14) => { m.cyl(x, z, y, y + h, 0.028, 0.026, 6, WAX); m.bar([x, y + h, z], [x, y + h + 0.018, z], 0.006, 0.006, CHAR, false); m.fire(x, y + h + 0.004, z, 0.032, 0.1, 0); };
 const legs = (m: Mesher, x: number, z: number, h: number, s: Skin, w = 0.08) => { for (const a of [-x, x]) for (const b of [-z, z]) m.box(a - w / 2, 0, b - w / 2, a + w / 2, h, b + w / 2, s, 1, 'bt'); };
 const chair = (m: Mesher, x: number, z: number, rot: number, s = OAK) => {
   const c = Math.cos(rot), n = Math.sin(rot), q = (a: number, b: number): [number, number] => [x + a * c + b * n, z - a * n + b * c];
@@ -100,10 +102,11 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
     case 8: crate(m, -0.06, -0.06, 0, 0.3); if (r(1) < 0.55) crate(m, 0.04, -0.12, 0.62, 0.2, wood(1.1)); break;
     case 9: { // lareira: caixa de pedra, fogo e coifa
       const s = shade(ROCK, 0.95), w = 0.48; m.face = FACE.fixed;
-      m.box(-w, 0, -0.45, w, 0.12, 0.42, s); for (const a of [-w, w - 0.17]) m.box(a, 0.12, -0.45, a + 0.17, 0.95, 0.24, s); m.box(-w + 0.1, 0.12, -0.45, w - 0.1, 0.95, -0.34, plain(0.03, 0.025, 0.02));
-      m.box(-w - 0.06, 0.95, -0.46, w + 0.06, 1.07, 0.32, DARK, 0, ''); m.box(-w * 0.8, 1.07, -0.45, w * 0.8, Math.min(h, 1.75), 0.12, s);
+      m.box(-w, 0, -0.45, w, 0.12, 0.42, s); for (const a of [-w, w - 0.17]) m.box(a, 0.12, -0.45, a + 0.17, 0.95, 0.24, s); m.box(-w + 0.1, 0.12, -0.45, w - 0.1, 0.95, -0.36, s); m.box(-w + 0.1, 0.12, -0.36, w - 0.1, 0.95, -0.34, plain(0.03, 0.025, 0.02));
+      m.box(-w - 0.06, 0.95, -0.46, w + 0.06, 1.07, 0.32, DARK, 0, ''); // o peito da chaminé vai até o teto e é cortado junto com a parede em que encosta
+      m.face = back > 0 && back !== 0.3 ? (it.rot + 2) % 4 : FACE.inner; m.box(-w * 0.8, 1.06, -0.45, w * 0.8, h - 0.06, 0.12, s); m.face = FACE.fixed;
       for (const a of [-0.14, 0, 0.13]) m.bar([a - 0.12, 0.17, -0.16], [a + 0.1, 0.2, 0.08], 0.09, 0.09, wood(0.35));
-      m.blob(0, 0.17, -0.05, 0.2, 0.05, 0.14, EMBER, 8, 3); for (const [a, b, c] of [[-0.09, -0.06, 0.32], [0.07, -0.02, 0.4], [0, 0.03, 0.26]]) if (!m.unlit) m.cyl(a, b, 0.18, 0.18 + c, 0.08, 0, 6, FLAME, { top: null });
+      m.blob(0, 0.14, -0.05, 0.24, 0.06, 0.16, CHAR, 8, 3); for (let i = 0; i < 7; i++) m.blob((r(i + 20) - 0.5) * 0.38, 0.185, -0.05 + (r(i + 30) - 0.5) * 0.2, 0.035, 0.026, 0.035, EMBER, 5, 3); m.fire(0, 0.19, -0.02, 0.23, 0.58, 2);
       m.cyl(-0.3, 0, 1.07, 1.24, 0.05, 0.035, 7, plain(0.2, 0.24, 0.3)); candle(m, 0.3, 1.07, 0.1); break;
     }
     case 10: { // balcão
@@ -138,10 +141,7 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
       const R: Skin = { t: TEX.shake, c: [0.72, 0.64, 0.58] }; for (const s of [1, -1]) { const a: V3 = [-1.02, 1.75, 0.8 * s], b: V3 = [1.02, 1.75, 0.8 * s], c: V3 = [1.02, 2.4, 0], d: V3 = [-1.02, 2.4, 0]; if (s > 0) { m.quad(a, b, c, d, R); m.quad(b, a, d, c, shade(DARK, 0.6)); } else { m.quad(b, a, d, c, R); m.quad(a, b, c, d, shade(DARK, 0.6)); } }
       m.bar([-1.04, 2.41, 0], [1.04, 2.41, 0], 0.14, 0.1, DARK); break;
     }
-    case 21: { // lampião
-      m.cyl(0, 0, 0, 0.16, 0.17, 0.14, 8, ROCK); m.box(-0.06, 0.1, -0.06, 0.06, 2.2, 0.06, DARK); m.bar([0, 2.08, 0], [0.42, 2.08, 0], 0.07, 0.07, DARK); m.bar([0, 1.75, 0], [0.26, 2.06, 0], 0.05, 0.05, DARK); m.bar([0.36, 2.06, 0], [0.36, 1.96, 0], 0.02, 0.02, IRON);
-      m.cyl(0.36, 0, 1.9, 2, 0.13, 0.03, 4, IRON, { smooth: false }); m.cyl(0.36, 0, 1.66, 1.9, 0.075, 0.095, 4, { ...plain(1, 0.62, 0.24), f: FLAG.solid, e: 0.55 }, { smooth: false }); m.cyl(0.36, 0, 1.62, 1.66, 0.1, 0.1, 4, IRON, { smooth: false }); break;
-    }
+    case 21: lampPost(m, near); break;
     case 23: { // cerca da horta, com a entrada virada para a casa
       m.frame(x, y, z); const w = it.w / 2 - 0.5, d = it.h / 2 - 0.5, s = GREY, gap = Math.floor(it.w / 2) - it.w / 2 + 0.5, gz = Math.floor(it.h / 2) - it.h / 2 + 0.5;
       const line = (a: V3, b: V3, side: number) => { const L = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.round(L * (near ? 3 : 1)); for (let i = 0; i <= n; i++) { const t = i / n, px = a[0] + (b[0] - a[0]) * t, pz = a[2] + (b[2] - a[2]) * t; if (side === it.rot && Math.abs(side % 2 ? pz - gz : px - gap) < 0.46) continue; const hh = 0.62 + roll(i, seed + side) * 0.1; m.box(px - 0.05, 0, pz - 0.03, px + 0.05, hh, pz + 0.03, s); }
@@ -218,8 +218,8 @@ export function thing(m: Mesher, it: TownItem, x: number, y: number, z: number, 
     case 53: { const w = W / 2 - 0.15, d = D / 2 - 0.12; for (let i = 0; i < 14; i++) { const a = i / 14 * 6.2832, b = (i + 1) / 14 * 6.2832, p = (t: number, k: number, yy: number): V3 => [Math.sin(t) * w * k, yy, Math.cos(t) * d * k]; m.quad(p(a, 0.88, 0), p(b, 0.88, 0), p(b, 1, 0.52), p(a, 1, 0.52), OAK); m.quad(p(b, 0.88, 0.3), p(a, 0.88, 0.3), p(a, 0.9, 0.52), p(b, 0.9, 0.52), DARK); m.quad(p(a, 1, 0.52), p(b, 1, 0.52), p(b, 0.9, 0.52), p(a, 0.9, 0.52), shade(OAK, 1.1)); m.quad(p(a, 0.9, 0.42), p(b, 0.9, 0.42), [0, 0.42, 0], [0, 0.42, 0], { ...plain(0.2, 0.26, 0.26), f: FLAG.water }); m.quad(p(a, 0.985, 0.32), p(b, 0.985, 0.32), p(b, 1, 0.38), p(a, 1, 0.38), IRON); } break; }
     case 54: for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) m.box(-W / 2 + 0.1 + r(i + j * 3) * 0.1, j * 0.09, -0.36 + i * 0.23, W / 2 - 0.1 - r(i * 7 + j) * 0.1, j * 0.09 + 0.07, -0.16 + i * 0.23, wood(1.05 + r(i + j) * 0.3), 0, ''); break;
     case 56: { // varal de bandeirinhas
-      m.frame(x, y, z); const w = it.w / 2 - 0.3, d = it.h / 2 - 0.3, posts: V3[] = [[-w, 2.5, -d], [w, 2.5, -d], [w, 2.5, d], [-w, 2.5, d]]; for (const p of posts) { m.box(p[0] - 0.06, 0, p[2] - 0.06, p[0] + 0.06, 2.65, p[2] + 0.06, OAK); m.blob(p[0], 2.7, p[2], 0.09, 0.09, 0.09, BRASS, 6, 4); }
-      const rope = (a: V3, b: V3, sag: number) => { const n = near ? 14 : 7; let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q: V3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * sag, a[2] + (b[2] - a[2]) * t]; m.bar(p, q, 0.02, 0.02, plain(0.2, 0.16, 0.1), false); const s = i % 2 ? plain(0.6, 0.36, 0.035) : plain(0.66, 0.47, 0.11), h1: V3 = [p[0] + (q[0] - p[0]) * 0.8, p[1], p[2] + (q[2] - p[2]) * 0.8], tip: V3 = [(p[0] + h1[0]) / 2, p[1] - 0.26, (p[2] + h1[2]) / 2]; m.quad(tip, h1, p, p, s); m.quad(tip, p, h1, h1, s); if (near) { const l = Math.hypot(h1[0] - p[0], h1[2] - p[2]) || 1, ux = (h1[0] - p[0]) / l, uz = (h1[2] - p[2]) / l, c: V3 = [(p[0] + h1[0]) / 2, (p[1] + h1[1]) / 2 - 0.095, (p[2] + h1[2]) / 2]; for (const e of [1, -1]) sunOn(m, (u, v, o) => [c[0] + ux * u * e - uz * (0.004 + o) * e, c[1] + v, c[2] + uz * u * e + ux * (0.004 + o) * e], 0.085, 0); } p = q; } };
+      m.frame(x, y, z); const w = it.w / 2 - 0.3, d = it.h / 2 - 0.3, posts: V3[] = [[-w, 2.5, -d], [w, 2.5, -d], [w, 2.5, d], [-w, 2.5, d]]; for (const p of posts) { m.box(p[0] - 0.06, 0, p[2] - 0.06, p[0] + 0.06, 2.65, p[2] + 0.06, OAK); m.cyl(p[0], p[2], 2.62, 2.67, 0.1, 0.1, 8, IRON); m.blob(p[0], 2.735, p[2], 0.08, 0.085, 0.08, shade(BRASS, 0.7), 14, 9); }
+      const rope = (a: V3, b: V3, sag: number) => { const n = near ? 14 : 7; let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q: V3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * sag, a[2] + (b[2] - a[2]) * t]; m.bar(p, q, 0.02, 0.02, plain(0.2, 0.16, 0.1), false); const s = i % 2 ? dyed([0.5, 0.3, 0.035]) : dyed([0.55, 0.4, 0.11]), h1: V3 = [p[0] + (q[0] - p[0]) * 0.8, p[1], p[2] + (q[2] - p[2]) * 0.8], tip: V3 = [(p[0] + h1[0]) / 2, p[1] - 0.26, (p[2] + h1[2]) / 2]; m.quad(tip, h1, p, p, s); m.quad(tip, p, h1, h1, s); if (near) { const l = Math.hypot(h1[0] - p[0], h1[2] - p[2]) || 1, ux = (h1[0] - p[0]) / l, uz = (h1[2] - p[2]) / l, c: V3 = [(p[0] + h1[0]) / 2, (p[1] + h1[1]) / 2 - 0.095, (p[2] + h1[2]) / 2]; for (const e of [1, -1]) sunOn(m, (u, v, o) => [c[0] + ux * u * e - uz * (0.004 + o) * e, c[1] + v, c[2] + uz * u * e + ux * (0.004 + o) * e], 0.085, 0); } p = q; } };
       for (let i = 0; i < 4; i++) rope(posts[i], posts[(i + 1) % 4], 0.35); rope(posts[0], posts[2], 0.6); rope(posts[1], posts[3], 0.6); break;
     }
     case 57: { const s = plain(0.09, 0.055, 0.03); m.blob(0, 0.02, 0.05, it.w * 0.24, 0.035, it.h * 0.3, s, 10, 4, 0.08); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) m.blob(a * W * 0.28, 0.02, b * D * 0.24, 0.24, 0.03, 0.17, s, 7, 3, 0.1); m.blob(0, 0.08, D * 0.38, 0.15, 0.1, 0.17, shade(s, 1.2), 8, 5); m.blob(0, 0.06, D * 0.38 + 0.15, 0.07, 0.06, 0.08, plain(0.12, 0.08, 0.05), 6, 4); break; }

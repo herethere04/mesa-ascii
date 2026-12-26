@@ -120,7 +120,8 @@ const CUT = /* glsl */ `
     bool closing = vOpen.y > vOpen.x + .7;
     float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))));
     if (vInfo.y == 4. || vInfo.y == 8.) {
-      if (vWPos.y > vOpen.y + (vMore.z > 500. ? .62 : 0.) + (closing ? grain * .5 : 0.)) discard;
+      // no sótão, a beirada do telhado fica em volta do cômodo, nunca dentro dele
+      if (vWPos.y > vOpen.y + (vMore.z > 500. && insideAt(vWPos).y <= 0. ? .62 : 0.) + (closing ? grain * .5 : 0.)) discard;
       if (!closing && vInfo.y == 4. && (vMore.w > vMore.z || vMore.w > 150.)) discard;
     } else if (vInfo.y != 7. && vYo > max(vOpen.z + .01, vOpen.y)) discard;
   }`;
@@ -216,6 +217,48 @@ export function townMaterials(ground: GroundUniforms) {
             if (vInfo.y < 3.5) c *= mix(vec3(.58, .55, .5), vec3(1.), smoothstep(.1, .55, texture(tWeather, vec2(vTuv.x * .9 + rnd, vTuv.y * .07)).r));
             if (lay == 9) c = mix(vec3(dot(c, vec3(.33))), c, .5);
             if (lay == 0) c *= mix(vec3(.62, .55, .45), vec3(1.), smoothstep(.12, .5, mid + .15));
+          } else if (lay == 14) {
+            // pano (pano.ts): vTuv em metros, com a barra em v = 0; vMore.w = largura das listras
+            vec2 q = vTuv, e4 = min(q - vClip.xy, vClip.zw - q); float ed = min(e4.x, e4.y);
+            float n1 = texture(tWeather, q * .83 + rnd).r, n2 = texture(tWeather, q * 2.9 + rnd * 3.).r, n3 = texture(tWeather, q * 7.7 + rnd).g;
+            if (ed < .03 * n2 * n2 + .012 * n3 - .006) discard; // barra desfiada
+            // listras tingidas à mão: a tinta corre no fio e a borda não é reta
+            vec3 raw = vec3(.205, .175, .125) * 1.6, dye = tint;
+            if (vMore.w > .01) { float s = abs(fract(q.x / vMore.w * .5 + (n1 - .5) * .05 + (n3 - .5) * .035) - .5) * 4. - 1., aa = fwidth(q.x) / vMore.w * 2. + .06; dye = mix(raw, tint, smoothstep(-aa, aa, s)); }
+            c = dye * (.72 + .56 * n1);
+            // remendos de outro pano, com o alinhavo em volta
+            vec2 g = q * vec2(1.35, 1.6) + rnd * 9., id = floor(g), f = (fract(g) - .5 - (vec2(hh(id + 5.), hh(id + 9.)) - .5) * .4) / vec2(1.35, 1.6);
+            float turn = (hh(id + 2.) - .5) * .5; f = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * f;
+            vec2 half2 = vec2(.07 + .07 * hh(id + 3.), .06 + .06 * hh(id + 4.)), bx = abs(f) - half2; float pd = max(bx.x, bx.y) + (n3 - .5) * .012;
+            float fwq = max(fwidth(q.x), fwidth(q.y)), has = step(.8, hh(id + rnd * 31.)), patchy = has * smoothstep(.004 + fwq, -.004, pd);
+            c = mix(c, mix(raw * .85, mix(dye, raw, .35) * .7, step(.5, hh(id + 7.))) * (.55 + .5 * n2), patchy);
+            float thread = has * smoothstep(.009 + fwq, .003, abs(pd + .014)) * step(.45, fract((bx.x > bx.y ? f.y : f.x) * 34.)) * (1. - smoothstep(.004, .02, fwq));
+            c = mix(c * (1. - .45 * has * smoothstep(.022, 0., abs(pd))), raw * 1.15, thread * .8);
+            // costura entre as larguras do tecido e a bainha
+            float seam = abs(fract(q.x / .62 + rnd) - .5) * .62, line = smoothstep(.007 + fwq, .002, seam) + .7 * smoothstep(.006 + fwq, .001, abs(ed - .045));
+            c *= 1. - .42 * min(1., line);
+            // fio grosso: riscos ao longo da trama, e a trama de perto
+            float slub = texture(tWeather, vec2(q.x * 9.3, q.y * .7) + rnd).g * .5 + texture(tWeather, vec2(q.x * .7, q.y * 9.3) + rnd * 2.).g * .5;
+            vec2 th = q * 88.; float fade = 1. - smoothstep(.18, .55, max(fwidth(th.x), fwidth(th.y))), over = step(.5, fract((floor(th.x) + floor(th.y)) * .5));
+            vec2 tr = abs(fract(th) - .5); float weave = mix(tr.x, tr.y, over);
+            c *= (.62 + .76 * slub) * (1. - fade * .5 * (weave * 2. - .5) * .8);
+            // sol, chuva e lama: desbotado no alto, escorrido, mofo e barra encardida
+            float lum = dot(c, vec3(.33)), run = texture(tWeather, vec2(q.x * 1.7 + rnd, q.y * .13)).r, spot = texture(tWeather, q * .41 + rnd * 7.).r;
+            c = mix(c, vec3(lum * 1.12, lum * 1.05, lum * .9), .18 + .3 * smoothstep(.4, .75, n1));
+            c *= mix(vec3(.5, .43, .35), vec3(1.), smoothstep(.16, .5, run));
+            c = mix(c, c * vec3(.6, .56, .47), smoothstep(.42, .85, spot * .8 + n2 * .2) * .8);
+            c *= mix(vec3(.55, .47, .38), vec3(1.), smoothstep(0., .16 + .2 * n2, q.y - vClip.y));
+            // rugas miúdas
+            vec3 p1 = dFdx(-vViewPosition), p2 = dFdy(-vViewPosition); vec2 u1 = dFdx(q), u2 = dFdy(q);
+            vec3 q1 = cross(p2, N), q2 = cross(N, p1), T = q1 * u1.x + q2 * u2.x, B = q1 * u1.y + q2 * u2.y;
+            #define CREASE(o) (texture(tWeather, (q + o) * vec2(.62, .21) + rnd).r + .22 * texture(tWeather, (q + o) * vec2(.35, 1.1) + rnd).r)
+            float h0 = CREASE(vec2(0.)); vec2 dh = vec2(CREASE(vec2(.03, 0.)), CREASE(vec2(0., .03))) - h0;
+            gN2 = normalize(N - (T * dh.x + B * dh.y) * inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12)) * 1.5 + (T * (over - .5) + B * (.5 - over)) * inversesqrt(max(dot(T, T), 1e-12)) * .22 * fade);
+            gR2 = .95;
+            #if NUM_DIR_LIGHTS > 0
+            // o sol atravessa o pano: por baixo, o toldo acende na cor dele
+            gE2 += c * mix(c, vec3(1.), .25) * directionalLights[0].color * max(0., dot(-N, directionalLights[0].direction)) * .5;
+            #endif
           } else { float th = texture(tWeather, vWPos.xz * 3.1 + vWPos.y * 2.3).g; c = tint * (.62 + .4 * mid + .4 * th); }
           if ((fl & 64) != 0) {
             // mármore polido em diagonal: preto e branco na nave, claro no coro
@@ -263,7 +306,8 @@ export function townMaterials(ground: GroundUniforms) {
           gR2 = mix(gR2, min(gR2, .5), uWet * step(.2, wy) * step(vOpen.w, .5));
           c *= 1. - .22 * uWet;
           if ((fl & 8) == 0) gE2 += vTint.a * tint * 3.;
-          if ((fl & 1) != 0 && vOpen.w > .5 && abs(vYo - vOpen.x) < .25) {
+          // piso de dentro no andar à mostra; na rua, degrau e calçamento baixos (vMore.xy é 0 ali)
+          if ((fl & 1) != 0 && (vOpen.w > .5 ? abs(vYo - vOpen.x) < .25 : vYo < .3)) {
             vec4 ov = texelFetch(tOverlay, ivec2(floor(vWPos.xz) + vMore.xy), 0);
             gFl = 64. + step(.5, ov.r) * 4. + step(.5, ov.g) * 8. + step(.5, ov.b) * 16. + step(.5, ov.a) * 32.;
             gE2 += zoneGlow(ov.a, vWPos.xz, uTime);

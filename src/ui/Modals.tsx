@@ -11,7 +11,7 @@ import { crLabel } from '../game/dnd/monstros';
 import { fmtMod } from '../game/dice';
 import { dist } from '../game/grid';
 import { DEFAULT_RULES, RULE_FIELDS, getPath, setPath } from '../game/rules';
-import { controllable } from './controller';
+import { controllable, hpHidden } from './controller';
 import { boxCell, LOCK_DC } from '../game/moveis';
 import { DarItem } from './DarItem';
 import type { Container, ItemDef, ItemInstance, Rules, TileCode } from '../game/types';
@@ -68,6 +68,7 @@ export function SheetModal() {
   const isDm = dm && seesAll;
   const ctrl = controllable(g, c.id) && !hidden;
   const canSee = ctrl || isDm;
+  const noHp = hpHidden(g, c);
 
   const tabs: { id: 'inv' | 'char'; label: string }[] = [{ id: 'inv', label: 'Inventário' }, { id: 'char', label: 'Personagem' }];
   const cur = tabs.findIndex((t) => t.id === tab);
@@ -94,13 +95,13 @@ export function SheetModal() {
         </div>
         <div className="w3-top-r">
           <span className="w3-lvl">{c.stat ? 'ND' : 'Nível'}</span> <b>{c.stat ? crLabel(c.stat.cr) : c.level}</b>
-          <div className="w3-hpline">{(canSee || c.kind === 'pc' || c.ownerKey) && <HpFill c={c} />}</div>
-          <div className="small">{canSee || c.kind === 'pc' || c.ownerKey ? <>{c.hp}/{c.maxHp}<TempHp c={c} /></> : '?'} PV</div>
+          <div className="w3-hpline">{!noHp && <HpFill c={c} />}</div>
+          <div className="small">{noHp ? '?' : <>{c.hp}/{c.maxHp}<TempHp c={c} /></>} PV</div>
         </div>
       </div>
       <div className="w3-body">
-        {tab === 'inv' ? <Inventario c={c} ctrl={ctrl} canSee={canSee} isDm={isDm} rules={g.rules} /> : (
-          <Ficha g={g} c={c} isDm={isDm} ctrl={ctrl} canSee={canSee} />
+        {tab === 'inv' ? <Inventario c={c} ctrl={ctrl} canSee={canSee} noHp={noHp} isDm={isDm} rules={g.rules} /> : (
+          <Ficha g={g} c={c} isDm={isDm} ctrl={ctrl} canSee={canSee} noHp={noHp} />
         )}
       </div>
       <div className="w3-bottom">

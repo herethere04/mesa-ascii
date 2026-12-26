@@ -130,6 +130,8 @@ fn decide(input: &V, dm: bool) -> V {
             let amount = value(&i["amount"]);
             let hp = value(&c["hp"]);
             let max = value(&c["maxHp"]);
+            // o registro é público: de companheiro sai só a mudança, sem quanto resta
+            let left = |next: f64| if c["side"] == true && c["pc"] != true { String::new() } else { format!(" ({next}/{max})") };
             if amount < 0. {
                 if c["dead"] == true {
                     return fail("Já está morto.");
@@ -138,13 +140,13 @@ fn decide(input: &V, dm: bool) -> V {
                 // a vida dos monstros fica só com o mestre
                 let key = if c["side"] == true { "message" } else { "secret" };
                 let mut out = object! {damage:-amount};
-                out[key] = format!("{who}: {amount} PV ({next}/{max}).").into();
+                out[key] = format!("{who}: {amount} PV{}.", left(next)).into();
                 out
             } else {
                 let next = (hp + amount).min(max);
                 let mut out = object! {health:next,revive:next>0.};
                 let key = if c["side"] == true { "message" } else { "secret" };
-                out[key] = format!("{who}: +{amount} PV ({next}/{max}).").into();
+                out[key] = format!("{who}: +{amount} PV{}.", left(next)).into();
                 // número verde na tela
                 if next > hp {
                     out["event"] = object! {k:"heal",id:i["id"].clone(),amount:next-hp};

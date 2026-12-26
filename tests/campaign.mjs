@@ -36,6 +36,8 @@ export function checkRules(engine,instance,arena) {
     [{t:'dm.heal',id,amount:-3}],[{t:'dm.heal',id,amount:2}],[{t:'dm.heal',id:other.id,amount:-1},false],
     [{t:'dm.heal',id:other.id,amount:8}],[{t:'dm.assign',id,ownerKey:null}],
     [{t:'light',id,source:'torch'},false,pc],[{t:'dm.assign',id,ownerKey:'pc'}],
+    // companheiro (criatura de jogador): o registro não diz quanto de vida resta
+    [{t:'dm.assign',id:t.id,ownerKey:'pc'}],[{t:'dm.heal',id:t.id,amount:-1}],[{t:'dm.heal',id:t.id,amount:1}],
     [{t:'dm.endCombat'}],[{t:'dm.tarokka'}],
   ];
   function run(wasm) {

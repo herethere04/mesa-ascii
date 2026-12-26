@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { FIRE_SIZE, type FireStyle } from '../fogo';
 
 // Construtor de malhas da cidade: tudo (paredes, telhados, móveis, paliçada) vai para poucas malhas
 // grandes com um material só, em coordenadas do mundo. Cada vértice diz qual textura usa, a cor que a
 // multiplica, de que construção é e como se comporta quando ela é aberta (ver material.ts).
 
 /** Camadas de textura (material.ts carrega nesta ordem). */
-export const TEX = { plaster: 0, planks: 1, stone: 2, shake: 3, slate: 4, thatch: 5, ashlar: 6, tile: 7, floor: 8, flags: 9, mud: 11, plain: 15 } as const;
+export const TEX = { plaster: 0, planks: 1, stone: 2, shake: 3, slate: 4, thatch: 5, ashlar: 6, tile: 7, floor: 8, flags: 9, mud: 11, /** tecido (pano.ts) */ cloth: 14, plain: 15 } as const;
 
 /** O que acontece com a peça quando a construção dela está aberta. 0 a 3: parede externa daquele lado. */
 export const FACE = { roof: 4, inner: 5, door: 6, fixed: 7, trim: 8 } as const;
@@ -74,6 +75,23 @@ export class Mesher {
     this.own[n * 2] = this.house; this.own[n * 2 + 1] = this.eave * 100;
     for (let i = 0; i < 4; i++) this.cut[n * 4 + i] = this.clip[i] * 256;
     return n;
+  }
+  /** Chamas das peças, já no mundo (fogo.ts). */
+  readonly fires: number[] = [];
+  /** Chama com a base em (x, y, z): meia largura, altura, estilo (0 vela, 1 tocha, 2 fogueira) e avanço para a câmera (dentro de vidro). */
+  fire(x: number, y: number, z: number, w: number, h: number, style: FireStyle, out = 0) {
+    if (!this.unlit) this.fires.push(this.ox + x * this.cs + z * this.sn, this.oy + y, this.oz - x * this.sn + z * this.cs, w, h, style, this.house >= 0 && this.face !== FACE.fixed ? this.house : -1, out);
+  }
+  /** Onde a próxima peça começa (para `fit`). */
+  mark() { return [this.n, this.fires.length] as const; }
+  /** Abaixa o que foi montado desde `from` para caber entre `y0` e `top`: nenhum móvel atravessa o teto. */
+  fit(from: readonly [number, number], y0: number, top: number) {
+    let hi = y0;
+    for (let i = from[0]; i < this.n; i++) hi = Math.max(hi, this.pos[i * 3 + 1]);
+    if (hi <= top || top <= y0) return;
+    const k = (top - y0) / (hi - y0);
+    for (let i = from[0]; i < this.n; i++) if (this.pos[i * 3 + 1] > y0) this.pos[i * 3 + 1] = y0 + (this.pos[i * 3 + 1] - y0) * k;
+    for (let i = from[1]; i < this.fires.length; i += FIRE_SIZE) { this.fires[i + 1] = y0 + (this.fires[i + 1] - y0) * k; this.fires[i + 4] *= k; }
   }
   /** Volta ao normal: sem contorno. */
   unclip() { this.clip = OPEN; }

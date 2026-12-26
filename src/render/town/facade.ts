@@ -474,7 +474,7 @@ function chimney(m: Mesher, h: House, L: Look, x: number, y: number) {
   }
   if (!top) return;
   const cx = h.x + x + 0.5, cz = h.y + y + 0.5, s = L.stone, w = 0.32;
-  m.face = FACE.roof; m.eave = 99;
+  m.face = FACE.roof; m.eave = 200; // some inteira quando o sótão está à mostra
   m.box(cx - w, eaveAt(h, x, y) - 0.4, cz - w, cx + w, top, cz + w, s, 1);
   m.box(cx - w - 0.07, top - 0.22, cz - w - 0.07, cx + w + 0.07, top - 0.08, cz + w + 0.07, shade(s, 0.85), 1, '');
   m.box(cx - w * 0.72, top, cz - w * 0.72, cx + w * 0.72, top + 0.05, cz + w * 0.72, { t: TEX.plain, c: [0.02, 0.018, 0.016] }, 1);

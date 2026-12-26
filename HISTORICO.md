@@ -154,6 +154,8 @@ transmite o novo `GameState` → todos re-renderizam.
 - A Espada Colossal é um montante próprio com o GLB do Hyper3D. O motor exige os dois espaços vazios para empunhá-la e bloqueia outros itens de mão até guardá-la. A animação mantém as duas mãos no mesmo cabo.
 | Data | Decisão | Por quê |
 |---|---|---|
+| 2026-12-26 | No modo streaming só aparece a vida dos personagens dos jogadores, sem exceção (nem companheiros nem NPCs) | Pedido do dono; e uma regra única evita esquecer algum painel. |
+| 2026-12-26 | Pano da cidade é feito no material, sem textura nova | Fica no padrão das casas sem pesar no carregamento. |
 | 2026-12-26 | Arma +1 usa o modelo da comum com runas gravadas pelo material, sem arquivo próprio | Pedido do dono: é a mesma espada que ficou mágica; e não pesa no carregamento. |
 | 2026-12-26 | Escudo +1 e Língua Flamejante ficam diferentes do ícone (sem a águia; sem a caveira e a fita) | O dono preferiu os modelos assim. |
 | 2026-12-26 | Dentro de casa não há sol, só uma penumbra e as luzes do cômodo, mesmo com a casa aberta para ver por dentro | O jogador vê através da parede, mas a luz não atravessa. |
@@ -167,7 +169,7 @@ transmite o novo `GameState` → todos re-renderizam.
 | 2026-12-20 | Com combate em andamento, quem ataca ou é alvo de magia hostil fora da iniciativa rola e entra | Pedido do dono (o atacado entra); quem ataca de fora também entra para não atacar livre. Rust: `joins_combat`. |
 | 2026-12-20 | Salvaguardas contra a morte para quem cai a 0 PV (PJs; NPCs só se "NPC morre com 0 PV" estiver desligado, e ela vem ligada) | Livro do Jogador: rolagem automática no começo do turno, dano caído conta falha, dano maciço mata. Rust: `death_save`, `death_hit`. |
 | 2026-12-20 | Magia de ataque que erra não gasta o espaço (nem o uso grátis); a ação é gasta | Pedido do dono. Magias de resistência gastam como antes. Rust: `slot_spent`. |
-| 2026-12-20 | Modo streaming do mestre (olho na barra de cima) | Pedido do dono: a tela fica como a dos jogadores (visão somada do grupo, sem vida dos inimigos nem rolagens secretas); os controles do mestre continuam. |
+| 2026-12-20 | Modo streaming do mestre (olho na barra de cima) | Pedido do dono: a tela fica como a dos jogadores (visão somada do grupo, só com a vida dos personagens dos jogadores e sem rolagens secretas); os controles do mestre continuam. |
 | 2026-12-18 | CA dos monstros secreta para os jogadores até o primeiro ataque que a alcança (escudo com "?" que quebra) | Pedido do dono. Vale por criatura (`acKnown`): todo monstro novo começa secreto. O mestre sempre vê o número. Quem decide é o Rust (`ac_secret`). |
 | 2026-12-18 | Jogadores só veem a vida de personagens de jogadores | Pedido do dono. Barras no mapa, iniciativa, lista de alvos e ajustes de PV do mestre (registro secreto) escondem a vida dos monstros. |
 | 2026-12-18 | Clique fora da janela de Ações/Magias só fecha a janela | Antes o clique chegava ao tabuleiro e o personagem andava. |
@@ -308,6 +310,19 @@ transmite o novo `GameState` → todos re-renderizam.
 - **Saída do Rust com tamanho próprio usa `reply()`** — quem grava na área de troca sem o JS ter reservado antes não pode supor o tamanho: um estouro derruba o núcleo inteiro.
 
 ## Diário
+
+### 2026-12-26: fogo novo, andares sem vazamento, feira refeita e vida só dos jogadores no streaming
+- **Fogo:** uma chama só em shader (`src/render/fogo.ts`) para tocha, braseiro, lareira, vela e lanterna, com línguas que sobem, fagulhas e clarão.
+  A cidade ainda usava cones parados. Muitas chamas saem numa chamada de desenho. Velas das mesas da feira apagam de dia, como os lampiões.
+- **Postes e lanternas:** `src/render/town/lampiao.ts` (sapata de pedra, madeira cintada, braço de voluta, lanterna de vidro); a luz sai da lanterna.
+  A tocha da masmorra ganhou base de pedra e cesta de ferro.
+- **Andares:** chaminé e telhado não aparecem mais dentro do sótão; o peito da chaminé é cortado junto com a parede; a luz da lareira não passa para o
+  andar de cima. Todo móvel cabe no seu andar (`Mesher.fit`) e não entra na parede: conferidos por código os 3.772 da cidade.
+- **Feira:** pano de verdade (`src/render/town/pano.ts` e a camada 14 de `material.ts`): trama, listras tingidas à mão, costura, remendo, mancha, barra
+  desfiada e sol atravessando. Bancas com toldo, tábua ou palha, tendas redondas e carroções refeitos (`src/render/town/feira.ts`).
+- **Modo streaming:** só a vida dos personagens dos jogadores aparece. Uma regra única (`hpHidden` em `src/ui/controller.ts`) vale para barras, iniciativa,
+  ficha, inventário, menus e registro.
+- **Correções:** a área da casa do burgomestre sumia ao afastar a câmera; a grade não aparecia na pedra alta da entrada da catedral.
 
 ### 2026-12-26: exploração de Vallaki, luz de dentro das casas e todos os ícones
 - **Nova campanha** pergunta em que mapa começar; Vallaki entra na lista.

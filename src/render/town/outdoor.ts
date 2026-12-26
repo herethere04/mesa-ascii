@@ -1,92 +1,15 @@
 import { roll } from './facade';
 import { FACE, FLAG, type Mesher, type RGB, shade, type Skin, TEX, type V3 } from './mesh';
+import { basket, GOODS, pot, stall, tent, wagon, WICKER } from './feira';
+import { dyed, LINEN, sheet } from './pano';
 import { templarSun } from '../sol';
 import { barrel, CLOTHS, crate, OAK, plain, sack, STRAW, wood } from './kit';
 
 // O que enche a rua, a feira e os quintais. Tudo montado de frente para +z, centro na origem,
 // `W` × `D` quadrados; `near` traz mercadoria, palha solta e o que só se vê de perto.
 
-const DARK = wood(0.62), GREY = wood(1, [0.85, 0.82, 0.8]), WICKER: Skin = { t: TEX.thatch, c: [0.95, 0.7, 0.4] }, ROPE = plain(0.24, 0.18, 0.1), IRON = plain(0.05, 0.05, 0.055), SOIL = plain(0.05, 0.035, 0.022), BED: Skin = { t: TEX.mud, c: [0.62, 0.52, 0.42] };
-const ROCK: Skin = { t: TEX.stone, c: [0.7, 0.7, 0.68] }, CANVAS: RGB = [0.36, 0.31, 0.22], CLAY = plain(0.32, 0.14, 0.07), LEAF = plain(0.07, 0.14, 0.035);
-const lit = (c: RGB, k: number): Skin => plain(c[0] * k, c[1] * k, c[2] * k);
-
-/** Pano solto: grade de pontos com as duas faces e sombra nas dobras. */
-function cloth(m: Mesher, nu: number, nv: number, at: (u: number, v: number) => V3, skin: (i: number, j: number) => Skin) {
-  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
-    const a = at(i / nu, j / nv), b = at((i + 1) / nu, j / nv), c = at((i + 1) / nu, (j + 1) / nv), d = at(i / nu, (j + 1) / nv), s = skin(i, j);
-    m.quad(a, b, c, d, s); m.quad(b, a, d, c, shade(s, 0.55));
-  }
-}
-/** Tinta de tecido gasta de sol e chuva. */
-const faded = (c: RGB): RGB => { const g = (c[0] + c[1] + c[2]) / 3; return [c[0] * 0.72 + g * 0.3 + 0.012, c[1] * 0.72 + g * 0.3 + 0.01, c[2] * 0.72 + g * 0.3]; };
-/** Toldo listrado, cedendo entre os paus, com a barra recortada. */
-function awning(m: Mesher, x0: number, x1: number, zf: number, yf: number, zb: number, yb: number, c: RGB, seed: number, near: boolean) {
-  const n = near ? 14 : 7, L = x1 - x0, pale: RGB = [CANVAS[0] * 1.1, CANVAS[1] * 1.1, CANVAS[2] * 1.05], strip = (i: number) => (Math.floor(i / n * 7) % 2 ? lit(pale, 0.72 + roll(seed, i) * 0.1) : lit(faded(c), 1.05 + roll(seed, i) * 0.14));
-  const y = (u: number, v: number) => yf + (yb - yf) * v - 0.13 * Math.sin(u * Math.PI) * Math.sin(v * Math.PI) - (near ? 0.022 * Math.sin(u * 23 + v * 5 + seed) : 0);
-  cloth(m, n, near ? 5 : 2, (u, v) => [x0 + L * u, y(u, v), zf + (zb - zf) * v], (i) => strip(i));
-  cloth(m, n, 1, (u, v) => [x0 + L * u, y(u, 0) - (1 - v) * (0.13 + 0.06 * Math.abs(Math.sin(u * 7 * Math.PI))), zf + 0.02 + (1 - v) * 0.03 * Math.sin(u * 19 + seed)], (i) => shade(strip(i), 0.85));
-}
-export const basket = (m: Mesher, x: number, z: number, y: number, r: number, h: number, fill?: Skin, seed = 0) => {
-  m.cyl(x, z, y, y + h, r * 0.78, r, 10, WICKER, { top: SOIL }); m.cyl(x, z, y + h - 0.03, y + h + 0.03, r * 1.07, r * 1.07, 10, shade(WICKER, 0.7), { top: null });
-  if (fill) heap(m, x, z, y + h - 0.02, r * 0.8, fill, seed);
-};
-/** Montinho de frutas, raízes, pães. */
-function heap(m: Mesher, x: number, z: number, y: number, r: number, s: Skin, seed: number, q = 0.055) {
-  for (let i = 0; i < 7; i++) { const a = i * 2.4 + seed, d = i ? r * Math.sqrt(i / 7) * 0.95 : 0, k = roll(seed, i); m.blob(x + Math.sin(a) * d, y + q * 0.6 + (1 - d / r) * q * 1.2, z + Math.cos(a) * d, q * (0.85 + k * 0.4), q * (0.8 + k * 0.3), q * (0.85 + k * 0.35), shade(s, 0.7 + k * 0.6), 5, 3); }
-}
-const pot = (m: Mesher, x: number, z: number, y: number, r: number, h: number, s: Skin) => {
-  m.cyl(x, z, y, y + h * 0.45, r * 0.6, r, 10, s, { top: null }); m.cyl(x, z, y + h * 0.45, y + h * 0.82, r, r * 0.5, 10, s, { top: null }); m.cyl(x, z, y + h * 0.82, y + h, r * 0.5, r * 0.68, 10, shade(s, 0.85), { top: plain(0.015, 0.01, 0.01) });
-};
-const GOODS = [plain(0.42, 0.06, 0.035), plain(0.45, 0.26, 0.05), plain(0.11, 0.2, 0.05), plain(0.4, 0.17, 0.04), plain(0.2, 0.05, 0.11), plain(0.3, 0.25, 0.14)];
-
-/** Mercadoria da banca sobre o tampo (altura `y`), por ofício. */
-function wares(m: Mesher, w: number, d: number, y: number, seed: number, trade: number) {
-  const r = (n: number) => roll(seed, n), n = 5;
-  for (let i = 0; i < n; i++) {
-    const x = -w + 0.2 + i * (2 * w - 0.4) / (n - 1), z = d - 0.32;
-    if (trade === 0) { // verdura e fruta em caixas inclinadas
-      m.box(x - 0.15, y, z - 0.26, x + 0.15, y + 0.07, z + 0.2, wood(0.85), 0); heap(m, x, z + 0.05, y + 0.06, 0.13, GOODS[Math.floor(r(i) * 5)], seed + i); heap(m, x, z - 0.17, y + 0.06, 0.11, GOODS[Math.floor(r(i + 9) * 5)], seed + i + 3);
-    } else if (trade === 1) { // pão e queijo
-      if (i % 2) { m.cyl(x, z, y, y + 0.1, 0.15, 0.15, 12, plain(0.44, 0.31, 0.1)); m.cyl(x + 0.02, z - 0.03, y + 0.1, y + 0.18, 0.11, 0.11, 12, plain(0.46, 0.36, 0.16)); } else for (let k = 0; k < 4; k++) m.blob(x + (k % 2 - 0.5) * 0.14, y + 0.05 + (k > 1 ? 0.07 : 0), z + (k > 1 ? 0 : 0.06), 0.1, 0.055, 0.065, shade(plain(0.31, 0.16, 0.06), 0.8 + r(k + i) * 0.5), 7, 4);
-    } else if (trade === 2) { // peixe sobre palha
-      m.box(x - 0.17, y, z - 0.24, x + 0.17, y + 0.05, z + 0.2, { ...STRAW, c: [0.8, 0.75, 0.6] }, 2); for (let k = 0; k < 4; k++) { const a = x - 0.11 + k * 0.075; m.blob(a, y + 0.075, z - 0.02 + r(k) * 0.05, 0.032, 0.03, 0.15, plain(0.17, 0.2, 0.22), 6, 4); m.quad([a - 0.045, y + 0.08, z - 0.21], [a, y + 0.08, z - 0.14], [a + 0.045, y + 0.08, z - 0.21], [a, y + 0.08, z - 0.19], plain(0.13, 0.15, 0.17)); }
-    } else if (trade === 3) { // rolos de tecido
-      for (let k = 0; k < 3; k++) { const c = CLOTHS[Math.floor(r(i * 3 + k) * 5)]; m.bar([x + (k - 1) * 0.1, y + 0.055 + (k === 1 ? 0.09 : 0), z - 0.3], [x + (k - 1) * 0.1, y + 0.055 + (k === 1 ? 0.09 : 0), z + 0.24], 0.1, 0.1, lit(c, 1.6)); }
-    } else if (trade === 4) { // louça de barro
-      pot(m, x, z + 0.06, y, 0.09, 0.2 + r(i) * 0.08, shade(CLAY, 0.7 + r(i + 4) * 0.7)); pot(m, x + 0.1, z - 0.2, y, 0.12, 0.32, shade(CLAY, 0.6 + r(i + 7) * 0.6));
-    } else if (trade === 5) { // carne: presuntos e linguiças penduradas
-      m.blob(x, y + 0.06, z, 0.12, 0.06, 0.09, plain(0.28, 0.06, 0.045), 7, 4); m.bar([x, 1.42, z + 0.1], [x, 1.2, z + 0.1], 0.015, 0.015, ROPE, false); m.blob(x, 1.06, z + 0.1, 0.08, 0.15, 0.07, plain(0.25, 0.09, 0.05), 7, 5);
-    } else { // ervas penduradas e potes
-      m.bar([x, 1.42, z + 0.12], [x, 1.32, z + 0.12], 0.012, 0.012, ROPE, false); m.blob(x, 1.2, z + 0.12, 0.07, 0.14, 0.07, shade(i % 2 ? LEAF : plain(0.2, 0.13, 0.2), 1.2), 6, 4, 0.2); m.cyl(x, z, y, y + 0.15, 0.06, 0.055, 8, plain(0.1, 0.17, 0.15)); m.cyl(x, z, y + 0.15, y + 0.18, 0.045, 0.045, 7, wood(0.8)); basket(m, x + 0.02, z - 0.24, y, 0.11, 0.09, LEAF, seed + i);
-    }
-  }
-}
-
-/** Banca da feira. */
-export function stall(m: Mesher, W: number, D: number, seed: number, near: boolean) {
-  const r = (n: number) => roll(seed, n), c = CLOTHS[Math.floor(r(1) * 5)], w = W / 2 - 0.1, d = D / 2 - 0.1, trade = Math.floor(r(2) * 7), tall = 1.72 + r(3) * 0.16;
-  for (const a of [-w, w]) { m.bar([a, 0, d - 0.03], [a + (r(4) - 0.5) * 0.06, 1.42, d - 0.02], 0.075, 0.075, OAK); m.bar([a, 0, -d], [a + (r(5) - 0.5) * 0.06, tall, -d], 0.08, 0.08, OAK); m.bar([a, 1.35, d], [a, tall - 0.08, -d], 0.05, 0.05, DARK, false); }
-  m.bar([-w - 0.12, 1.37, d], [w + 0.12, 1.37, d], 0.055, 0.055, DARK); m.bar([-w - 0.12, tall - 0.05, -d], [w + 0.12, tall - 0.05, -d], 0.055, 0.055, DARK);
-  for (let i = 0; i < 4; i++) m.box(-w, 0.52 + r(i + 20) * 0.012, d - 0.78 + i * 0.19, w, 0.575, d - 0.6 + i * 0.19, shade(OAK, 0.85 + r(i) * 0.4), 0, '');
-  if (near) for (let i = 0; i < 9; i++) { const a = -w + i * 2 * w / 9; m.box(a + 0.01, 0.05 + r(i) * 0.04, d - 0.05, a + 2 * w / 9 - 0.01, 0.52, d - 0.01, shade(wood(0.8), 0.7 + r(i + 5) * 0.5), 1); } else m.box(-w, 0.05, d - 0.05, w, 0.52, d - 0.01, wood(0.8), 1);
-  awning(m, -w - 0.16, w + 0.16, d + 0.3, 1.45, -d - 0.12, tall + 0.09, c, seed, near);
-  if (!near) return;
-  wares(m, w, d, 0.578, seed, trade);
-  // fundo: estoque do feirante
-  if (r(6) < 0.6) crate(m, -w + 0.3, -d + 0.35, 0, 0.23); else sack(m, -w + 0.3, -d + 0.32, 0.2);
-  if (r(7) < 0.6) basket(m, 0.1, -d + 0.35, 0, 0.2, 0.26, GOODS[Math.floor(r(8) * 6)], seed); if (r(9) < 0.5) barrel(m, w - 0.28, -d + 0.32, 0, 0.2, 0.52);
-  // lampião pendurado no toldo
-  if (r(10) < 0.4) { m.bar([w - 0.1, 1.4, d + 0.05], [w - 0.1, 1.3, d + 0.05], 0.012, 0.012, IRON, false); m.cyl(w - 0.1, d + 0.05, 1.14, 1.28, 0.05, 0.06, 6, { ...plain(1, 0.62, 0.24), f: FLAG.solid, e: 0.45 }); m.cyl(w - 0.1, d + 0.05, 1.28, 1.34, 0.08, 0.02, 6, IRON); }
-}
-
-/** Chama em gomos (o brilho sai do vértice). */
-const fire = (m: Mesher, y: number, r: number, h: number, seed: number) => {
-  if (m.unlit) { m.blob(0, y, 0, r * 0.75, 0.05, r * 0.75, plain(0.035, 0.03, 0.028), 8, 3); return; }
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.4 + seed, d = i ? r * (0.3 + 0.5 * roll(seed, i + 9)) : 0, k = i ? 0.35 + roll(seed, i) * 0.5 : 1, x = Math.sin(a) * d, z = Math.cos(a) * d, q = r * (i ? 0.2 : 0.3);
-    m.cyl(x, z, y - 0.03, y + h * 0.3 * k, q * 0.6, q, 5, plain(1, 0.2, 0.03, 0.55), { top: null }); m.cyl(x, z, y + h * 0.3 * k, y + h * k, q, 0, 5, plain(1, 0.45, 0.1, 0.7), { top: null });
-  }
-};
+const DARK = wood(0.62), GREY = wood(1, [0.85, 0.82, 0.8]), ROPE = plain(0.24, 0.18, 0.1), IRON = plain(0.05, 0.05, 0.055), EMBER = plain(0.8, 0.17, 0.03, 0.32), CHAR = plain(0.02, 0.016, 0.014), BED: Skin = { t: TEX.mud, c: [0.62, 0.52, 0.42] };
+const ROCK: Skin = { t: TEX.stone, c: [0.7, 0.7, 0.68] }, CLAY = plain(0.32, 0.14, 0.07), LEAF = plain(0.07, 0.14, 0.035);
 
 export function outdoor(m: Mesher, kind: number, W: number, D: number, seed: number, near: boolean, box: { w: number; h: number }): boolean {
   const r = (n: number) => roll(seed, n);
@@ -94,9 +17,10 @@ export function outdoor(m: Mesher, kind: number, W: number, D: number, seed: num
     case 22: stall(m, W, D, seed, near); return true;
     case 63: { // braseiro: três pés de ferro, bacia e lenha acesa
       for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.4; m.bar([Math.sin(a) * 0.32, 0, Math.cos(a) * 0.32], [Math.sin(a) * 0.2, 0.62, Math.cos(a) * 0.2], 0.05, 0.05, IRON); }
-      m.cyl(0, 0, 0.5, 0.74, 0.16, 0.36, 12, IRON, { top: plain(0.9, 0.2, 0.03, 0.5) }); m.cyl(0, 0, 0.73, 0.78, 0.38, 0.38, 12, shade(IRON, 1.6), { top: null });
+      m.cyl(0, 0, 0.5, 0.74, 0.16, 0.36, 12, IRON, { top: CHAR }); m.cyl(0, 0, 0.73, 0.78, 0.38, 0.38, 12, shade(IRON, 1.6), { top: null });
+      for (let i = 0; i < 14; i++) { const a = i * 2.4, d = 0.3 * Math.sqrt((i + 0.5) / 14); m.blob(Math.sin(a) * d, 0.755, Math.cos(a) * d, 0.055, 0.04, 0.05, r(i + 40) < 0.6 ? EMBER : CHAR, 5, 3, 0.12); }
       for (let i = 0; i < 4; i++) { const a = i * 1.57 + r(i); m.bar([Math.sin(a) * 0.28, 0.76, Math.cos(a) * 0.28], [-Math.sin(a) * 0.08, 0.98, -Math.cos(a) * 0.08], 0.08, 0.08, wood(0.35)); }
-      fire(m, 0.76, 0.3, 0.62, seed); return true;
+      m.fire(0, 0.77, 0, 0.32, 0.86, 2); return true;
     }
     case 64: for (const [x, z, q, h, i] of [[-0.2, 0.08, 0.24, 0.3, 0], [0.24, 0.16, 0.19, 0.2, 1], [0.12, -0.24, 0.21, 0.36, 2]]) if (i < 2 || r(1) < 0.7) basket(m, x, z, 0, q, h, near ? [...GOODS, WICKER][Math.floor(r(i + 3) * 7)] : undefined, seed + i); return true;
     case 65: { // pilha de barris e caixas
@@ -105,7 +29,7 @@ export function outdoor(m: Mesher, kind: number, W: number, D: number, seed: num
     case 67: { // varal de roupa
       const w = W / 2 - 0.12; for (const a of [-w, w]) { m.bar([a, 0, 0], [a * 1.03, 1.62, 0], 0.08, 0.08, OAK); m.bar([a * 1.03, 1.5, -0.2], [a * 1.03, 1.52, 0.2], 0.05, 0.05, OAK); }
       const y = (x: number) => 1.5 - 0.16 * Math.cos(x / w * 1.57); for (let i = 0; i < 6; i++) { const a = -w + i * w / 3, b = a + w / 3; m.bar([a, y(a), 0], [b, y(b), 0], 0.018, 0.018, ROPE, false); }
-      for (let i = 0; i < 4; i++) { const x = -w + 0.22 + i * (2 * w - 0.3) / 4, l = 0.42 + r(i) * 0.12, h = 0.55 + r(i + 5) * 0.4, c = r(i + 9) < 0.45 ? CANVAS : CLOTHS[Math.floor(r(i + 12) * 5)], s = lit(c, r(i + 9) < 0.45 ? 1.25 : 1.7); cloth(m, near ? 5 : 2, near ? 4 : 1, (u, v) => { const px = x + l * u; return [px, y(px) - h * (1 - v), Math.sin(u * 7 + i * 2) * 0.05 * (1 - v) + 0.06 * (1 - v)]; }, () => s); } return true;
+      for (let i = 0; i < 4; i++) { const x = -w + 0.22 + i * (2 * w - 0.3) / 4, l = 0.42 + r(i) * 0.12, h = 0.55 + r(i + 5) * 0.4, s = dyed(r(i + 9) < 0.45 ? LINEN : CLOTHS[Math.floor(r(i + 12) * 5)], r(i + 9) < 0.45 ? 1.2 : 1.5); sheet(m, near ? 9 : 2, near ? 5 : 1, (u, v) => { const px = x + l * u, k = 1 - v; return [px, y(px) - h * k, Math.sin(u * 15 + i * 2) * 0.03 * k + Math.sin(u * 5 + i) * 0.04 * k + 0.05 * k]; }, s); } return true;
     }
     case 68: { // galinheiro
       const w = W / 2 - 0.14; m.box(-w, 0.25, -0.34, w, 0.95, 0.3, wood(0.95), 1, ''); for (const a of [-w + 0.05, w - 0.05]) for (const b of [-0.3, 0.26]) m.bar([a, 0, b], [a, 0.26, b], 0.08, 0.08, DARK); m.box(-0.62, 0.36, 0.3, -0.3, 0.72, 0.32, plain(0.012, 0.01, 0.01), 0); m.bar([-0.46, 0.33, 0.32], [-0.46, 0.02, 0.48], 0.24, 0.03, GREY); for (let i = 0; i < 5; i++) m.box(0.02 + i * 0.14, 0.4, 0.3, 0.05 + i * 0.14, 0.85, 0.33, DARK, 1);
@@ -117,22 +41,8 @@ export function outdoor(m: Mesher, kind: number, W: number, D: number, seed: num
       const s = { ...STRAW, c: [1.05, 0.9, 0.55] as RGB }, h = 1.7 + r(1) * 0.5; m.blob(0, 0.42, 0, 0.92, 0.66, 0.88, s, 12, 6, 0.05); m.blob(0.05, h * 0.5, -0.03, 0.72, h * 0.42, 0.7, s, 11, 6, 0.06); m.blob(0, h * 0.78, 0, 0.42, 0.42, 0.42, shade(s, 0.9), 9, 5, 0.07); m.bar([0, h, 0], [0.04, h + 0.4, 0], 0.06, 0.06, DARK);
       if (near) { for (let i = 0; i < 16; i++) { const a = i * 0.41 * 2.4, d = 0.85 + r(i) * 0.14; m.bar([Math.sin(a) * d, 0.03, Math.cos(a) * d], [Math.sin(a + 0.25) * (d + 0.14), 0.02, Math.cos(a + 0.25) * (d + 0.14)], 0.03, 0.02, STRAW, false); } m.bar([0.75, 0.05, 0.6], [0.45, 1.5, 0.35], 0.035, 0.035, OAK); for (const e of [-0.09, 0, 0.09]) m.bar([0.45 + e, 1.48, 0.35], [0.4 + e, 1.78, 0.3], 0.018, 0.018, IRON); } return true;
     }
-    case 72: { // tenda de feirante: pano cedendo do mastro
-      const w = W / 2 - 0.1, c = CLOTHS[Math.floor(r(1) * 5)], n = near ? 16 : 8, H = 2.35, e = 1.35, R = (u: number) => { const a = u * 6.2832; return [Math.sin(a), Math.cos(a), w / Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a))) * 0.92] as const; };
-      const s = (i: number) => (Math.floor(i / n * 8) % 2 ? lit(faded(c), 1.1) : lit(CANVAS, 0.85));
-      cloth(m, n, near ? 5 : 2, (u, v) => { const [x, z, q] = R(u), k = 1 - v; return [x * q * k, e + (H - e) * (v * 0.75 + v * v * 0.25) - 0.1 * Math.sin(v * Math.PI), z * q * k]; }, s);
-      cloth(m, n, near ? 3 : 1, (u, v) => { const [x, z, q] = R(u), f = 1 + 0.06 * (1 - v) + (near ? 0.03 * Math.sin(u * 60) * (1 - v) : 0); return [x * q * f, e * v, z * q * f]; }, (i) => { const a = (i + 0.5) / n; return a < 0.07 || a > 0.93 ? plain(0.02, 0.015, 0.014) : shade(s(i), 0.85); });
-      m.bar([0, H - 0.1, 0], [0, H + 0.4, 0], 0.05, 0.05, OAK); m.quad([0, H + 0.2, 0], [0.42, H + 0.27, 0.06], [0, H + 0.38, 0], [0, H + 0.38, 0], lit(c, 2)); m.quad([0.42, H + 0.27, 0.06], [0, H + 0.2, 0], [0, H + 0.38, 0], [0, H + 0.38, 0], lit(c, 1.4));
-      if (near) { crate(m, w * 0.62, w * 0.98, 0, 0.2); sack(m, -w * 0.62, w * 1.0, 0.2); } return true;
-    }
-    case 73: { // carroção coberto
-      const w = 0.62; for (const x of [-0.85, 0.7]) { m.bar([x, 0.42, -0.7], [x, 0.42, 0.7], 0.08, 0.08, DARK); }
-      m.box(-1.3, 0.5, -w, 1.15, 0.6, w, GREY, 0, ''); for (const e of [-1, 1]) for (let j = 0; j < 3; j++) m.bar([-1.3, 0.68 + j * 0.13, w * e], [1.15, 0.68 + j * 0.13, w * e], 0.05, 0.12, wood(0.9 + r(j) * 0.2)); m.box(-1.32, 0.6, -w, -1.27, 1.0, w, GREY, 2, '');
-      const n = near ? 10 : 6, s = lit(CANVAS, 1.15); cloth(m, near ? 12 : 4, n, (u, v) => { const a = v * Math.PI, x = -1.34 + 2.4 * u, hoop = Math.abs(Math.sin(u * Math.PI * 4)) * 0.05; return [x, 0.98 + Math.sin(a) * (0.82 - hoop), Math.cos(a) * (w + 0.06 - hoop * 0.5)]; }, (i) => shade(s, 0.85 + roll(seed, i) * 0.3));
-      for (const b of [-0.32, 0.32]) m.bar([1.1, 0.5, b], [1.46, 0.2, b * 0.9], 0.07, 0.07, GREY);
-      for (const [x, q] of [[-0.85, 0.46], [0.7, 0.4]]) for (const e of [-0.72, 0.72]) for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832, b = (i + 1) / 12 * 6.2832; m.bar([x + Math.cos(a) * q, q + Math.sin(a) * q, e], [x + Math.cos(b) * q, q + Math.sin(b) * q, e], 0.07, 0.08, wood(0.75), false); if (i % 2 === 0) m.bar([x, q, e], [x + Math.cos(a) * q, q + Math.sin(a) * q, e], 0.045, 0.045, wood(0.75), false); }
-      return true;
-    }
+    case 72: tent(m, W, seed, near); return true;
+    case 73: wagon(m, seed, near); return true;
     case 83: { // telheiro do celeiro: água de palha encostada na parede, com carroça, lenha e feno embaixo
       const w = W / 2, d = D / 2, hi = 2.05, lo = 1.35, S: Skin = { t: TEX.thatch, c: [0.62, 0.6, 0.54] }, n = Math.max(2, Math.round(W / 2.4)); // a parede do celeiro fica atrás (−z)
       const uv = [0, 0, W + 0.4, 0, W + 0.4, D + 0.3, 0, D + 0.3] as const; m.quad([-w - 0.2, lo, d + 0.2], [w + 0.2, lo, d + 0.2], [w + 0.2, hi + 0.12, -d - 0.25], [-w - 0.2, hi + 0.12, -d - 0.25], S, uv); m.quad([w + 0.2, lo - 0.14, d + 0.2], [-w - 0.2, lo - 0.14, d + 0.2], [-w - 0.2, hi - 0.02, -d - 0.25], [w + 0.2, hi - 0.02, -d - 0.25], shade(S, 0.45)); m.quad([-w - 0.2, lo - 0.14, d + 0.2], [w + 0.2, lo - 0.14, d + 0.2], [w + 0.2, lo, d + 0.2], [-w - 0.2, lo, d + 0.2], shade(S, 0.8));

@@ -69,8 +69,8 @@ function fits(d: ItemDef, slot: Slot) {
 type Drag = { from: 'inv'; uid: string } | { from: 'slot'; slot: Slot };
 const isHand = (s: Slot) => s === 'mainHand' || s === 'offHand';
 
-export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl: boolean; canSee: boolean; isDm: boolean; rules: Rules }) {
-  // monstro visto por jogador ou na tela de transmissão: vida e defesa como "?"
+export function Inventario({ c, ctrl, canSee, noHp, isDm, rules }: { c: Creature; ctrl: boolean; canSee: boolean; noHp: boolean; isDm: boolean; rules: Rules }) {
+  // monstro visto por jogador ou na tela de transmissão: defesa secreta como "?"
   const secret = !canSee && c.kind !== 'pc' && !c.ownerKey;
   const [cat, setCat] = useState<Cat>('all');
   const [sort, setSort] = useState<Sort>('tipo');
@@ -304,8 +304,8 @@ export function Inventario({ c, ctrl, canSee, isDm, rules }: { c: Creature; ctrl
           <div className="w3-gauges">
             <div className="w3-gauge hp">
               <span className="w3-gl">Vitalidade</span>
-              <span className="w3-gbar">{!secret && <HpFill c={c} />}</span>
-              <b>{secret ? '?' : <>{c.hp}<span className="dim">/{c.maxHp}</span><TempHp c={c} /></>}</b>
+              <span className="w3-gbar">{!noHp && <HpFill c={c} />}</span>
+              <b>{noHp ? '?' : <>{c.hp}<span className="dim">/{c.maxHp}</span><TempHp c={c} /></>}</b>
               <span className="w3-gi"><Glifo id="cura" /></span>
             </div>
             <div className="w3-gauge ac">
